@@ -77,45 +77,128 @@ function phraseOf(text: string): string {
 
 interface Candidate extends SearchResult {
   sortDate: string;
+  /** 1 when the line contains the exact query phrase (multi-token queries only), else 0. */
+  tier: number;
+  /** Weighted share of the query matched, 0..1. */
+  coverage: number;
 }
 
-/** Ranked matching lines across all memory files in the snapshot. Eval logs and non-memory files are ignored. */
+interface LineEntry {
+  path: string;
+  line: number;
+  text: string;
+  tokens: Set<string>;
+  tag: Provenance | null;
+  at?: string;
+  stale: boolean;
+  version: string;
+  sortDate: string;
+  /** Query tokens matched by the file's name, slug or aliases (count toward coverage). */
+  nameTokens: Set<string>;
+  metaBoost: number;
+  metaPhrase: boolean;
+  /** True for a file-level hit built from frontmatter when no body line matched. */
+  fileLevel?: boolean;
+}
+
+/** Snippet window size, in characters, including any ellipses. */
+export const SNIPPET_CHARS = 240;
+const ELLIPSIS = "\u2026";
+/** Multi-token queries drop lines below this weighted coverage of the query. */
+const MIN_COVERAGE = 0.5;
+/** Multi-token queries drop lines scoring below this share of the top result. */
+const MIN_RELATIVE_SCORE = 0.35;
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Index and length of the first match: the exact phrase if present, else the earliest query token. */
+function firstMatch(text: string, query: string, qTokens: string[]): { index: number; length: number } {
+  const lower = text.toLowerCase();
+  const q = query.trim().toLowerCase();
+  if (q.length > 0) {
+    const i = lower.indexOf(q);
+    if (i >= 0) return { index: i, length: q.length };
+  }
+  let best = { index: -1, length: 0 };
+  for (const t of qTokens) {
+    const m = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(t)}[\\p{L}\\p{N}]*`, "u").exec(lower);
+    if (m && (best.index < 0 || m.index < best.index)) best = { index: m.index, length: m[0].length };
+  }
+  return best.index < 0 ? { index: 0, length: 0 } : best;
+}
+
+/**
+ * A window of at most `max` characters centred on the first match, with an ellipsis at each cut.
+ * Lines that fit are returned whole; memory_read gives the full line.
+ */
+export function snippetAround(text: string, query: string, qTokens: string[], max = SNIPPET_CHARS): string {
+  if (text.length <= max) return text;
+  const { index, length } = firstMatch(text, query, qTokens);
+  const body = max - 2; // room for both ellipses
+  const matchLen = Math.min(length, body);
+  let start = Math.max(0, index - Math.floor((body - matchLen) / 2));
+  let end = Math.min(text.length, start + body);
+  start = Math.max(0, end - body);
+  // Prefer cutting at a space, as long as the match stays inside the window.
+  if (start > 0) {
+    const sp = text.indexOf(" ", start);
+    if (sp > start && sp < index && sp - start < 20) start = sp + 1;
+  }
+  if (end < text.length) {
+    const sp = text.lastIndexOf(" ", end);
+    if (sp > index + matchLen && end - sp < 20) end = sp;
+  }
+  return `${start > 0 ? ELLIPSIS : ""}${text.slice(start, end).trim()}${end < text.length ? ELLIPSIS : ""}`;
+}
+
+/**
+ * Ranked matching lines across all memory files in the snapshot. Eval logs and non-memory files are ignored.
+ *
+ * Ranking: each query token is weighted by its rarity across the searched lines (idf = ln(1 + N / df)),
+ * lines containing the exact phrase rank above all others, and multi-token queries drop weak matches
+ * (weighted coverage below 0.5, or score below 35% of the top result). Fewer than `limit` results are
+ * returned when fewer pass. Long lines come back as a snippet around the first match.
+ */
 export function searchSnapshot(snapshot: Snapshot, query: string, opts: SearchOptions): SearchResult[] {
   const qTokens = [...new Set(tokenise(query))];
   if (qTokens.length === 0) return [];
   const qPhrase = phraseOf(query);
   const limit = Math.max(1, Math.min(opts.limit ?? LIMITS.defaultSearchResults, LIMITS.maxSearchResults));
-  const out: Candidate[] = [];
 
+  // Pass 1: every searchable line in scope, with its tokens.
+  const lines: LineEntry[] = [];
+  const fileLevel: LineEntry[] = [];
   for (const file of snapshot.files) {
     if (!isMemoryPath(file.path)) continue;
     if (opts.prefix && !file.path.startsWith(opts.prefix)) continue;
     const parsed = parseMemoryFile(file.content);
     const fm = parsed.frontmatter;
 
-    const nameTokens = new Set([...tokenise(fm.name), ...tokenise(slugOf(file.path)), ...fm.aliases.flatMap(tokenise)]);
-    const descTokens = new Set(tokenise(fm.description));
+    const nameSet = new Set([...tokenise(fm.name), ...tokenise(slugOf(file.path)), ...fm.aliases.flatMap(tokenise)]);
+    const descSet = new Set(tokenise(fm.description));
     let metaBoost = 0;
-    let metaMatched = 0;
+    const nameTokens = new Set<string>();
+    const metaTokens = new Set<string>();
     for (const t of qTokens) {
-      if (nameTokens.has(t)) {
+      if (nameSet.has(t)) {
         metaBoost += 1.5;
-        metaMatched++;
-      } else if (descTokens.has(t)) {
+        nameTokens.add(t);
+        metaTokens.add(t);
+      } else if (descSet.has(t)) {
         metaBoost += 0.5;
-        metaMatched++;
+        metaTokens.add(t);
       }
     }
     const metaPhrase =
-      qTokens.length > 1 && [fm.name, fm.description, ...fm.aliases].some((s) => phraseOf(s).includes(qPhrase));
-    if (metaPhrase) metaBoost += 1;
+      qTokens.length > 1 && [fm.name, fm.description, ...fm.aliases].some((x) => phraseOf(x).includes(qPhrase));
 
-    // Every non-blank, non-heading body line is searchable; parsed facts give tag and date.
     const factsByLine = new Map(parsed.facts.map((f) => [f.line, f]));
     const bodyLines = parsed.body.split("\n");
     const offset = file.content.split("\n").length - bodyLines.length;
-    let fileHits = 0;
     let inFence = false;
+    const before = lines.length;
     bodyLines.forEach((raw, i) => {
       if (/^\s{0,3}(```|~~~)/.test(raw)) {
         inFence = !inFence;
@@ -126,49 +209,99 @@ export function searchSnapshot(snapshot: Snapshot, query: string, opts: SearchOp
       if (!trimmed || /^#{1,6}\s/.test(trimmed)) return;
       const fact = factsByLine.get(lineNo) ?? (inFence ? null : parseFactLine(raw, lineNo));
       const text = fact?.text ?? trimmed;
-      const lineTokens = new Set(tokenise(text));
-      let overlap = 0;
-      for (const t of qTokens) if (lineTokens.has(t)) overlap++;
-      if (overlap === 0) return;
-      const coverage = overlap / qTokens.length;
-      const phrase = qTokens.length > 1 && phraseOf(text).includes(qPhrase) ? 2 : 0;
-      const score = overlap + coverage + phrase + metaBoost;
       const at = fact?.at;
-      fileHits++;
-      out.push({
+      lines.push({
         path: file.path,
         line: lineNo,
         text,
+        tokens: new Set(tokenise(text)),
         tag: fact?.tag ?? null,
         ...(at ? { at } : {}),
         stale: isFactStale({ at }, fm, file.path, opts.now),
-        score: Math.round(score * 100) / 100,
         version: file.version,
         sortDate: at ?? fm.updated ?? "",
+        nameTokens,
+        metaBoost,
+        metaPhrase,
       });
     });
-
-    if (fileHits === 0 && metaMatched > 0) {
-      const score = metaBoost + metaMatched / qTokens.length;
-      out.push({
+    const fileLines = lines.slice(before);
+    if (metaTokens.size > 0 && !fileLines.some((l) => qTokens.some((t) => l.tokens.has(t)))) {
+      fileLevel.push({
         path: file.path,
         line: 1,
         text: fm.description || fm.name || slugOf(file.path),
+        tokens: metaTokens,
         tag: null,
         stale: isFactStale({}, fm, file.path, opts.now),
-        score: Math.round(score * 100) / 100,
         version: file.version,
         sortDate: fm.updated ?? "",
+        nameTokens,
+        metaBoost,
+        metaPhrase,
+        fileLevel: true,
       });
     }
   }
 
+  // Rarity weights over the searched lines. Tokens found nowhere cannot discriminate and are left out.
+  const n = Math.max(1, lines.length);
+  const weight = new Map<string, number>();
+  for (const t of qTokens) {
+    let df = 0;
+    for (const l of lines) if (l.tokens.has(t) || l.nameTokens.has(t)) df++;
+    if (df > 0) weight.set(t, Math.log(1 + n / df));
+  }
+  for (const l of fileLevel) for (const t of l.tokens) if (!weight.has(t)) weight.set(t, Math.log(1 + n));
+  const totalWeight = [...weight.values()].reduce((a, b) => a + b, 0);
+  const multiToken = weight.size > 1;
+
+  // Pass 2: score lines that match at least one query token in their own text.
+  const out: Candidate[] = [];
+  for (const l of [...lines, ...fileLevel]) {
+    let own = 0;
+    let covered = 0;
+    for (const [t, w] of weight) {
+      if (l.tokens.has(t)) {
+        own += w;
+        covered += w;
+      } else if (l.nameTokens.has(t)) {
+        covered += w; // the file is about this term, so the line counts as covering it
+      }
+    }
+    if (own === 0) continue;
+    const coverage = totalWeight > 0 ? covered / totalWeight : 0;
+    const tier = multiToken && !l.fileLevel && phraseOf(l.text).includes(qPhrase) ? 1 : 0;
+    const meta = l.metaBoost * 0.25 + (l.metaPhrase ? 0.5 : 0);
+    const score = own + coverage + meta;
+    out.push({
+      path: l.path,
+      line: l.line,
+      text: snippetAround(l.text, query, qTokens),
+      tag: l.tag,
+      ...(l.at ? { at: l.at } : {}),
+      stale: l.stale,
+      score: Math.round(score * 100) / 100,
+      version: l.version,
+      sortDate: l.sortDate,
+      tier,
+      coverage,
+    });
+  }
+
   out.sort(
     (a, b) =>
+      b.tier - a.tier ||
       b.score - a.score ||
       (a.sortDate < b.sortDate ? 1 : a.sortDate > b.sortDate ? -1 : 0) ||
       a.path.localeCompare(b.path) ||
       a.line - b.line,
   );
-  return out.slice(0, limit).map(({ sortDate: _sortDate, ...r }) => r);
+
+  let kept = out;
+  if (multiToken && out.length > 0) {
+    const top = out[0]!.score;
+    kept = out.filter((c) => c.tier === 1 || (c.coverage >= MIN_COVERAGE && c.score >= MIN_RELATIVE_SCORE * top));
+  }
+  return kept.slice(0, limit).map(({ sortDate: _s, tier: _t, coverage: _c, ...r }) => r);
 }
