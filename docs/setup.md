@@ -2,6 +2,14 @@
 
 About 10 minutes. You need a GitHub account, a Cloudflare account (the free plan is enough) and Node 22.18 or later.
 
+**Fast path:** once you have the private repo, the storage token (step 2), your numeric id (step 3) and, optionally, a GitHub OAuth app (step 8), one command does the rest. It signs in to Cloudflare, creates the KV namespace, writes `wrangler.local.toml`, deploys and asks for the secrets with hidden input:
+
+```sh
+scripts/setup.sh --github-id <numeric id> --memory-repo <owner/name> [--client-id <OAuth client id>]
+```
+
+The steps below are the same thing by hand.
+
 Throughout, `<worker>` means your Worker's host, for example `mcp-commonplace.your-subdomain.workers.dev`.
 
 ## 1. Create the private memory repo

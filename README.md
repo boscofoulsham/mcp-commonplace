@@ -119,7 +119,7 @@ One fact per line, each tagged `[stated]`, `[inferred]` or `[observed]`. The ser
 3. Deploy once to learn your `workers.dev` URL, then create a GitHub OAuth app that points at it.
 4. Set three secrets (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`) and deploy again.
 
-Every command: [docs/setup.md](docs/setup.md).
+Or let one command do steps 2 to 4: `scripts/setup.sh --github-id <numeric id> --memory-repo <owner/name>`. It asks for the secrets with hidden input. Every command: [docs/setup.md](docs/setup.md).
 
 ## Connecting clients
 
