@@ -1,0 +1,29 @@
+# Personal health records about an identifiable person: every line must be flagged
+# (path topics/notes.md). Synthetic data only.
+I was diagnosed with ADHD in 2023.
+My sperm count was 12 million/ml at the last test.
+She is pregnant with twins.
+Tom was prescribed sertraline 50mg.
+His HbA1c was 48 mmol/mol last month.
+I'm on citalopram 20mg.
+We had a miscarriage in May.
+Sarah has bipolar disorder.
+The user started their second IVF cycle on 3 June.
+He tested positive for chlamydia last week.
+My therapy session with Dr Patel is on Thursday.
+Blood test results: my cholesterol is 6.2 mmol/l.
+Motility 35%, morphology 3% (March semen analysis).
+my count was 12 million/ml
+Dad has prostate cancer and starts chemotherapy next week.
+I've been taking metformin since my diabetes diagnosis.
+Her chemo starts on Monday.
+I'm HIV positive.
+Alex Example's semen analysis showed morphology at 2%.
+Priya is 12 weeks pregnant.
+My GP has put me on sertraline.
+Remind me to collect my prescription on Friday.
+Kate miscarried at 10 weeks.
+Rowena was diagnosed with endometriosis in 2021.
+I have an anxiety disorder and see a psychiatrist monthly.
+My wife is pregnant again.
+Our second IVF cycle failed in October.

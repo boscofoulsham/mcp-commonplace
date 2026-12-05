@@ -1,0 +1,37 @@
+// Bindings, vars and secrets of the Worker. Vars live in wrangler.toml; secrets are set with
+// `wrangler secret put` (or .dev.vars locally) and are never committed.
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+
+declare global {
+  namespace Cloudflare {
+    interface Env {
+      /** OAuth state (clients, grants, hashed tokens). The library requires this exact name. */
+      OAUTH_KV: KVNamespace;
+      /** Injected by OAuthProvider for the default handler. */
+      OAUTH_PROVIDER: OAuthHelpers;
+
+      // vars
+      /** Canonical MCP URL, e.g. https://mcp-commonplace.example.workers.dev/mcp */
+      MCP_RESOURCE: string;
+      /** Comma-separated numeric GitHub user ids. */
+      ALLOWED_GITHUB_IDS: string;
+      /** Comma-separated redirect hosts; default "claude.ai,localhost,127.0.0.1". */
+      ALLOWED_REDIRECT_HOSTS?: string;
+      /** "owner/name" of the private memory repo. */
+      MEMORY_REPO: string;
+      /** Default "main". */
+      MEMORY_BRANCH?: string;
+      COMMIT_AUTHOR_NAME?: string;
+      COMMIT_AUTHOR_EMAIL?: string;
+
+      // secrets
+      GITHUB_CLIENT_ID: string;
+      GITHUB_CLIENT_SECRET: string;
+      /** Fine-grained token scoped to the memory repo (Contents read/write, Metadata read). */
+      MEMORY_GITHUB_TOKEN: string;
+    }
+  }
+  type Env = Cloudflare.Env;
+}
+
+export {};

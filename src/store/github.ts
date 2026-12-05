@@ -1,0 +1,564 @@
+// MemoryStore backed by a private GitHub repository (DESIGN 2.3, 2.5, 6).
+// Web APIs only (fetch, TextEncoder, TextDecoder, atob, btoa, crypto.subtle), so it runs in
+// Cloudflare Workers and in Node. Must not import fs.ts or any node: module.
+//
+// Reads and writes use the REST Contents API, one commit per write, with GitHub's blob SHA as the
+// version token: GitHub itself checks the expected SHA, so a write costs a single request.
+// Snapshots use one GraphQL request that returns the whole tree with blob text.
+//
+// The storage token must never appear in an error: every message taken from GitHub is scrubbed.
+
+import { isMemoryPath, normalisePath } from "../core/paths.ts";
+import { MemoryError, type CommitInfo, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
+import { TtlCache } from "./cache.ts";
+import { commitMessage, type CommitOp } from "./commit.ts";
+import { gitBlobSha } from "./memory.ts";
+
+export interface GitHubStoreOptions {
+  owner: string;
+  repo: string;
+  /** Default "main". */
+  branch?: string;
+  /** Fine-grained token scoped to the memory repo: Contents read and write, Metadata read. */
+  token: string;
+  fetch?: typeof fetch;
+  /** Default https://api.github.com */
+  apiBase?: string;
+  userAgent?: string;
+  /** Commit author and committer; GitHub uses the token's owner when absent. */
+  author?: { name: string; email: string };
+  /** Snapshot cache lifetime. Default 30000; 0 disables the cache. */
+  cacheTtlMs?: number;
+  now?: () => number;
+  /** Injectable for tests. Default setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
+  /** First backoff before retrying a 5xx; doubles each time. Default 300. */
+  retryBaseMs?: number;
+}
+
+const API_VERSION = "2022-11-28";
+const ACCEPT_JSON = "application/vnd.github+json";
+const ACCEPT_RAW = "application/vnd.github.raw+json";
+const DEFAULT_USER_AGENT = "mcp-commonplace";
+/** Retries after the first attempt, for 5xx responses only. */
+const MAX_RETRIES = 2;
+/** Tree levels fetched by the snapshot query; paths have at most 4 segments (DESIGN 2.1). */
+const TREE_DEPTH = 4;
+/** Git mode of a symbolic link (0o120000); such entries are never memory files. */
+const SYMLINK_MODE = 0o120000;
+const MAX_UPSTREAM_MESSAGE = 200;
+
+const ACCESS_HINT =
+  "Check that the storage token is valid and not expired, that its repository access includes the memory repository, " +
+  "and that it has the Contents permission (read and write) and Metadata (read).";
+
+// ---------------------------------------------------------------------------
+// Encoding helpers (UTF-8 safe; btoa and atob only ever see byte strings)
+// ---------------------------------------------------------------------------
+
+/** Base64 of the UTF-8 bytes of `text`. */
+export function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Decodes base64 (GitHub wraps it with newlines) to a UTF-8 string. */
+export function base64ToUtf8(b64: string): string {
+  const binary = atob(b64.replace(/[\r\n\s]/g, ""));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder("utf-8").decode(bytes);
+}
+
+/** Defensive check; full path rules are enforced upstream in core/paths.ts. */
+function assertSafePath(path: string): string[] {
+  const bad =
+    typeof path !== "string" ||
+    path.length === 0 ||
+    path.includes("..") ||
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    /\p{Cc}/u.test(path);
+  const segments = bad ? [] : path.split("/");
+  if (bad || segments.some((s) => s.length === 0)) {
+    throw new MemoryError("INVALID_PATH", "Invalid memory path", {
+      hint: "Use a relative path such as topics/example.md, without '..', a leading '/', backslashes or empty segments.",
+    });
+  }
+  return segments;
+}
+
+// ---------------------------------------------------------------------------
+// GraphQL snapshot query (static text; all inputs travel as variables)
+// ---------------------------------------------------------------------------
+
+function treeSelection(depth: number): string {
+  const blob = "... on Blob { oid text byteSize isBinary isTruncated }";
+  const nested = depth > 1 ? ` ... on Tree { ${treeSelection(depth - 1)} }` : "";
+  return `entries { name type mode object { ${blob}${nested} } }`;
+}
+
+export const SNAPSHOT_QUERY = `query MemorySnapshot($owner: String!, $name: String!, $qualifiedName: String!, $expression: String!) {
+  repository(owner: $owner, name: $name) {
+    ref(qualifiedName: $qualifiedName) { target { oid } }
+    object(expression: $expression) { ... on Tree { ${treeSelection(TREE_DEPTH)} } }
+  }
+}`;
+
+interface GqlEntry {
+  name: string;
+  type: string;
+  mode?: number;
+  object?: {
+    oid?: string;
+    text?: string | null;
+    byteSize?: number;
+    isBinary?: boolean | null;
+    isTruncated?: boolean;
+    entries?: GqlEntry[] | null;
+  } | null;
+}
+
+interface GqlResponse {
+  data?: {
+    repository?: {
+      ref?: { target?: { oid?: string } | null } | null;
+      object?: { entries?: GqlEntry[] | null } | null;
+    } | null;
+  } | null;
+  errors?: Array<{ type?: string; message?: string }>;
+}
+
+interface ContentsFile {
+  type?: string;
+  sha?: string;
+  content?: string;
+  encoding?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------------
+
+export class GitHubStore implements MemoryStore {
+  readonly owner: string;
+  readonly repo: string;
+  readonly branch: string;
+  private readonly token: string;
+  private readonly fetchFn: typeof fetch;
+  private readonly apiBase: string;
+  private readonly userAgent: string;
+  private readonly author?: { name: string; email: string };
+  private readonly now: () => number;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly retryBaseMs: number;
+  private readonly cache: TtlCache<Snapshot>;
+
+  constructor(opts: GitHubStoreOptions) {
+    if (!opts.owner || !opts.repo) throw new Error("GitHubStore needs owner and repo");
+    if (!opts.token) throw new Error("GitHubStore needs a token");
+    this.owner = opts.owner;
+    this.repo = opts.repo;
+    this.branch = opts.branch ?? "main";
+    this.token = opts.token;
+    // Call unbound, so a Worker's global fetch is never invoked with the store as `this`.
+    const fetchImpl = opts.fetch ?? fetch;
+    this.fetchFn = (input, init) => fetchImpl(input, init);
+    this.apiBase = (opts.apiBase ?? "https://api.github.com").replace(/\/+$/, "");
+    this.userAgent = opts.userAgent ?? DEFAULT_USER_AGENT;
+    this.author = opts.author;
+    this.now = opts.now ?? Date.now;
+    this.sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.retryBaseMs = opts.retryBaseMs ?? 300;
+    this.cache = new TtlCache<Snapshot>(opts.cacheTtlMs ?? 30_000, this.now);
+  }
+
+  // -- MemoryStore ----------------------------------------------------------
+
+  async snapshot(opts: { includeEvals?: boolean } = {}): Promise<Snapshot> {
+    const includeEvals = opts.includeEvals === true;
+    const key = includeEvals ? "evals:1" : "evals:0";
+    const cached = this.cache.get(key);
+    if (cached) return cloneSnapshot(cached);
+
+    const generation = this.cache.generation;
+    const { res } = await this.request("POST", `${this.apiBase}/graphql`, {
+      body: {
+        query: SNAPSHOT_QUERY,
+        variables: {
+          owner: this.owner,
+          name: this.repo,
+          qualifiedName: `refs/heads/${this.branch}`,
+          expression: `${this.branch}:`,
+        },
+      },
+    });
+    if (!res.ok) throw await this.failure(res, "snapshot");
+    const json = (await readJson(res)) as GqlResponse;
+    this.checkGraphQlErrors(res, json);
+
+    const repository = json.data?.repository;
+    if (!repository) {
+      throw new MemoryError("UPSTREAM_ERROR", "GitHub did not return the memory repository", { hint: ACCESS_HINT });
+    }
+    // No ref: the branch does not exist yet (an empty repository). The first write creates it.
+    const head = repository.ref?.target?.oid ?? "";
+    const files: StoredFile[] = [];
+    const truncated: string[] = [];
+    walkTree(repository.object?.entries ?? [], "", 1, includeEvals, files, truncated);
+    // Each truncated blob costs one or two more requests, so only re-read files the tools can use;
+    // large unrelated files in the repository must not exhaust the Worker's subrequest budget.
+    for (const path of truncated.filter((p) => isMemoryPath(p) || (includeEvals && isEvalPath(p)))) {
+      const full = await this.get(path);
+      if (full) files.push(full);
+    }
+    files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+
+    const snap: Snapshot = { head, files };
+    this.cache.set(key, snap, generation);
+    return cloneSnapshot(snap);
+  }
+
+  async get(path: string): Promise<StoredFile | null> {
+    const url = this.contentsUrl(path, true);
+    const { res } = await this.request("GET", url);
+    if (res.status === 404) {
+      await discard(res);
+      return null;
+    }
+    if (!res.ok) throw await this.failure(res, "read");
+    const body = (await readJson(res)) as ContentsFile | ContentsFile[];
+    if (Array.isArray(body) || body.type !== "file") {
+      throw new MemoryError("INVALID_PATH", `${path} is not a file`);
+    }
+    if (body.encoding === "base64" && typeof body.content === "string" && typeof body.sha === "string") {
+      return { path, content: base64ToUtf8(body.content), version: body.sha };
+    }
+    // Files over 1 MB come back with encoding "none" and empty content: fetch the raw bytes.
+    const raw = await this.request("GET", url, { accept: ACCEPT_RAW });
+    if (raw.res.status === 404) {
+      await discard(raw.res);
+      return null;
+    }
+    if (!raw.res.ok) throw await this.failure(raw.res, "read");
+    const content = new TextDecoder("utf-8").decode(await raw.res.arrayBuffer());
+    return { path, content, version: await gitBlobSha(content) };
+  }
+
+  async put(path: string, content: string, expectedVersion: Version | null, info: CommitInfo): Promise<StoredFile> {
+    const op: CommitOp = expectedVersion === null ? "create" : "put";
+    const url = this.contentsUrl(path, false);
+    const body: Record<string, unknown> = {
+      message: commitMessage(op, path, info),
+      content: utf8ToBase64(content),
+      branch: this.branch,
+      ...this.identity(),
+    };
+    if (expectedVersion !== null) body.sha = expectedVersion;
+
+    try {
+      const { res, retried } = await this.request("PUT", url, { body });
+      if (res.ok) {
+        const json = (await readJson(res)) as { content?: { sha?: string } };
+        const version = json.content?.sha ?? (await gitBlobSha(content));
+        return { path, content, version };
+      }
+      if (res.status === 409 || res.status === 422) {
+        const message = await this.upstreamMessage(res);
+        if (res.status === 422 && !/\bsha\b/i.test(message)) {
+          throw new MemoryError("UPSTREAM_ERROR", `GitHub rejected the write to ${path}: ${message}`);
+        }
+        const current = await this.currentVersion(path);
+        // A retried write may have landed on an attempt that answered 5xx: GitHub then sees our own content.
+        if (retried && typeof current === "string" && current === (await gitBlobSha(content))) {
+          return { path, content, version: current };
+        }
+        throw conflict(path, expectedVersion, current);
+      }
+      throw await this.failure(res, "write");
+    } finally {
+      this.cache.clear();
+    }
+  }
+
+  async delete(path: string, expectedVersion: Version, info: CommitInfo): Promise<void> {
+    const url = this.contentsUrl(path, false);
+    const body = {
+      message: commitMessage("delete", path, info),
+      sha: expectedVersion,
+      branch: this.branch,
+      ...this.identity(),
+    };
+    try {
+      const { res, retried } = await this.request("DELETE", url, { body });
+      if (res.ok) {
+        await discard(res);
+        return;
+      }
+      if (res.status === 404) {
+        await discard(res);
+        if (retried) return; // An earlier attempt that answered 5xx deleted it.
+        throw new MemoryError("NOT_FOUND", `${path} does not exist`);
+      }
+      if (res.status === 409 || res.status === 422) {
+        const message = await this.upstreamMessage(res);
+        if (res.status === 422 && !/\bsha\b/i.test(message)) {
+          throw new MemoryError("UPSTREAM_ERROR", `GitHub rejected the delete of ${path}: ${message}`);
+        }
+        const current = await this.currentVersion(path);
+        if (current === null) {
+          if (retried) return;
+          throw new MemoryError("NOT_FOUND", `${path} does not exist`);
+        }
+        throw conflict(path, expectedVersion, current);
+      }
+      throw await this.failure(res, "delete");
+    } finally {
+      this.cache.clear();
+    }
+  }
+
+  // -- HTTP -----------------------------------------------------------------
+
+  private contentsUrl(path: string, withRef: boolean): string {
+    const segments = assertSafePath(path).map(encodeURIComponent).join("/");
+    const base = `${this.apiBase}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/contents/${segments}`;
+    return withRef ? `${base}?ref=${encodeURIComponent(this.branch)}` : base;
+  }
+
+  private identity(): Record<string, unknown> {
+    if (!this.author) return {};
+    const who = { name: this.author.name, email: this.author.email };
+    return { committer: who, author: who };
+  }
+
+  /** One logical request: retries 5xx twice with exponential backoff; network failures are UPSTREAM_ERROR. */
+  private async request(
+    method: string,
+    url: string,
+    opts: { body?: unknown; accept?: string } = {},
+  ): Promise<{ res: Response; retried: boolean }> {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.token}`,
+      Accept: opts.accept ?? ACCEPT_JSON,
+      "X-GitHub-Api-Version": API_VERSION,
+      "User-Agent": this.userAgent,
+    };
+    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    const init: RequestInit = { method, headers };
+    if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+
+    for (let attempt = 0; ; attempt++) {
+      let res: Response;
+      try {
+        res = await this.fetchFn(url, init);
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        throw new MemoryError("UPSTREAM_ERROR", `Could not reach GitHub: ${this.scrub(detail)}`, {
+          hint: "This is usually temporary; try again shortly.",
+        });
+      }
+      if (res.status >= 500 && attempt < MAX_RETRIES) {
+        await discard(res);
+        await this.sleep(this.retryBaseMs * 2 ** attempt);
+        continue;
+      }
+      return { res, retried: attempt > 0 };
+    }
+  }
+
+  /** Maps a non-success response to a MemoryError. Never includes the token. */
+  private async failure(res: Response, action: string): Promise<MemoryError> {
+    const message = await this.upstreamMessage(res);
+    const rate = this.rateLimit(res, message);
+    if (rate) return rate;
+    if (res.status === 401 || res.status === 403) {
+      return new MemoryError("UPSTREAM_ERROR", `GitHub refused the ${action} (HTTP ${res.status}): ${message}`, {
+        hint: ACCESS_HINT,
+        details: { status: res.status },
+      });
+    }
+    if (res.status === 404) {
+      return new MemoryError("UPSTREAM_ERROR", `GitHub could not find the memory repository or branch (HTTP 404)`, {
+        hint: `Check the repository and branch names. ${ACCESS_HINT}`,
+        details: { status: 404 },
+      });
+    }
+    if (res.status >= 500) {
+      return new MemoryError("UPSTREAM_ERROR", `GitHub is unavailable (HTTP ${res.status}) after ${MAX_RETRIES} retries`, {
+        hint: "This is usually temporary; try again shortly.",
+        details: { status: res.status },
+      });
+    }
+    return new MemoryError("UPSTREAM_ERROR", `GitHub rejected the ${action} (HTTP ${res.status}): ${message}`, {
+      details: { status: res.status },
+    });
+  }
+
+  private rateLimit(res: Response, message: string): MemoryError | null {
+    const remaining = res.headers.get("x-ratelimit-remaining");
+    const retryAfter = res.headers.get("retry-after");
+    const limited =
+      res.status === 429 ||
+      (res.status === 403 && (remaining === "0" || retryAfter !== null)) ||
+      (res.status === 403 && /rate limit/i.test(message));
+    if (!limited) return null;
+    return rateLimited(res, this.now());
+  }
+
+  private checkGraphQlErrors(res: Response, json: GqlResponse): void {
+    const errors = json.errors ?? [];
+    if (errors.length === 0) return;
+    const text = errors.map((e) => e.message ?? "").join("; ");
+    if (errors.some((e) => e.type === "RATE_LIMITED") || res.headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(text)) {
+      throw rateLimited(res, this.now());
+    }
+    const notFound = errors.some((e) => e.type === "NOT_FOUND" || e.type === "FORBIDDEN");
+    throw new MemoryError("UPSTREAM_ERROR", `GitHub GraphQL error: ${this.scrub(text).slice(0, MAX_UPSTREAM_MESSAGE)}`, {
+      hint: notFound ? ACCESS_HINT : undefined,
+    });
+  }
+
+  /** GitHub's own error message, scrubbed and capped. Consumes the body. */
+  private async upstreamMessage(res: Response): Promise<string> {
+    let text: string;
+    try {
+      text = await res.text();
+    } catch {
+      return "no message";
+    }
+    let message = text;
+    try {
+      const parsed = JSON.parse(text) as { message?: unknown };
+      if (typeof parsed.message === "string") message = parsed.message;
+    } catch {
+      // Not JSON; use the text as is.
+    }
+    const clean = this.scrub(message).replace(/\s+/g, " ").trim().slice(0, MAX_UPSTREAM_MESSAGE);
+    return clean || "no message";
+  }
+
+  /** Version of the file now, for conflict details: null if it does not exist, undefined if unknown. */
+  private async currentVersion(path: string): Promise<string | null | undefined> {
+    try {
+      return (await this.get(path))?.version ?? null;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private scrub(text: string): string {
+    return this.token ? text.split(this.token).join("[redacted]") : text;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function conflict(path: string, expectedVersion: Version | null, current: string | null | undefined): MemoryError {
+  if (expectedVersion === null) {
+    if (current === undefined) {
+      return new MemoryError("ALREADY_EXISTS", `${path} already exists`, {
+        hint: "Read the file and write again with its version, or append to it.",
+      });
+    }
+    if (current !== null) {
+      return new MemoryError("ALREADY_EXISTS", `${path} already exists`, {
+        details: { current },
+        hint: "Read the file and write again with its version, or append to it.",
+      });
+    }
+    // The branch moved under us while creating; the caller may retry.
+    return new MemoryError("VERSION_CONFLICT", `${path} changed while it was being created`, {
+      details: { current: null },
+      hint: "Try again.",
+    });
+  }
+  if (current === null) return new MemoryError("NOT_FOUND", `${path} does not exist`);
+  return new MemoryError("VERSION_CONFLICT", `${path} has changed since you read it`, {
+    details: current === undefined ? undefined : { current },
+    hint: "Read the file again and retry with the new version.",
+  });
+}
+
+function rateLimited(res: Response, nowMs: number): MemoryError {
+  const retryAfter = res.headers.get("retry-after");
+  const reset = res.headers.get("x-ratelimit-reset");
+  let retryAfterSeconds = 60; // GitHub: otherwise wait at least one minute.
+  let resetAt: string | undefined;
+  if (retryAfter !== null && /^\d+$/.test(retryAfter.trim())) {
+    retryAfterSeconds = Number(retryAfter.trim());
+  } else if (reset !== null && /^\d+$/.test(reset.trim())) {
+    const resetMs = Number(reset.trim()) * 1000;
+    retryAfterSeconds = Math.max(0, Math.ceil((resetMs - nowMs) / 1000));
+    resetAt = new Date(resetMs).toISOString();
+  }
+  return new MemoryError("RATE_LIMITED", `GitHub rate limit reached; retry in ${retryAfterSeconds} seconds`, {
+    hint: "Wait before retrying; memory reads are cached, so fewer calls help.",
+    details: resetAt ? { retryAfterSeconds, resetAt } : { retryAfterSeconds },
+  });
+}
+
+function walkTree(
+  entries: GqlEntry[],
+  prefix: string,
+  depth: number,
+  includeEvals: boolean,
+  out: StoredFile[],
+  truncated: string[],
+): void {
+  for (const entry of entries) {
+    if (!entry || typeof entry.name !== "string" || entry.name.startsWith(".")) continue;
+    const path = prefix + entry.name;
+    if (!includeEvals && depth === 1 && entry.name === "evals") continue;
+    const obj = entry.object;
+    if (!obj) continue;
+    if (entry.type === "tree") {
+      if (Array.isArray(obj.entries)) walkTree(obj.entries, `${path}/`, depth + 1, includeEvals, out, truncated);
+      continue;
+    }
+    if (entry.type !== "blob" || entry.mode === SYMLINK_MODE) continue;
+    if (obj.isBinary === true || typeof obj.oid !== "string") continue;
+    if (obj.isTruncated) {
+      truncated.push(path);
+      continue;
+    }
+    if (typeof obj.text !== "string") continue;
+    out.push({ path, content: obj.text, version: obj.oid });
+  }
+}
+
+function isEvalPath(path: string): boolean {
+  try {
+    normalisePath(path, { allowEvals: true });
+    return path.startsWith("evals/");
+  } catch {
+    return false;
+  }
+}
+
+function cloneSnapshot(s: Snapshot): Snapshot {
+  return { head: s.head, files: s.files.map((f) => ({ ...f })) };
+}
+
+async function readJson(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    throw new MemoryError("UPSTREAM_ERROR", "GitHub returned a response that is not valid JSON");
+  }
+}
+
+async function discard(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {
+    // Already consumed or closed.
+  }
+}

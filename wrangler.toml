@@ -1,0 +1,35 @@
+# mcp-commonplace Worker. Placeholders only: replace every <...> value before deploying.
+# The Worker refuses to serve (500 "server not configured") while any placeholder remains.
+#
+# Secrets (never put these in this file; set each with `npx wrangler secret put <NAME>`,
+# or in .dev.vars for `wrangler dev`):
+#   GITHUB_CLIENT_ID       Client ID of your GitHub OAuth app (callback: https://<worker-host>/callback)
+#   GITHUB_CLIENT_SECRET   Client secret of that GitHub OAuth app
+#   MEMORY_GITHUB_TOKEN    Fine-grained token for the private memory repo only:
+#                          Contents read and write, Metadata read
+
+name = "mcp-commonplace"
+main = "src/worker/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# The exact URL clients connect to; every token is bound to it.
+MCP_RESOURCE = "https://mcp-commonplace.<your-subdomain>.workers.dev/mcp"
+# Comma-separated numeric GitHub user ids (not logins). Find yours at https://api.github.com/users/<login>
+ALLOWED_GITHUB_IDS = "<your-numeric-github-id>"
+# Hosts that may receive authorisation codes (exact match; localhost and 127.0.0.1 on any port).
+ALLOWED_REDIRECT_HOSTS = "claude.ai,localhost,127.0.0.1"
+MEMORY_REPO = "<owner>/<private-memory-repo>"
+MEMORY_BRANCH = "main"
+# Optional commit author for memory writes; set both or neither.
+# COMMIT_AUTHOR_NAME = "mcp-commonplace"
+# COMMIT_AUTHOR_EMAIL = "<you>@users.noreply.github.com"
+
+# OAuth state (clients, grants, hashed tokens). Create with: npx wrangler kv namespace create OAUTH_KV
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "<kv-namespace-id>"
+
+[observability]
+enabled = true

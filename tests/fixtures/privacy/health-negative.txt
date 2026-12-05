@@ -1,0 +1,36 @@
+# Product, business and general statements: no line may be flagged (path topics/snoozly.md).
+Snoozly shows sleep scores as red, amber or green.
+The app tracks a 30-day sleep cycle.
+Users want partner features.
+Snoozly helps users improve sleep.
+Recruiting a sleep specialist as medical advisor.
+We are accepting the medical-device regulatory risk.
+Snoozly flags a sleep score below 40% as amber.
+Sleep study results are shown as a traffic-light score.
+The sleep score chart uses a log scale.
+People with insomnia are the core audience.
+IVF clinics are a possible distribution channel.
+Depression screening questionnaires (PHQ-9) are out of scope for v1.
+Add a blood test upload feature in Q3.
+The app is not a diagnosis tool; it gives lifestyle guidance.
+Cancer survivors are a secondary market.
+Our pricing page mentions sleep clinic costs.
+Should I add a sleep score chart to the home screen?
+I think the app should explain sleep score percentages.
+Use the 2021 reference values: deep sleep 20%, REM 25%.
+HbA1c targets for the diabetes module are configurable.
+The ADHD focus mode ships next sprint.
+Dr Patel, our medical advisor, reviewed the miscarriage support copy.
+Prescription delivery partners: Boots and Lloyds.
+I met two IVF clinics in London today.
+The partner view lets her see his sleep score trend in the app.
+He said the IVF market is growing fast.
+Snoozly's sleep score is not a medical diagnosis.
+My view: the app should never show a diagnosis without a clinician.
+Users with ADHD find long onboarding hard.
+Sleep clinic costs in the UK average several thousand pounds per cycle.
+Pregnancy tracking is a crowded market, so we stay focused on sleep.
+- [stated] Mid-Oct 2026: cold outreach to care homes (20 emails, 19 calls) produced no reply; his diagnosis: small prize behind a big ask, no trust in a new company
+My diagnosis of the churn problem is pricing
+Her diagnosis: the landing page is too long
+I diagnosed the flaky deploy as a caching bug.
