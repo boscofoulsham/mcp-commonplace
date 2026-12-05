@@ -114,14 +114,16 @@ function escapeRegExp(s: string): string {
 }
 
 /** Index and length of the first match: the exact phrase if present, else the earliest query token. */
-function firstMatch(text: string, query: string, qTokens: string[]): { index: number; length: number } {
+function firstMatch(text: string, phrases: string[], qTokens: string[]): { index: number; length: number } {
   const lower = text.toLowerCase();
-  const q = query.trim().toLowerCase();
-  if (q.length > 0) {
-    const i = lower.indexOf(q);
-    if (i >= 0) return { index: i, length: q.length };
-  }
   let best = { index: -1, length: 0 };
+  for (const p of phrases) {
+    const q = p.trim().toLowerCase();
+    if (q.length === 0) continue;
+    const m = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(q)}(?![\\p{L}\\p{N}])`, "u").exec(lower);
+    if (m && (best.index < 0 || m.index < best.index)) best = { index: m.index, length: q.length };
+  }
+  if (best.index >= 0) return best;
   for (const t of qTokens) {
     const m = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(t)}[\\p{L}\\p{N}]*`, "u").exec(lower);
     if (m && (best.index < 0 || m.index < best.index)) best = { index: m.index, length: m[0].length };
@@ -133,9 +135,14 @@ function firstMatch(text: string, query: string, qTokens: string[]): { index: nu
  * A window of at most `max` characters centred on the first match, with an ellipsis at each cut.
  * Lines that fit are returned whole; memory_read gives the full line.
  */
-export function snippetAround(text: string, query: string, qTokens: string[], max = SNIPPET_CHARS): string {
+export function snippetAround(
+  text: string,
+  query: string | string[],
+  qTokens: string[],
+  max = SNIPPET_CHARS,
+): string {
   if (text.length <= max) return text;
-  const { index, length } = firstMatch(text, query, qTokens);
+  const { index, length } = firstMatch(text, Array.isArray(query) ? query : [query], qTokens);
   const body = max - 2; // room for both ellipses
   const matchLen = Math.min(length, body);
   let start = Math.max(0, index - Math.floor((body - matchLen) / 2));
@@ -153,6 +160,44 @@ export function snippetAround(text: string, query: string, qTokens: string[], ma
   return `${start > 0 ? ELLIPSIS : ""}${text.slice(start, end).trim()}${end < text.length ? ELLIPSIS : ""}`;
 }
 
+export interface AliasConcept {
+  /** Internal token standing for the whole group, e.g. "\u0000alias:0". */
+  id: string;
+  /** Normalised phrases that mean the same thing (a file's name and its aliases). */
+  members: string[];
+}
+
+/**
+ * Every memory file's name and aliases form a synonym group, so a file named "Entrepreneur First"
+ * with `aliases: [EF]` makes either term find both. Groups that appear in the query (as whole words,
+ * longest first) are replaced by one concept token each; the rest of the query is searched as words.
+ */
+export function expandAliases(snapshot: Snapshot, qPhrase: string): { concepts: AliasConcept[]; rest: string } {
+  const groups: string[][] = [];
+  for (const file of snapshot.files) {
+    if (!isMemoryPath(file.path)) continue;
+    const fm = parseMemoryFile(file.content).frontmatter;
+    const members = [...new Set([fm.name, ...fm.aliases].map(phraseOf).filter((m) => m.length > 0))];
+    if (members.length >= 2) groups.push(members);
+  }
+  let rest = ` ${qPhrase} `;
+  const concepts: AliasConcept[] = [];
+  const candidates = groups
+    .flatMap((members, g) => members.map((m) => ({ m, g })))
+    .sort((a, b) => b.m.length - a.m.length);
+  const byGroup = new Map<number, AliasConcept>();
+  for (const { m, g } of candidates) {
+    if (!rest.includes(` ${m} `)) continue;
+    rest = rest.split(` ${m} `).join(" ");
+    if (!byGroup.has(g)) {
+      const concept = { id: `\u0000alias:${concepts.length}`, members: groups[g]! };
+      byGroup.set(g, concept);
+      concepts.push(concept);
+    }
+  }
+  return { concepts, rest: rest.trim() };
+}
+
 /**
  * Ranked matching lines across all memory files in the snapshot. Eval logs and non-memory files are ignored.
  *
@@ -162,9 +207,17 @@ export function snippetAround(text: string, query: string, qTokens: string[], ma
  * returned when fewer pass. Long lines come back as a snippet around the first match.
  */
 export function searchSnapshot(snapshot: Snapshot, query: string, opts: SearchOptions): SearchResult[] {
-  const qTokens = [...new Set(tokenise(query))];
-  if (qTokens.length === 0) return [];
   const qPhrase = phraseOf(query);
+  const { concepts, rest } = expandAliases(snapshot, qPhrase);
+  const wordTokens = [...new Set(tokenise(rest))];
+  const qTokens = [...wordTokens, ...concepts.map((c) => c.id)];
+  if (qTokens.length === 0) return [];
+  // Phrases to centre snippets on: the query itself, then every alias of a matched concept.
+  const snippetPhrases = [query, ...concepts.flatMap((c) => c.members)];
+  const conceptsIn = (phrase: string): string[] => {
+    const padded = ` ${phrase} `;
+    return concepts.filter((c) => c.members.some((m) => padded.includes(` ${m} `))).map((c) => c.id);
+  };
   const limit = Math.max(1, Math.min(opts.limit ?? LIMITS.defaultSearchResults, LIMITS.maxSearchResults));
 
   // Pass 1: every searchable line in scope, with its tokens.
@@ -176,8 +229,13 @@ export function searchSnapshot(snapshot: Snapshot, query: string, opts: SearchOp
     const parsed = parseMemoryFile(file.content);
     const fm = parsed.frontmatter;
 
-    const nameSet = new Set([...tokenise(fm.name), ...tokenise(slugOf(file.path)), ...fm.aliases.flatMap(tokenise)]);
-    const descSet = new Set(tokenise(fm.description));
+    const nameSet = new Set([
+      ...tokenise(fm.name),
+      ...tokenise(slugOf(file.path)),
+      ...fm.aliases.flatMap(tokenise),
+      ...[fm.name, ...fm.aliases].flatMap((x) => conceptsIn(phraseOf(x))),
+    ]);
+    const descSet = new Set([...tokenise(fm.description), ...conceptsIn(phraseOf(fm.description))]);
     let metaBoost = 0;
     const nameTokens = new Set<string>();
     const metaTokens = new Set<string>();
@@ -214,7 +272,7 @@ export function searchSnapshot(snapshot: Snapshot, query: string, opts: SearchOp
         path: file.path,
         line: lineNo,
         text,
-        tokens: new Set(tokenise(text)),
+        tokens: new Set([...tokenise(text), ...conceptsIn(phraseOf(text))]),
         tag: fact?.tag ?? null,
         ...(at ? { at } : {}),
         stale: isFactStale({ at }, fm, file.path, opts.now),
@@ -271,13 +329,13 @@ export function searchSnapshot(snapshot: Snapshot, query: string, opts: SearchOp
     }
     if (own === 0) continue;
     const coverage = totalWeight > 0 ? covered / totalWeight : 0;
-    const tier = multiToken && !l.fileLevel && phraseOf(l.text).includes(qPhrase) ? 1 : 0;
+    const tier = qPhrase.includes(" ") && !l.fileLevel && ` ${phraseOf(l.text)} `.includes(` ${qPhrase} `) ? 1 : 0;
     const meta = l.metaBoost * 0.25 + (l.metaPhrase ? 0.5 : 0);
     const score = own + coverage + meta;
     out.push({
       path: l.path,
       line: l.line,
-      text: snippetAround(l.text, query, qTokens),
+      text: snippetAround(l.text, snippetPhrases, wordTokens),
       tag: l.tag,
       ...(l.at ? { at: l.at } : {}),
       stale: l.stale,

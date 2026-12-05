@@ -109,3 +109,55 @@ describe("snippets", () => {
     expect(s.length).toBeLessThanOrEqual(SNIPPET_CHARS);
   });
 });
+
+describe("aliases as synonyms", () => {
+  const hub = `---\nname: Entrepreneur First\ndescription: The accelerator I am applying to.\naliases: [EF]\nupdated: 2026-12-01\n---\n${fact("Hub for Entrepreneur First notes.", "2026-12-01")}\n`;
+  const efLines = [
+    fact("EF interview is on Tuesday.", "2026-12-03"),
+    fact("Spoke to an EF alum about the cohort.", "2026-11-20"),
+  ];
+  const s = snap({
+    "areas/entrepreneur-first.md": hub,
+    "areas/career.md": `${fm("career")}${[...PHRASE_LINES, ...efLines].join("\n")}\n`,
+    "areas/snoozly.md": `${fm("snoozly")}${[...FIRST_ONLY, fact("Chef notes: left the stock overnight.", "2026-11-01")].join("\n")}\n`,
+  });
+
+  it('finds "EF" lines when searching "Entrepreneur First", with exact-phrase lines first', () => {
+    const r = searchSnapshot(s, "Entrepreneur First", { now, limit: 20 });
+    const texts = r.map((x) => x.text);
+    expect(texts.filter((t) => /\bEF\b/.test(t))).toHaveLength(2);
+    expect(texts.some((t) => /^First (day|draft|round)/.test(t))).toBe(false);
+    const lastPhrase = texts.map((t) => t.includes("Entrepreneur First")).lastIndexOf(true);
+    const firstAliasOnly = texts.findIndex((t) => !t.includes("Entrepreneur First"));
+    expect(firstAliasOnly).toBeGreaterThan(lastPhrase);
+  });
+
+  it('finds "Entrepreneur First" lines when searching "EF"', () => {
+    const r = searchSnapshot(s, "EF", { now, limit: 20 });
+    expect(r.filter((x) => x.text.includes("Entrepreneur First")).length).toBeGreaterThanOrEqual(3);
+    expect(r.filter((x) => /\bEF\b/.test(x.text))).toHaveLength(2);
+  });
+
+  it("matches whole words only, so 'chef' does not match EF", () => {
+    expect(searchSnapshot(s, "EF", { now, limit: 50 }).some((x) => x.text.includes("Chef"))).toBe(false);
+  });
+
+  it("combines an alias with other words", () => {
+    const r = searchSnapshot(s, "EF interview", { now, limit: 5 });
+    expect(r[0]!.text).toMatch(/interview/i);
+    expect(r.every((x) => /interview/i.test(x.text) || /entrepreneur first|\bEF\b/i.test(x.text))).toBe(true);
+  });
+
+  it("changes nothing when no file defines the alias", () => {
+    const r = searchSnapshot(EF_SNAP, "EF", { now, limit: 20 });
+    expect(r).toHaveLength(0);
+  });
+
+  it("centres the snippet on the alias when the phrase is absent", () => {
+    const long = `${"Context about other things. ".repeat(15)}Then the EF partner call went well. ${"Trailing words. ".repeat(15)}`;
+    const t = snap({ "areas/entrepreneur-first.md": hub, "areas/x.md": `${fm("x")}${fact(long, "2026-12-01")}\n` });
+    const [r] = searchSnapshot(t, "Entrepreneur First", { now }).filter((x) => x.path === "areas/x.md");
+    expect(r!.text).toContain("EF partner");
+    expect(r!.text.length).toBeLessThanOrEqual(SNIPPET_CHARS);
+  });
+});

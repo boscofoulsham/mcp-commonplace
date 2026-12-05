@@ -45,7 +45,7 @@ review_after: 2027-03-05
 1. **One fact per line**, as a list item that starts with a provenance tag.
 2. **Provenance tags.** `[stated]`: the user said it. `[inferred]`: an agent concluded it. `[observed]`: derived from evidence such as tests, evals or outcomes. The server rejects untagged fact lines in writes and appends. Headings and blank lines are allowed.
 3. **Line metadata** in a trailing HTML comment: `by:<client>` and `at:<YYYY-MM-DD>`. It is invisible when rendered. The server adds it on append if missing, and it is stripped from the Grok brief.
-4. **Frontmatter.** `name`, `description` (when to read this file), `aliases`, `sources` (clients that wrote here), `updated` (the server sets it), `review_after` (optional). Unknown keys are preserved.
+4. **Frontmatter.** `name`, `description` (when to read this file), `aliases` (also search synonyms: a file named `Entrepreneur First` with `aliases: [EF]` makes a search for either term find both), `sources` (clients that wrote here), `updated` (the server sets it), `review_after` (optional). Unknown keys are preserved.
 5. **Limits.** 64 KB per file, 2,000 characters per line.
 
 ## Staleness
