@@ -10,6 +10,8 @@ One shared memory for every AI agent you use: a remote MCP server on Cloudflare 
 
 Claude on a personal account, Claude on a work account, Claude Code in the terminal and Grok each forget what the others learned. This server gives all of them the same memory, behind one URL, as files you own. (A commonplace book is the old habit of keeping one notebook of everything worth remembering.)
 
+**Want your own?** Follow the [Quick start](#quick-start-about-15-minutes): about 15 minutes, free, and no coding beyond copy and paste. Everyone runs their own copy, so your memory stays yours.
+
 ## What it looks like
 
 Real output from the tools, run against the fictional [examples/memory-repo](examples/memory-repo):
@@ -112,14 +114,81 @@ review_after: 2027-03-05
 
 One fact per line, each tagged `[stated]`, `[inferred]` or `[observed]`. The server rejects untagged fact lines and adds the trailing `by:` and `at:` metadata when it is missing. See [docs/memory-format.md](docs/memory-format.md).
 
-## Setup (about 10 minutes)
+## Quick start (about 15 minutes)
 
-1. Create a private GitHub repo for your memory and a fine-grained token that can only touch it.
-2. Create a Cloudflare KV namespace and copy `wrangler.toml` to `wrangler.local.toml` (gitignored).
-3. Deploy once to learn your `workers.dev` URL, then create a GitHub OAuth app that points at it.
-4. Set three secrets (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`) and deploy again.
+You run your own copy: your own server, your own private memory. Nobody else, including me, can read it.
 
-Or let one command do steps 2 to 4: `scripts/setup.sh --github-id <numeric id> --memory-repo <owner/name>`. It asks for the secrets with hidden input. Every command: [docs/setup.md](docs/setup.md).
+**You need:** a GitHub account, a free [Cloudflare account](https://dash.cloudflare.com/sign-up), [Node 22.18 or later](https://nodejs.org) (check with `node -v`), a terminal on macOS or Linux (on Windows, use WSL or the [manual steps](docs/setup.md)), and Claude Pro, Max or Claude Code.
+
+### 1. Make a private repo for your memory
+
+On GitHub, click **+** > **New repository**. Name it `memory`, choose **Private**, tick **Add a README file**, then click **Create repository**.
+
+### 2. Make a token that can only touch that repo
+
+GitHub > your profile picture > **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens** > **Generate new token**.
+
+- **Repository access:** Only select repositories, then pick `memory`.
+- **Permissions:** Repository permissions > **Contents: Read and write**.
+- Click **Generate token** and copy it somewhere safe. You paste it in step 4.
+
+### 3. Get the code and run the setup script
+
+```sh
+git clone https://github.com/boscofoulsham/mcp-commonplace.git
+cd mcp-commonplace
+
+# Your numeric GitHub id (the number on the "id" line, not your username)
+curl -s https://api.github.com/users/YOUR-GITHUB-USERNAME | grep '"id"'
+
+scripts/setup.sh --github-id YOUR-NUMERIC-ID --memory-repo YOUR-GITHUB-USERNAME/memory
+```
+
+A browser tab opens to sign in to Cloudflare: approve it. The script then installs, deploys and prints your server address, for example `Worker URL: https://mcp-commonplace.your-name.workers.dev`. Keep the terminal open: it waits for you in the next step.
+
+### 4. Create the GitHub sign-in app, then paste three values
+
+When the terminal asks for `GITHUB_CLIENT_ID`, go to GitHub > **Settings** > **Developer settings** > **OAuth Apps** > **New OAuth App**:
+
+- **Application name:** `mcp-commonplace`
+- **Homepage URL:** your Worker URL from step 3
+- **Authorization callback URL:** your Worker URL with `/callback` on the end
+- Click **Register application**.
+
+Back in the terminal, paste each value when asked (they stay hidden as you type):
+
+1. `GITHUB_CLIENT_ID`: the **Client ID** on the app's page.
+2. `GITHUB_CLIENT_SECRET`: click **Generate a new client secret** and copy it.
+3. `MEMORY_GITHUB_TOKEN`: the token from step 2.
+
+It finishes with `OK: ... answers 401` and your **connector URL** (your Worker URL with `/mcp` on the end). The 401 is correct: it means the server wants you to sign in.
+
+### 5. Connect Claude
+
+- **claude.ai (Pro or Max):** Customize > Connectors > **+ Add** > **Add custom connector**. Name it `commonplace` and paste your connector URL. For the OAuth client, choose **Register automatically**. Click **Add**, then **Connect**, sign in with GitHub, keep the label `claude-personal` and approve.
+- **Claude Code:** run `claude mcp add --transport http --scope user commonplace YOUR-CONNECTOR-URL`, start `claude`, type `/mcp`, pick `commonplace` and sign in.
+
+Team and Enterprise plans, Grok and the labels: [docs/clients.md](docs/clients.md).
+
+### 6. Try it
+
+1. In Claude: *"Save to my commonplace memory that my favourite coffee is a flat white."*
+2. In a new chat: *"Check my memory: what's my favourite coffee?"*
+3. Open your `memory` repo on GitHub. The fact is there, as a commit.
+
+To make Claude use it in every chat, paste the [suggested standing instruction](docs/clients.md#suggested-standing-instruction) into Claude's personal preferences, or into `CLAUDE.md` for Claude Code.
+
+### If something goes wrong
+
+| What you see | Fix |
+|---|---|
+| `--github-id must be your numeric GitHub id` | Use the number from the `"id"` line in step 3, not your username. |
+| GitHub says the redirect URI is not associated with the app | The OAuth app's callback URL must be exactly your Worker URL plus `/callback`. Edit it on GitHub. |
+| "This GitHub account is not allowed on this server" | You signed in with a different GitHub account from the id you gave. Sign in as that account, or rerun step 3 with the right id. |
+| `Unexpected HTTP 500` at the end of the script | Run `npx wrangler tail -c wrangler.local.toml`, open your connector URL in a browser, and read which setting is missing. |
+| Claude can't connect | Check the connector URL ends in `/mcp` and the OAuth client is **Register automatically**. To change auth settings, remove the connector and add it again. |
+
+Every step by hand, plus rotating tokens and removing everything: [docs/setup.md](docs/setup.md).
 
 ## Connecting clients
 
