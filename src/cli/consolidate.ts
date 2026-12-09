@@ -1,6 +1,6 @@
 // `mcp-commonplace consolidate`: run the consolidation pass over a clone of the memory repo, print
-// or save the report and, with --apply, put the proposed edits on a NEW branch (never the base
-// branch). With --open-pr the branch is pushed and a pull request opened through the gh CLI.
+// or save the report and, with --apply, put the proposed edits on a NEW branch cut from the tip of
+// the base branch (never on the base branch itself). With --open-pr the branch is pushed and a pull request opened through the gh CLI.
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { consolidate } from "../core/consolidate/index.ts";
 import { planChanges } from "../core/consolidate/patch.ts";
-import { renderReport } from "../core/consolidate/report.ts";
+import { modelNote, renderReport } from "../core/consolidate/report.ts";
 import type { ConsolidationReport, ProposedChange } from "../core/consolidate/types.ts";
 import { isoDay } from "../core/temporal.ts";
 import type { Embedder } from "../core/types.ts";
@@ -62,7 +62,9 @@ export const CONSOLIDATE_HELP = `Usage:
                               [--apply [--base main] [--branch consolidate/YYYY-MM-DD] [--open-pr]]
 
 Default is a dry run: prints the report and changes nothing. --apply writes the proposed edits to a new
-branch in the clone and commits them there; the base branch is never touched. --open-pr (which implies
+branch in the clone and commits them there; the base branch is never touched. --apply needs a clean clone
+whose HEAD is the tip of the base branch (--base, default main; origin/<base> if there is no local branch),
+so the branch holds only the tidy-up; that tree is the one analysed. --open-pr (which implies
 --apply) also pushes the branch to origin and opens a pull request with gh. The branch must be new: it is
 refused if it is the base branch, the remote's default branch, or already exists here or on origin.
 --all lists every finding in the report instead of a summary of the long sections.
@@ -117,36 +119,80 @@ async function checkBranch(exec: ExecFn, dir: string, opts: { base: string; bran
   if (remoteDefault === branch) throw new UsageError(`--branch must not be the remote's default branch (${branch}); consolidation never commits there`);
 }
 
-/** Puts the changes on a new branch off the current HEAD and commits them there. Returns the commit message title. */
-async function applyOnBranch(
-  exec: ExecFn,
-  dir: string,
-  opts: { base: string; branch: string; remote: boolean },
-  changes: ProposedChange[],
-  report: ConsolidationReport,
-): Promise<{ title: string }> {
+/** The commit `base` names: the local branch, or origin/<base> when the clone has no local branch of that name. */
+async function baseTip(exec: ExecFn, dir: string, base: string): Promise<{ sha: string; ref: string } | undefined> {
+  for (const ref of [`refs/heads/${base}`, `refs/remotes/origin/${base}`]) {
+    const r = await git(exec, dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    if (r.code === 0 && r.stdout.trim()) return { sha: r.stdout.trim(), ref };
+  }
+  return undefined;
+}
+
+interface Preflight {
+  /** The verified tip of the base branch: the tree that is analysed and the commit the new branch starts from. */
+  baseSha: string;
+  /** Where to put the clone back if committing fails: the branch name, or the commit when HEAD is detached. */
+  original: string;
+}
+
+/**
+ * Checks the clone before it is read, so the tree that is analysed is the tree the pull request is
+ * cut from: a git clone, a new branch name, HEAD exactly at the tip of the base branch (otherwise
+ * commits on the current branch would ride along into the pull request) and a clean working tree.
+ * With --open-pr the base tip must also be on origin/<base> where that exists, for the same reason.
+ */
+async function preflight(exec: ExecFn, dir: string, opts: { base: string; branch: string; remote: boolean }): Promise<Preflight> {
   const inside = await git(exec, dir, ["rev-parse", "--is-inside-work-tree"]);
   if (inside.code !== 0) throw new UsageError(`${dir} is not a git clone, so --apply cannot make a branch`);
   await checkBranch(exec, dir, opts, opts.remote);
+  const { base } = opts;
+  const tip = await baseTip(exec, dir, base);
+  if (!tip) throw new Error(`the base branch ${base} was not found here or as origin/${base}; pass --base with the branch the pull request should go into`);
+  const head = (await gitOk(exec, dir, ["rev-parse", "--verify", "HEAD^{commit}"])).trim();
+  if (head !== tip.sha) {
+    throw new Error(
+      `HEAD (${head.slice(0, 7)}) is not the tip of ${base} (${tip.sha.slice(0, 7)}), so the pull request would carry other commits. ` +
+        `Check out ${base} first (git checkout ${base}), or pass --base with the branch you are on.`,
+    );
+  }
+  if (opts.remote && tip.ref === `refs/heads/${base}`) {
+    const tracked = await git(exec, dir, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${base}^{commit}`]);
+    if (tracked.code === 0) {
+      const pushed = await git(exec, dir, ["merge-base", "--is-ancestor", tip.sha, tracked.stdout.trim()]);
+      if (pushed.code !== 0) throw new Error(`${base} has commits that are not on origin/${base}; push them or remove them first, so the pull request holds only the tidy-up`);
+    }
+  }
   const dirty = await gitOk(exec, dir, ["status", "--porcelain"]);
   if (dirty.trim() !== "") throw new UsageError("the working tree has uncommitted changes; commit or stash them first so the pull request holds only the tidy-up");
-  const original = (await gitOk(exec, dir, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
+  const name = (await gitOk(exec, dir, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
+  return { baseSha: tip.sha, original: name === "HEAD" ? tip.sha : name };
+}
+
+/** Puts the changes on a new branch cut from the verified base tip and commits them there. Returns the commit message title. */
+async function applyOnBranch(
+  exec: ExecFn,
+  dir: string,
+  checked: Preflight,
+  branch: string,
+  changes: ProposedChange[],
+  report: ConsolidationReport,
+): Promise<{ title: string }> {
   const edited = changes.reduce((n, c) => n + c.edits.length, 0);
   const title = `Memory tidy-up ${report.stats.today}: ${edited} ${edited === 1 ? "line" : "lines"} in ${changes.length} ${changes.length === 1 ? "file" : "files"}`;
-  await gitOk(exec, dir, ["checkout", "-b", opts.branch]);
+  await gitOk(exec, dir, ["checkout", "-b", branch, checked.baseSha]);
   try {
     for (const c of changes) await writeFile(join(dir, c.path), c.after, "utf8");
     await gitOk(exec, dir, ["add", "--", ...changes.map((c) => c.path)], LITERAL_PATHS);
     const body = [
-      "Proposed by mcp-commonplace consolidate (no model used). Review before merging.",
+      `Proposed by mcp-commonplace consolidate. ${modelNote(report.stats.embedder)} Review before merging.`,
       "",
       ...changes.flatMap((c) => c.edits.map((e) => `- ${c.path}:${e.line} ${e.note}`)),
     ].join("\n");
     await gitOk(exec, dir, ["commit", "-m", title, "-m", body]);
   } catch (e) {
     // Put the clone back as it was: the tree was clean, so a forced checkout loses nothing.
-    await git(exec, dir, ["checkout", "-f", original]);
-    await git(exec, dir, ["branch", "-D", opts.branch]);
+    await git(exec, dir, ["checkout", "-f", checked.original]);
+    await git(exec, dir, ["branch", "-D", branch]);
     throw e;
   }
   return { title };
@@ -201,6 +247,8 @@ async function run(args: string[], io: ConsolidateIo): Promise<number> {
   const branch = values.branch ?? `consolidate/${isoDay(now)}`;
   const exec = io.exec ?? defaultExec;
 
+  // With --apply the clone is checked before it is read, so the analysis is of the base tip itself.
+  const checked = apply ? await preflight(exec, dir, { base, branch, remote: openPr }) : undefined;
   const snapshot = await snapshotFromDir(dir);
   const head = await git(exec, dir, ["rev-parse", "HEAD"]);
   if (head.code === 0 && head.stdout.trim()) snapshot.head = head.stdout.trim();
@@ -217,9 +265,9 @@ async function run(args: string[], io: ConsolidateIo): Promise<number> {
   let reportPath = values.report;
   let tempDir: string | undefined;
   try {
-    if (apply && changes.length > 0) {
-      // Checks and the branch come first, so a refusal leaves no report file or branch behind.
-      const { title } = await applyOnBranch(exec, dir, { base, branch, remote: openPr }, changes, report);
+    if (checked && changes.length > 0) {
+      // The branch comes before the report file, so a failure leaves no report file behind.
+      const { title } = await applyOnBranch(exec, dir, checked, branch, changes, report);
       if (reportPath) {
         await writeFile(reportPath, text, "utf8");
         io.err(`Report written to ${reportPath}\n`);

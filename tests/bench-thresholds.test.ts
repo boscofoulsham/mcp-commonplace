@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { fmt, renderMarkdown, type BenchReport } from "../bench/report.ts";
-import { evaluate, evaluateAll, lookup, parseThresholds, type Check } from "../bench/thresholds.ts";
+import { evaluate, evaluateAll, exitCodeFor, lookup, renderOutcomes, parseThresholds, type Check } from "../bench/thresholds.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -59,12 +59,14 @@ const report: BenchReport = {
 
 describe("thresholds file", () => {
   it("rejects a check with both bounds, neither bound, an unknown key or a repeated id", () => {
-    const base = { id: "a", suite: "privacy", metric: "recall" };
+    const base = { id: "a", kind: "floor", suite: "privacy", metric: "recall" };
     expect(() => parseThresholds({ checks: [{ ...base, min: 0.5, max: 0.9 }] })).toThrow(/exactly one of min and max/);
     expect(() => parseThresholds({ checks: [base] })).toThrow(/exactly one of min and max/);
     expect(() => parseThresholds({ checks: [{ ...base, min: 0.5, extra: 1 }] })).toThrow(/invalid thresholds/);
     expect(() => parseThresholds({ checks: [{ ...base, min: 0.5 }, { ...base, min: 0.6 }] })).toThrow(/unique/);
     expect(() => parseThresholds({ checks: [] })).toThrow(/invalid thresholds/);
+    expect(() => parseThresholds({ checks: [{ id: "a", suite: "privacy", metric: "recall", min: 0.5 }] })).toThrow(/invalid thresholds/); // no kind
+    expect(() => parseThresholds({ checks: [{ ...base, kind: "goal", min: 0.5 }] })).toThrow(/invalid thresholds/);
   });
 
   it("the committed file parses, and markscheme.yml has exactly one case per check", async () => {
@@ -74,10 +76,24 @@ describe("thresholds file", () => {
     expect(suite.cases.map((c) => c.id).sort()).toEqual(checkIds);
     for (const c of suite.cases) expect(c.input).toBe(c.id);
   });
+
+  it("markscheme's threshold is floors / (floors + targets) rounded down to two decimals", async () => {
+    const t = parseThresholds(JSON.parse(await readFile(join(ROOT, "bench", "thresholds.json"), "utf8")));
+    const suite = parse(await readFile(join(ROOT, "markscheme.yml"), "utf8")) as { threshold: number };
+    const floors = t.checks.filter((c) => c.kind === "floor").length;
+    expect(floors).toBeGreaterThan(0);
+    expect(t.checks.length - floors).toBeGreaterThan(0);
+    expect(suite.threshold).toBe(Math.floor((floors / t.checks.length) * 100) / 100);
+  });
+
+  it("the unavailable-system target is present, so a missing reranker is shown rather than hidden", async () => {
+    const t = parseThresholds(JSON.parse(await readFile(join(ROOT, "bench", "thresholds.json"), "utf8")));
+    expect(t.checks.some((c) => c.kind === "target" && c.suite === "retrieval" && c.system === "hybrid+rerank")).toBe(true);
+  });
 });
 
 describe("evaluate", () => {
-  const retrieval: Check = { id: "r", suite: "retrieval", system: "hybrid", split: "test", metric: "recall5", min: 0.7 };
+  const retrieval: Check = { id: "r", kind: "floor", suite: "retrieval", system: "hybrid", split: "test", metric: "recall5", min: 0.7 };
 
   it("passes at and above a minimum, fails below", () => {
     expect(evaluate(report, retrieval)).toMatchObject({ status: "pass", value: 0.75 });
@@ -86,7 +102,7 @@ describe("evaluate", () => {
   });
 
   it("handles maximums (leak rates)", () => {
-    const leak: Check = { id: "l", suite: "stale", system: "hybrid", split: "test", group: "marked", metric: "staleLeakRate", max: 0.2 };
+    const leak: Check = { id: "l", kind: "floor", suite: "stale", system: "hybrid", split: "test", group: "marked", metric: "staleLeakRate", max: 0.2 };
     expect(evaluate(report, leak).status).toBe("pass");
     const worse = structuredClone(report);
     worse.stale!.systems[0]!.splits.test!.marked.staleLeakRate = 0.5;
@@ -98,27 +114,73 @@ describe("evaluate", () => {
     expect(evaluate(report, { ...retrieval, system: "hybrid+rerank" }).status).toBe("not_run");
     expect(evaluate(report, { ...retrieval, split: "dev" }).status).toBe("not_run");
     expect(evaluate({ meta: report.meta }, retrieval).status).toBe("not_run");
-    const unmarked: Check = { id: "u", suite: "stale", system: "hybrid", split: "test", group: "unmarked", metric: "accuracyAt1", min: 0 };
+    const unmarked: Check = { id: "u", kind: "floor", suite: "stale", system: "hybrid", split: "test", group: "unmarked", metric: "accuracyAt1", min: 0 };
     expect(evaluate(report, unmarked).status).toBe("not_run"); // n = 0 gives a null, not a zero
-    const emb: Check = { id: "e", suite: "consolidate", variant: "embedding", kind: "duplicates", metric: "recall", min: 0 };
+    const emb: Check = { id: "e", kind: "floor", suite: "consolidate", variant: "embedding", pairs: "duplicates", metric: "recall", min: 0 };
     expect(evaluate(report, emb).status).toBe("not_run");
   });
 
   it("looks up privacy and consolidation numbers", () => {
-    expect(lookup(report, { id: "a", suite: "privacy", metric: "recall", min: 0 })).toBe(0.5);
-    expect(lookup(report, { id: "b", suite: "privacy", metric: "injectionRate", min: 0 })).toBe(1);
-    expect(lookup(report, { id: "c", suite: "privacy", metric: "noticeRate", min: 0 })).toBe(1);
-    expect(lookup(report, { id: "d", suite: "consolidate", variant: "lexical", kind: "conflicts", metric: "recall", min: 0 })).toBe(1);
+    expect(lookup(report, { id: "a", kind: "floor", suite: "privacy", metric: "recall", min: 0 })).toBe(0.5);
+    expect(lookup(report, { id: "b", kind: "floor", suite: "privacy", metric: "injectionRate", min: 0 })).toBe(1);
+    expect(lookup(report, { id: "c", kind: "floor", suite: "privacy", metric: "noticeRate", min: 0 })).toBe(1);
+    expect(lookup(report, { id: "d", kind: "floor", suite: "consolidate", variant: "lexical", pairs: "conflicts", metric: "recall", min: 0 })).toBe(1);
   });
 
   it("evaluateAll keeps the order of the file", () => {
     const t = parseThresholds({
       checks: [
-        { id: "x", suite: "privacy", metric: "recall", min: 0.9 },
-        { id: "y", suite: "privacy", metric: "precision", min: 0.9 },
+        { id: "x", kind: "floor", suite: "privacy", metric: "recall", min: 0.9 },
+        { id: "y", kind: "floor", suite: "privacy", metric: "precision", min: 0.9 },
       ],
     });
     expect(evaluateAll(report, t).map((o) => [o.id, o.status])).toEqual([["x", "fail"], ["y", "pass"]]);
+  });
+});
+
+describe("targets and the exit code", () => {
+  const floor: Check = { id: "f", kind: "floor", suite: "privacy", metric: "recall", min: 0.4 };
+  const target: Check = { id: "t", kind: "target", suite: "privacy", metric: "recall", min: 0.9 };
+  const rerank: Check = { id: "rr", kind: "target", suite: "retrieval", system: "hybrid+rerank", split: "test", metric: "recall5", min: 0.75 };
+
+  it("labels floors PASS/FAIL and targets MET/MISSED, with the gap for a missed target", () => {
+    expect(evaluate(report, floor)).toMatchObject({ label: "PASS", status: "pass" });
+    expect(evaluate(report, { ...floor, min: 0.6 })).toMatchObject({ label: "FAIL", text: "f: 0.500 >= 0.6" });
+    expect(evaluate(report, { ...target, min: 0.5 })).toMatchObject({ label: "MET" });
+    expect(evaluate(report, target)).toMatchObject({ label: "MISSED", status: "fail", text: "t: 0.500 >= 0.9 (gap 0.400)" });
+    const leak: Check = { id: "l", kind: "target", suite: "privacy", metric: "recall", max: 0.3 };
+    expect(evaluate(report, leak).text).toBe("l: 0.500 <= 0.3 (gap 0.200)");
+  });
+
+  it("a target for a system that did not run is NOT RUN, never MET", () => {
+    expect(evaluate(report, rerank)).toMatchObject({ label: "NOT RUN", status: "not_run", value: null });
+  });
+
+  it("reads a privacy category's recall, and a category with no cases is not run", () => {
+    const cat: Check = { id: "c", kind: "target", suite: "privacy-category", category: "secret", min: 0.5 };
+    expect(evaluate(report, cat)).toMatchObject({ label: "MET", value: 0.5 });
+    expect(evaluate(report, { ...cat, category: "government_id" }).status).toBe("not_run");
+  });
+
+  it("exits 0 when every floor passes, whatever the targets do", () => {
+    const outcomes = evaluateAll(report, parseThresholds({ checks: [floor, target, rerank] }));
+    expect(outcomes.map((o) => o.label)).toEqual(["PASS", "MISSED", "NOT RUN"]);
+    expect(exitCodeFor(outcomes)).toBe(0);
+  });
+
+  it("exits 1 when a floor fails or a floor did not run", () => {
+    const failing = evaluateAll(report, parseThresholds({ checks: [{ ...floor, min: 0.9 }, target] }));
+    expect(exitCodeFor(failing)).toBe(1);
+    const notRun = evaluateAll(report, parseThresholds({ checks: [{ ...rerank, kind: "floor" }, target] }));
+    expect(exitCodeFor(notRun)).toBe(1);
+  });
+
+  it("prints floors and targets separately with a tally", () => {
+    const text = renderOutcomes(evaluateAll(report, parseThresholds({ checks: [floor, target, rerank] })));
+    expect(text).toContain("Floors (a failure fails CI):\n\n- PASS f: 0.500 >= 0.4");
+    expect(text).toContain("Targets (reported, never fail CI):\n\n- MISSED t: 0.500 >= 0.9 (gap 0.400)\n- NOT RUN rr:");
+    expect(text).toContain("Floors: 1 passed, 0 failed, 0 not run. Targets: 0 met, 1 missed, 1 not run.");
+    expect(text).not.toContain(String.fromCharCode(0x2014));
   });
 });
 

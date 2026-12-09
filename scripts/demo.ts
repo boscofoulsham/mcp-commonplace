@@ -68,6 +68,6 @@ if (top) {
 const report = await consolidate(await store.snapshot(), { now: NOW, ...(retrieval?.embedder ? { embedder: retrieval.embedder } : {}) });
 show(
   "consolidate (dry run)",
-  `${duplicateGroupCount(report)} facts written more than once, ${report.conflicts.length} same-key conflicts, ${report.supersedeCandidates.length} possible updates, ${report.stale.length} lines past review`,
+  `${duplicateGroupCount(report)} facts written more than once, ${report.conflicts.length} same-key conflicts, ${report.supersedeCandidates.length} possible updates, ${report.stale.length} facts and files past review`,
   1,
 );

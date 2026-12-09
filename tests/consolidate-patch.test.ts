@@ -6,7 +6,7 @@ import { bodyStartLine, computeLineId, parseMemoryFile, validateBody } from "../
 import { isCurrentAt } from "../src/core/temporal.ts";
 import { consolidate } from "../src/core/consolidate/index.ts";
 import { EDIT_LEXICAL_THRESHOLD, planChanges, proposeChanges } from "../src/core/consolidate/patch.ts";
-import { duplicateGroupCount, quote, renderReport } from "../src/core/consolidate/report.ts";
+import { duplicateGroupCount, modelNote, quote, renderReport } from "../src/core/consolidate/report.ts";
 import type { ConsolidationReport } from "../src/core/consolidate/types.ts";
 import type { Snapshot } from "../src/core/types.ts";
 import { fact, FakeEmbedder, memoryFile, NOW, snapshot } from "./fixtures/consolidate/helpers.ts";
@@ -430,6 +430,40 @@ describe("renderReport", () => {
     const text = renderReport(report, p, DRY);
     expect(text).toContain("(similar in meaning)");
     expect(text).toContain("no change. The lines were matched on meaning, not wording");
+  });
+
+  it("says no model was used only when nothing was embedded", async () => {
+    const { report, plan: p } = await fixture();
+    expect(report.stats.embedder).toBeNull();
+    expect(renderReport(report, p, PR)).toContain("No AI model was used: every finding comes from comparing the text.\n");
+  });
+
+  it("names the embedding model on a dense run and says it only compared lines", async () => {
+    const { report, plan: p } = await fixture();
+    const dense = { ...report, stats: { ...report.stats, embedder: "Xenova/bge-small-en-v1.5" } };
+    const expected = readFileSync(EXPECTED_PR, "utf8").replace(
+      "No AI model was used: every finding comes from comparing the text.",
+      "The embedding model `Xenova/bge-small-en-v1.5` was used only to compare lines for similar meaning, never to write text. Every other finding comes from comparing the text.",
+    );
+    expect(renderReport(dense, p, PR)).toBe(expected);
+    expect(renderReport(dense, p, DRY)).not.toContain("No AI model");
+  });
+
+  it("carries the embedder's model name from a real dense pass into the footer", async () => {
+    const { report, plan: p } = await plan(
+      snapshot({ "areas/a.md": [fact("Snoozly employs 12 staff."), fact("Snoozly has 12 employees.")] }),
+      new FakeEmbedder([["employees", "staff"], ["has", "employs"]]),
+    );
+    expect(report.duplicates.map((d) => d.method)).toEqual(["dense"]);
+    expect(report.stats.embedder).toBe("fake-bag-of-words");
+    expect(renderReport(report, p, DRY)).toContain("The embedding model `fake-bag-of-words` was used only to compare lines");
+  });
+
+  it("quotes a model name like memory text", () => {
+    expect(modelNote(null)).toBe("No AI model was used: every finding comes from comparing the text.");
+    expect(modelNote("evil`\u202e model")).toBe(
+      "The embedding model `evil' model` was used only to compare lines for similar meaning, never to write text. Every other finding comes from comparing the text.",
+    );
   });
 
   it("contains no em dashes", async () => {

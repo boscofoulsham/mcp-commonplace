@@ -2,7 +2,7 @@
 
 For the person who runs the server: you deployed mcp-commonplace v1 with Wrangler following [setup.md](setup.md), and you want v2. You are comfortable with a terminal, `git` and `npx wrangler`, and you do not need to read any code.
 
-The short version: the upgrade is a pull and a deploy. Your memory files do not change, your clients keep working, and the new search needs two optional Cloudflare bindings that you can add now, later or never. Rolling back is a redeploy.
+The short version: the upgrade is a pull and a deploy. Your memory files do not change, your clients keep working, and the new search needs three optional Cloudflare bindings (Workers AI, a Vectorize index and a KV namespace for the index) that you can add now, later or never. Rolling back is a redeploy.
 
 
 ## What changes and what does not
@@ -20,7 +20,7 @@ The short version: the upgrade is a pull and a deploy. Your memory files do not 
 - **New optional inputs**: `as_of` and `include_history` on `memory_search` and `memory_read`, and `mode` (`lexical` or `hybrid`) on `memory_search`. Leave them out and you get today's facts.
 - **New output fields**: line ids, keys, `until` and `superseded_by`, and per-result channel scores in `structuredContent`.
 - **Better search without any new binding.** With no Cloudflare AI or Vectorize binding, `memory_search` is still lexical, now BM25 instead of v1's token overlap.
-- **Hybrid search with the two optional bindings** (below): meaning-based matching fused with keyword matching.
+- **Hybrid search with the three optional bindings** (below): meaning-based matching fused with keyword matching.
 - **Protocol.** Clients on the 2025-11-25 protocol keep working. v2 adds the newer 2026-07-28 details where the SDK supports them (stable tool order, `outputSchema` with `structuredContent`, cache hints); the table of what is and is not supported is in [spec-support.md](spec-support.md).
 - **Two extra commands** you can run on your own machine: `reindex` and `consolidate` (see below).
 
@@ -157,13 +157,14 @@ v2 does not rewrite your data, so there is nothing to migrate back. Redeploy the
 git checkout 101ae9b   # the last v1 commit on main (v0.1.0)
 npm ci
 npx wrangler deploy -c wrangler.local.toml
+git checkout main      # back to the latest code once you are ready to try again
 ```
 
 
 Notes:
 
 - **Memory files** written by v2 carry extra fields in their comments. v1 ignores them and reads the line normally (checked by running v1's parser over a v2 line). The one visible difference is that v1 search treats a superseded line as an ordinary fact, so it can return an outdated value next to its replacement. Close old lines by hand (or delete them) if that matters to you.
-- **The two bindings** in `wrangler.local.toml` are harmless to v1, which ignores them. You can leave them or remove them.
+- **The three bindings** in `wrangler.local.toml` are harmless to v1, which ignores them. You can leave them or remove them.
 - **The Vectorize index and the `idx:` keys** cost nothing to leave behind. To remove them: `npx wrangler vectorize delete mcp-commonplace-memory`, and delete the `INDEX_KV` namespace (`npx wrangler kv namespace delete --binding INDEX_KV -c wrangler.local.toml`). It is separate from the OAuth keys, so clients stay signed in either way.
 - **Clients** need no change in either direction.
 

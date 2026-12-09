@@ -1,6 +1,7 @@
 // Security review fixes in the tool layer: memory_append refuses metadata the server owns (history,
-// ids, a client at:, a future from:) and checks the key of every keyed line; write results that
-// quote stored text carry the data notice. Uses the real privacy filter.
+// ids, a client at:, a future from:) and checks the key of every keyed line; memory_write and
+// memory_str_replace may not hide a current fact; write results that quote stored text carry the
+// data notice. Uses the real privacy filter.
 import { beforeEach, describe, expect, it } from "vitest";
 import { computeLineId, factLineMeta, parseFactLine } from "../src/core/format.ts";
 import { TOOLS } from "../src/core/tools.ts";
@@ -49,6 +50,17 @@ async function expectRefused(p: Promise<unknown>): Promise<MemoryError> {
     return e as MemoryError;
   }
   throw new Error("expected INVALID_FORMAT");
+}
+
+async function expectCodeOf(p: Promise<unknown>, code: string): Promise<MemoryError> {
+  try {
+    await p;
+  } catch (e) {
+    expect(e).toBeInstanceOf(MemoryError);
+    expect((e as MemoryError).code).toBe(code);
+    return e as MemoryError;
+  }
+  throw new Error(`expected ${code}`);
 }
 
 async function contentOf(path: string): Promise<string> {
@@ -182,12 +194,158 @@ describe("memory_append from: and the key check", () => {
   });
 });
 
-describe("whole-file writes stay trusted edits", () => {
-  it("memory_write may carry history, as in v1", async () => {
-    const version = (await store.get("areas/snoozly.md"))!.version;
-    const history = `- [stated] Beta opened in January. <!-- by:grok at:2026-01-01 key:snoozly.beta from:2026-01-01 until:2026-06-01 -->\n`;
-    await call("memory_write", { path: "areas/snoozly.md", content: `${SNOOZLY}${history}`, version });
+describe("whole-file edits may record history but not hide a current fact", () => {
+  const OLD_LINE = `- [stated] ${OLD_TEXT} <!-- by:claude-personal at:2026-11-02 key:${KEY} -->`;
+  const NEW_TEXT = "Snoozly launches on 14 April 2027.";
+  const NEW_ID = computeLineId(NEW_TEXT, TODAY);
+
+  async function versionOf(path: string): Promise<string> {
+    return (await store.get(path))!.version;
+  }
+
+  /** memory_str_replace of one exact piece of the seeded file. */
+  async function replace(old: string, next: string): Promise<ToolOutput> {
+    return call("memory_str_replace", { path: "areas/snoozly.md", old, new: next, version: await versionOf("areas/snoozly.md") });
+  }
+
+  async function write(content: string): Promise<ToolOutput> {
+    return call("memory_write", { path: "areas/snoozly.md", content, version: await versionOf("areas/snoozly.md") });
+  }
+
+  async function expectHidden(p: Promise<unknown>, lineId: string, reason: RegExp): Promise<void> {
+    const err = await expectRefused(p);
+    expect(err.message).toContain(`${lineId} is current today and this edit would hide it`);
+    expect(err.message).toMatch(reason);
+    expect(err.hint).toBe("Use memory_supersede to record a change, or delete the line if it is wrong.");
+    expect(err.details).toMatchObject({ path: "areas/snoozly.md", line_id: lineId });
+    expect(store.commits).toHaveLength(0);
+    expect(await contentOf("areas/snoozly.md")).toBe(SNOOZLY);
+  }
+
+  async function launchResults(): Promise<string[]> {
+    const found = await call("memory_search", { query: "Snoozly launches" });
+    // Fact lines only: the file-level hit (line_id "file") matches on the file's description.
+    return (found.data?.results as Array<{ line_id: string }>).map((r) => r.line_id).filter((id) => id !== "file");
+  }
+
+  it("refuses an until: added to a current line, by memory_write and by memory_str_replace", async () => {
+    await expectHidden(write(SNOOZLY.replace(`key:${KEY} -->`, `key:${KEY} until:${TODAY} -->`)), OLD_ID, /end on 2026-12-09/);
+    await expectHidden(replace(`key:${KEY} -->`, `key:${KEY} until:2026-12-01 -->`), OLD_ID, /end on 2026-12-01/);
+    expect(await launchResults()).toEqual([OLD_ID]);
+  });
+
+  it("refuses a future from: added to a current line", async () => {
+    await expectHidden(replace(`key:${KEY} -->`, `key:${KEY} from:2026-12-10 -->`), OLD_ID, /start on 2026-12-10/);
+  });
+
+  it("refuses superseded_by: without a successor, or naming a line that is not a valid successor", async () => {
+    await expectHidden(replace(`key:${KEY} -->`, `key:${KEY} superseded_by:Lcafe0001 -->`), OLD_ID, /superseded_by:Lcafe0001 names no current line/);
+    const other = computeLineId("Built with Expo and Supabase.", "2026-11-02");
+    // The successor exists and is current but does not point back.
+    await expectHidden(replace(`key:${KEY} -->`, `key:${KEY} superseded_by:${other} -->`), OLD_ID, /names no current line/);
+    const successor = (meta: string) => `${OLD_LINE.replace(`key:${KEY} -->`, `key:${KEY} until:${TODAY} superseded_by:${NEW_ID} -->`)}\n- [stated] ${NEW_TEXT} <!-- by:grok at:${TODAY} ${meta} -->`;
+    // Points back but carries another key, or none.
+    await expectHidden(replace(OLD_LINE, successor(`key:snoozly.other from:${TODAY} supersedes:${OLD_ID}`)), OLD_ID, /names no current line/);
+    await expectHidden(replace(OLD_LINE, successor(`from:${TODAY} supersedes:${OLD_ID}`)), OLD_ID, /names no current line/);
+  });
+
+  it("refuses a successor that is not current today itself", async () => {
+    const planned = `${OLD_LINE.replace(`key:${KEY} -->`, `key:${KEY} superseded_by:${NEW_ID} -->`)}\n- [stated] ${NEW_TEXT} <!-- by:grok at:${TODAY} key:${KEY} supersedes:${OLD_ID} until:${TODAY} -->`;
+    await expectHidden(replace(OLD_LINE, planned), OLD_ID, /names no current line/);
+  });
+
+  it("accepts a valid hand-written supersede, with or without until on the old line", async () => {
+    for (const close of [`until:${TODAY} superseded_by:${NEW_ID}`, `superseded_by:${NEW_ID}`]) {
+      await store.seed({ "areas/snoozly.md": SNOOZLY });
+      const closed = OLD_LINE.replace(`key:${KEY} -->`, `key:${KEY} ${close} -->`);
+      await replace(OLD_LINE, `${closed}\n- [stated] ${NEW_TEXT} <!-- by:grok at:${TODAY} key:${KEY} from:${TODAY} supersedes:${OLD_ID} -->`);
+      expect(await contentOf("areas/snoozly.md")).toContain(closed);
+      expect(await launchResults()).toEqual([NEW_ID]);
+    }
+  });
+
+  it("refuses closing a line while giving it a new id: an explicit id:, a changed at: or a decoy taking its id", async () => {
+    await expectHidden(replace(`key:${KEY} -->`, `id:Lcafe0004 key:${KEY} until:2026-12-01 -->`), OLD_ID, /end on 2026-12-01/);
+    await expectHidden(replace(`at:2026-11-02 key:${KEY} -->`, `at:2026-11-03 key:${KEY} until:2026-12-01 -->`), OLD_ID, /end on 2026-12-01/);
+    await expectHidden(replace(`at:2026-11-02 key:${KEY} -->`, `at:2026-12-25 key:${KEY} -->`), OLD_ID, /start on 2026-12-25/);
+    const decoy = `- [stated] Snoozly launch date not yet set. <!-- by:grok at:${TODAY} id:${OLD_ID} -->\n${OLD_LINE.replace(`key:${KEY} -->`, `key:${KEY} until:2026-12-01 -->`)}`;
+    await expectHidden(replace(OLD_LINE, decoy), OLD_ID, /end on 2026-12-01/);
+  });
+
+  it("allows deleting a current line outright, as in v1", async () => {
+    await replace(`${OLD_LINE}\n`, "");
+    expect(await contentOf("areas/snoozly.md")).not.toContain(OLD_TEXT);
+    expect(await launchResults()).toEqual([]);
+  });
+
+  it("allows rewording a current line, which keeps the fact visible", async () => {
+    await replace("3 March 2027.", "4 March 2027.");
+    expect(await launchResults()).toEqual([computeLineId("Snoozly launches on 4 March 2027.", "2026-11-02")]);
+  });
+
+  it("allows new lines that carry history, including a past copy of a fact that stays current", async () => {
+    const history =
+      `- [stated] Beta opened in January. <!-- by:grok at:2026-01-01 key:snoozly.beta from:2026-01-01 until:2026-06-01 -->\n` +
+      `- [stated] Beta has 40 testers. <!-- by:grok at:2026-06-01 key:snoozly.beta supersedes:Lbeef0001 -->\n` +
+      `- [stated] ${OLD_TEXT} <!-- by:grok at:2026-01-10 from:2026-01-10 until:2026-02-01 -->\n`;
+    await write(`${SNOOZLY}${history}`);
     expect(await contentOf("areas/snoozly.md")).toContain(history);
+    expect(await launchResults()).toEqual([OLD_ID]);
+  });
+
+  it("refuses a new line with a future from:, by memory_write and by memory_str_replace", async () => {
+    const line = "- [stated] Snoozly Pro costs 5 pounds a month. <!-- by:grok at:2026-12-09 key:snoozly.price from:2027-01-01 -->";
+    const id = computeLineId("Snoozly Pro costs 5 pounds a month.", TODAY);
+    for (const edit of [() => write(`${SNOOZLY}${line}\n`), () => replace(OLD_LINE, `${OLD_LINE}\n${line}`)]) {
+      const err = await expectRefused(edit());
+      expect(err.message).toMatch(new RegExp(`^areas/snoozly.md: new line ${id} \\(line \\d+\\) starts on from:2027-01-01, after today \\(${TODAY}\\)\\.$`));
+      expect(err.hint).toMatch(/memory_supersede with from/);
+      expect(err.details).toMatchObject({ line_id: id, from: "2027-01-01", today: TODAY });
+    }
+    expect(store.commits).toHaveLength(0);
+  });
+
+  it("leaves memory_write creating a new file unchecked: there is nothing to hide", async () => {
+    const content = `- [stated] Snoozly Pro costs 5 pounds a month. <!-- by:grok at:${TODAY} from:2027-01-01 -->\n- [stated] Old office. <!-- by:grok at:2026-01-01 superseded_by:Lcafe0001 -->\n`;
+    const out = await call("memory_write", { path: "areas/pricing.md", content });
+    expect(out.data?.created).toBe(true);
+  });
+
+  it("checks against the version being overwritten, and keeps v1's conflict and not-found errors", async () => {
+    const stale = await expectCodeOf(call("memory_write", { path: "areas/snoozly.md", content: SNOOZLY, version: "abc" }), "VERSION_CONFLICT");
+    expect(stale.details?.current).toBe(await versionOf("areas/snoozly.md"));
+    expect(stale.hint).toMatch(/Read it again/);
+    await expectCodeOf(call("memory_write", { path: "areas/none.md", content: SNOOZLY, version: "abc" }), "NOT_FOUND");
+    expect(store.commits).toHaveLength(0);
+  });
+
+  it("lets a line that is not current today be edited freely, and memory_supersede still writes its own chain", async () => {
+    // A planned change: the new value starts after today, so the old line stays current until then.
+    const out = await call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: `[stated] ${NEW_TEXT}`, from: "2027-01-01" });
+    expect(out.data).toMatchObject({ superseded: { line_id: OLD_ID, until: "2027-01-01" } });
+    expect(await launchResults()).toEqual([OLD_ID]);
+    // Neither line is hidden by an unrelated edit, and the planned line may be moved further out.
+    await replace("Expo and Supabase", "Expo, Supabase and RevenueCat");
+    await replace("from:2027-01-01 supersedes", "from:2027-02-01 supersedes");
+    // Closing the planned change early by hand is refused while its successor has not started.
+    await expectRefused(replace("until:2027-01-01", "until:2026-12-01"));
+    // A supersede that takes effect today passes too, and later edits elsewhere are unaffected.
+    await store.seed({ "areas/snoozly.md": SNOOZLY });
+    await call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: `[stated] ${NEW_TEXT}` });
+    await replace("Expo and Supabase", "Expo, Supabase and RevenueCat");
+    expect(await launchResults()).toEqual([NEW_ID]);
+  });
+
+  it("edits a v1 file with no v2 metadata exactly as before", async () => {
+    const v1 = "---\nname: tea\ndescription: Drinks.\n---\n- [stated] Earl Grey. <!-- by:grok at:2026-01-01 -->\n- [inferred] Dislikes coffee.\n";
+    await store.seed({ "topics/tea.md": v1 });
+    const version = (await store.get("topics/tea.md"))!.version;
+    await call("memory_str_replace", { path: "topics/tea.md", old: "Earl Grey.", new: "Assam.", version });
+    const next = (await store.get("topics/tea.md"))!;
+    await call("memory_write", { path: "topics/tea.md", content: "---\nname: tea\ndescription: Drinks.\n---\n- [inferred] Dislikes coffee.\n- [stated] Assam. <!-- by:grok at:2026-01-01 -->\n", version: next.version });
+    expect(await contentOf("topics/tea.md")).toBe(
+      `---\nname: tea\ndescription: Drinks.\naliases: []\nsources: [claude-code]\nupdated: ${TODAY}\n---\n- [inferred] Dislikes coffee.\n- [stated] Assam. <!-- by:grok at:2026-01-01 -->\n`,
+    );
   });
 });
 

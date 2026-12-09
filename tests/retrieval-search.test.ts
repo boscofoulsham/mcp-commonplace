@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCorpus, DenseRetriever, explain, passageText, searchMemory, type SearchOutcome } from "../src/core/retrieval/index.ts";
+import { buildCorpus, DenseRetriever, passageText, searchMemory, type SearchOutcome } from "../src/core/retrieval/index.ts";
 import { tokenise } from "../src/core/search.ts";
 import {
   MemoryError,
@@ -136,7 +136,7 @@ describe("searchMemory modes", () => {
     expect(out.results[0]!.doc.text).toBe("Android build crashes on start.");
     expect(out.results[0]!.channels).toMatchObject({ lexical: { rank: 1 }, dense: { rank: 1 } });
     expect(out.results[0]!.fused).toBeCloseTo(2 / 61, 12);
-    expect(explain(out.results[0]!)).toBe("lexical #1, dense #1, rrf 0.0328, observed");
+    expect(out.results[0]!.doc.tag).toBe("observed");
   });
 
   it("runs dense alone when asked", async () => {

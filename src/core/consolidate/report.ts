@@ -146,6 +146,17 @@ function commitNote(head: string): string {
   return /^[0-9a-f]{7,}$/.test(head) ? ` (as of commit ${head.slice(0, 7)})` : "";
 }
 
+/**
+ * What the run used a model for, in one or two sentences for the report footer and the commit
+ * message. Without --dense nothing is embedded. With it, the embedding model only scores how alike
+ * two lines are; every edit is still chosen by fixed rules, and dense-only matches are never edited.
+ * The model name comes from the embedder, so it is quoted like memory text.
+ */
+export function modelNote(embedder: string | null): string {
+  if (embedder === null) return "No AI model was used: every finding comes from comparing the text.";
+  return `The embedding model ${quote(embedder)} was used only to compare lines for similar meaning, never to write text. Every other finding comes from comparing the text.`;
+}
+
 export function renderReport(report: ConsolidationReport, plan: ChangePlan, opts: RenderOptions): string {
   const { changes } = plan;
   const all = opts.all === true;
@@ -237,6 +248,6 @@ export function renderReport(report: ConsolidationReport, plan: ChangePlan, opts
 
   if (report.stale.length > 0) lines.push(...staleSection(report.stale, all));
 
-  lines.push("", "---", "", `Made by \`mcp-commonplace consolidate\` on ${longDate(report.stats.today)}. No AI model was used: every finding comes from comparing the text.`);
+  lines.push("", "---", "", `Made by \`mcp-commonplace consolidate\` on ${longDate(report.stats.today)}. ${modelNote(report.stats.embedder)}`);
   return `${lines.join("\n")}\n`;
 }

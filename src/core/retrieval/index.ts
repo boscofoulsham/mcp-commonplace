@@ -18,7 +18,6 @@ export { applyRankingFeatures, featureMultiplier, RANKING, type RankingConfig } 
 export {
   DEFAULT_CANDIDATE_K,
   DEFAULT_RERANK_TOP_N,
-  explain,
   searchMemory,
   type SearchMemoryOptions,
   type SearchMode,

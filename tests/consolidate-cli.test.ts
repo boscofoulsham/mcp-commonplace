@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultExec, runConsolidate, type ConsolidateIo, type ExecFn } from "../src/cli/consolidate.ts";
-import { NOW } from "./fixtures/consolidate/helpers.ts";
+import { FakeEmbedder, NOW } from "./fixtures/consolidate/helpers.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/consolidate/repo", import.meta.url));
 const EXPECTED_PR = fileURLToPath(new URL("./fixtures/consolidate/expected-report.md", import.meta.url));
@@ -158,6 +158,68 @@ describe("consolidate CLI: --apply", () => {
     expect(git(clone, "branch", "--list")).toBe("* main");
   });
 
+  it("says in the commit message that no model was used", async () => {
+    expect(await runConsolidate(["--dir", clone, "--apply"], io())).toBe(0);
+    expect(git(clone, "log", "-1", "--format=%b", BRANCH)).toContain(
+      "Proposed by mcp-commonplace consolidate. No AI model was used: every finding comes from comparing the text. Review before merging.",
+    );
+  });
+
+  it("names the embedding model in the commit message and the report on a --dense run", async () => {
+    const loadEmbedder = async () => new FakeEmbedder();
+    expect(await runConsolidate(["--dir", clone, "--apply", "--dense"], io({ loadEmbedder }))).toBe(0);
+    const note = "The embedding model `fake-bag-of-words` was used only to compare lines for similar meaning, never to write text.";
+    const body = git(clone, "log", "-1", "--format=%b", BRANCH);
+    expect(body).toContain(note);
+    expect(body).not.toContain("No AI model");
+    expect(out).toContain(note);
+    expect(out).not.toContain("No AI model");
+  });
+
+  it("refuses when HEAD is on another branch with an extra commit, and makes no branch", async () => {
+    const mainBefore = git(clone, "rev-parse", "main");
+    git(clone, "checkout", "-q", "-b", "feature");
+    await writeFile(join(clone, "areas/pricing.md"), `${await readFile(join(clone, "areas/pricing.md"), "utf8")}- [stated] Unreviewed work in progress.\n`, "utf8");
+    git(clone, "commit", "-q", "-am", "work in progress");
+    const feature = git(clone, "rev-parse", "HEAD");
+    expect(await runConsolidate(["--dir", clone, "--apply"], io())).toBe(1);
+    expect(err).toContain(`HEAD (${feature.slice(0, 7)}) is not the tip of main (${mainBefore.slice(0, 7)}), so the pull request would carry other commits.`);
+    expect(err).toContain("git checkout main");
+    expect(out).toBe("");
+    expect(git(clone, "branch", "--list")).toBe("* feature\n  main");
+    expect(git(clone, "rev-parse", "HEAD")).toBe(feature);
+    expect(git(clone, "rev-parse", "main")).toBe(mainBefore);
+    // On main the same run works, and the new branch holds only the tidy-up.
+    git(clone, "checkout", "-q", "main");
+    expect(await runConsolidate(["--dir", clone, "--apply"], io())).toBe(0);
+    expect(git(clone, "rev-list", "--count", `main..${BRANCH}`)).toBe("1");
+    expect(git(clone, "rev-parse", `${BRANCH}~1`)).toBe(mainBefore);
+  });
+
+  it("cuts the branch from the base tip when HEAD is detached there", async () => {
+    const mainBefore = git(clone, "rev-parse", "main");
+    git(clone, "checkout", "-q", "--detach", "main");
+    expect(await runConsolidate(["--dir", clone, "--apply"], io())).toBe(0);
+    expect(git(clone, "rev-parse", `${BRANCH}~1`)).toBe(mainBefore);
+  });
+
+  it("puts a detached clone back on its commit if the commit fails", async () => {
+    const mainBefore = git(clone, "rev-parse", "main");
+    git(clone, "checkout", "-q", "--detach", "main");
+    const failingCommit: ExecFn = (cmd, args, opts) =>
+      cmd === "git" && args[0] === "commit" ? Promise.resolve({ code: 1, stdout: "", stderr: "hook refused" }) : fakeExec(cmd, args, opts);
+    expect(await runConsolidate(["--dir", clone, "--apply"], io({ exec: failingCommit }))).toBe(1);
+    expect(git(clone, "rev-parse", "HEAD")).toBe(mainBefore);
+    expect(git(clone, "branch", "--list")).toContain("  main");
+    expect(git(clone, "branch", "--list")).not.toContain(BRANCH);
+  });
+
+  it("refuses a base branch that exists neither here nor on origin", async () => {
+    expect(await runConsolidate(["--dir", clone, "--apply", "--base", "trunk"], io())).toBe(1);
+    expect(err).toContain("the base branch trunk was not found here or as origin/trunk");
+    expect(git(clone, "branch", "--list")).toBe("* main");
+  });
+
   it("puts the clone back if the commit fails", async () => {
     const failingCommit: ExecFn = (cmd, args, opts) =>
       cmd === "git" && args[0] === "commit" ? Promise.resolve({ code: 1, stdout: "", stderr: "hook refused" }) : fakeExec(cmd, args, opts);
@@ -220,6 +282,17 @@ describe("consolidate CLI: --open-pr", () => {
     expect(ghCalls).toEqual([]);
   });
 
+  it("refuses a local base with commits that are not on origin, and pushes nothing", async () => {
+    const remote = await addRemote();
+    await writeFile(join(clone, "areas/pricing.md"), `${await readFile(join(clone, "areas/pricing.md"), "utf8")}- [stated] Not pushed yet.\n`, "utf8");
+    git(clone, "commit", "-q", "-am", "local only");
+    expect(await runConsolidate(["--dir", clone, "--open-pr"], io())).toBe(1);
+    expect(err).toContain("main has commits that are not on origin/main");
+    expect(git(remote, "branch", "--list")).not.toContain(BRANCH);
+    expect(git(clone, "branch", "--list")).toBe("* main");
+    expect(ghCalls).toEqual([]);
+  });
+
   it("does not open a pull request when there is nothing to change", async () => {
     await rm(join(clone, "areas/snoozly.md"));
     git(clone, "commit", "-q", "-am", "remove");
@@ -278,6 +351,16 @@ describe("consolidate CLI: branch guard", () => {
     git(clone, "branch", "-D", "main");
     expect(await runConsolidate(["--dir", clone, "--apply", "--branch", "main", "--base", "dev"], io({ exec: offline }))).toBe(2);
     expect(err).toContain("remote's default branch (main)");
+  });
+
+  it("refuses when there is no local base and HEAD has commits beyond origin/<base>", async () => {
+    const remote = await cloneWithoutMain();
+    await writeFile(join(clone, "areas/pricing.md"), `${await readFile(join(clone, "areas/pricing.md"), "utf8")}- [stated] Work on dev.\n`, "utf8");
+    git(clone, "commit", "-q", "-am", "dev work");
+    expect(await runConsolidate(["--dir", clone, "--open-pr", "--base", "main"], io())).toBe(1);
+    expect(err).toContain(`is not the tip of main (${git(remote, "rev-parse", "main").slice(0, 7)})`);
+    expect(git(remote, "branch", "--list")).not.toContain(BRANCH);
+    expect(ghCalls).toEqual([]);
   });
 
   it("refuses a branch that exists only on the remote", async () => {

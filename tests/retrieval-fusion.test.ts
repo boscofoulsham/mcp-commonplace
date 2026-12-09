@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRankingFeatures, explain, featureMultiplier, RANKING, rrf } from "../src/core/retrieval/index.ts";
+import { applyRankingFeatures, featureMultiplier, RANKING, rrf } from "../src/core/retrieval/index.ts";
 import type { RetrievalDoc, ScoredDoc } from "../src/core/types.ts";
 
 const now = new Date("2026-12-09T10:00:00Z");
@@ -159,27 +159,5 @@ describe("applyRankingFeatures", () => {
     const out = applyRankingFeatures([scored(doc("topics/a.md#L1", { stale: true }), 0.02)], { now, ranking: zero });
     expect(out[0]!.score).toBe(0.02);
     expect(() => applyRankingFeatures([], { now, ranking: { ...zero, stalePenalty: 1 } })).toThrow(RangeError);
-  });
-});
-
-describe("explain", () => {
-  it("names the channels, fused score and provenance", () => {
-    const r: ScoredDoc = {
-      doc: doc("topics/a.md#L1", { tag: "stated" }),
-      score: 0.033,
-      fused: 1 / 61 + 1 / 62,
-      channels: { dense: { rank: 1, score: 0.8 }, lexical: { rank: 2, score: 3.1 } },
-    };
-    expect(explain(r)).toBe("lexical #2, dense #1, rrf 0.0325, stated");
-  });
-
-  it("flags stale, superseded, dated and file-level results", () => {
-    const base = { score: 0.01, fused: 0.01, channels: { lexical: { rank: 3, score: 1 } } };
-    expect(explain({ ...base, doc: doc("topics/a.md#L1", { tag: null, stale: true, supersededBy: "L2" }) })).toBe(
-      "lexical #3, rrf 0.0100, untagged, stale, superseded",
-    );
-    expect(explain({ ...base, doc: doc("topics/a.md#L1", { tag: "inferred", until: "2026-01-01" }) })).toBe("lexical #3, rrf 0.0100, inferred, until 2026-01-01");
-    expect(explain({ ...base, doc: doc("topics/a.md#file", { tag: null, fileLevel: true }) })).toBe("lexical #3, rrf 0.0100, file entry");
-    expect(explain({ doc: doc("topics/a.md#L1"), score: 0.5, channels: {} })).toBe("no channel, rrf 0.5000, stated");
   });
 });

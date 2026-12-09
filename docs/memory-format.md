@@ -86,7 +86,7 @@ Searching today returns only the second line. Searching with `as_of: "2026-12-08
 
 Every fact line has an id, shown in read and search results and used by `memory_supersede`.
 
-- Computed ids are `L` followed by 8 hexadecimal characters: a 32-bit FNV-1a hash over the line's text and its `at:` date. The text is normalised first: surrounding space trimmed, runs of whitespace collapsed to one space and letters lower-cased. The provenance tag and the comment are not part of it.
+- Computed ids are `L` followed by 8 hexadecimal characters: a 32-bit FNV-1a hash over the line's text and its `at:` date. The text is normalised first: surrounding space trimmed, runs of whitespace collapsed to one space and letters lower-cased. The provenance tag and the comment are not part of it. To compute one by hand, for example when editing a file in a clone, run `node scripts/line-id.ts "<fact text>" <at-date>`.
 - Adding or changing metadata (`until`, `superseded_by`, `key`, `from`) keeps the id. Editing the fact's text, or its `at:` date, makes a new fact with a new id.
 - An explicit `id:` in the comment always wins.
 - Ids are unique within a file. If the same computed id appears twice (same text and date), the second gets `-2`, the third `-3`, and so on.

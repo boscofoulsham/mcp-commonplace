@@ -26,8 +26,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .cache
-          key: models-bge-small-en-v1.5-ea104dac-${{ hashFiles('bench/corpus/**', 'tests/fixtures/**') }}
-          restore-keys: models-bge-small-en-v1.5-ea104dac-
+          key: models-bge-small-ea104dac-reranker-280bcc27-${{ hashFiles('bench/corpus/**', 'tests/fixtures/**') }}
+          restore-keys: models-bge-small-ea104dac-reranker-280bcc27-
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
@@ -55,8 +55,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .cache
-          key: bench-bge-small-en-v1.5-ea104dac-${{ hashFiles('bench/corpus/**') }}
-          restore-keys: bench-bge-small-en-v1.5-ea104dac-
+          key: bench-bge-small-ea104dac-reranker-280bcc27-${{ hashFiles('bench/corpus/**') }}
+          restore-keys: bench-bge-small-ea104dac-reranker-280bcc27-
       - run: npm run bench -- --split test
       - uses: boscofoulsham/markscheme@3bee0e8ff8d138273ed8c60c26d0f1e9cc7aa52b # v1
         with:
@@ -80,8 +80,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .cache
-          key: bench-bge-small-en-v1.5-ea104dac-${{ hashFiles('bench/corpus/**') }}
-          restore-keys: bench-bge-small-en-v1.5-ea104dac-
+          key: bench-bge-small-ea104dac-reranker-280bcc27-${{ hashFiles('bench/corpus/**') }}
+          restore-keys: bench-bge-small-ea104dac-reranker-280bcc27-
       - run: npm run bench -- --split test
       - uses: boscofoulsham/markscheme@3bee0e8ff8d138273ed8c60c26d0f1e9cc7aa52b # v1
         with:

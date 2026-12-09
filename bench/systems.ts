@@ -4,7 +4,7 @@
 import { searchSnapshot } from "../src/core/search.ts";
 import { searchMemory } from "../src/core/retrieval/index.ts";
 import type { SystemName } from "./system-names.ts";
-import type { RetrievalDeps, RetrievalDoc, Snapshot } from "../src/core/types.ts";
+import type { Reranker, RetrievalDeps, RetrievalDoc, Snapshot } from "../src/core/types.ts";
 
 /** RRF constant used for the hybrid rows (DESIGN 7.4). */
 export const RRF_K = 60;
@@ -27,8 +27,12 @@ export interface SystemEnv {
   snapshot: Snapshot;
   docs: RetrievalDoc[];
   now: Date;
-  /** Present when the corpus was embedded. */
+  /** Present when the corpus was embedded. Only its embedder and index are used; rerank comes from `reranker`. */
   deps?: RetrievalDeps;
+  /** The cross-encoder for hybrid+rerank, present when it loaded. */
+  reranker?: Reranker;
+  /** Why the reranker did not load, when it was asked for and failed. */
+  rerankerUnavailable?: string;
 }
 
 const NOT_AVAILABLE = (): Promise<string[]> => Promise.reject(new Error("system is not available"));
@@ -57,35 +61,47 @@ function v1System(env: SystemEnv): BenchSystem {
   };
 }
 
-function v2System(env: SystemEnv, name: "bm25" | "dense" | "hybrid"): BenchSystem {
-  const mode = name === "bm25" ? "lexical" : name;
-  const needsEmbedder = mode !== "lexical";
-  if (needsEmbedder && !env.deps?.embedder) {
-    return { name, unavailable: "the corpus was not embedded for this run", search: NOT_AVAILABLE };
-  }
+type V2Name = "bm25" | "dense" | "hybrid" | "hybrid+rerank";
+
+/** Why a v2 system cannot run in this environment, or undefined when it can. */
+function v2Unavailable(env: SystemEnv, name: V2Name): string | undefined {
+  if (name === "bm25") return undefined;
+  if (!env.deps?.embedder || !env.deps.index) return "the corpus was not embedded for this run";
+  if (name !== "hybrid+rerank" || env.reranker) return undefined;
+  return env.rerankerUnavailable ?? "the reranker was not loaded for this run";
+}
+
+function v2System(env: SystemEnv, name: V2Name): BenchSystem {
+  const unavailable = v2Unavailable(env, name);
+  if (unavailable) return { name, unavailable, search: NOT_AVAILABLE };
+  const mode = name === "bm25" ? "lexical" : name === "dense" ? "dense" : "hybrid";
+  const reranks = name === "hybrid+rerank";
+  // Only the embedder and index from env.deps, so a reranker there can never leak into the hybrid row.
+  const { embedder, index } = env.deps ?? {};
+  const deps: RetrievalDeps | undefined =
+    mode === "lexical" || !embedder || !index ? undefined : { embedder, index, ...(reranks && env.reranker ? { reranker: env.reranker } : {}) };
   return {
     name,
     search: async (q, k) => {
-      const out = await searchMemory(
-        env.snapshot,
-        { text: q.text, ...(q.asOf ? { asOf: q.asOf } : {}), limit: k, now: env.now },
-        needsEmbedder ? env.deps : undefined,
-        { mode, rrfK: RRF_K },
-      );
-      // A degraded run silently fell back to another mode; reporting it under this name would be a lie.
-      if (needsEmbedder && out.degraded) throw new Error(`${name} degraded to another mode, so its numbers would be mislabelled`);
+      // rerankTopN is left at searchMemory's default, which is what the Worker runs with RERANK = "on".
+      const out = await searchMemory(env.snapshot, { text: q.text, ...(q.asOf ? { asOf: q.asOf } : {}), limit: k, now: env.now }, deps, {
+        mode,
+        rrfK: RRF_K,
+      });
+      // A degraded run silently fell back to less (lexical, or fused order without rerank); reporting it
+      // under this name would be a lie.
+      if (out.degraded) throw new Error(`${name} degraded (${out.degraded}), so its numbers would be mislabelled`);
+      if (reranks && out.results.length > 0 && !out.channels.includes("rerank")) throw new Error("hybrid+rerank ran without the reranker");
       return unique(out.results.map((r) => r.doc.id));
     },
   };
 }
 
-/** Builds the requested systems. hybrid+rerank is always unavailable in Node: there is no local cross-encoder. */
+/**
+ * Builds the requested systems. hybrid+rerank runs only with an embedded corpus and a loaded reranker (in the
+ * benchmark, the int8-quantised local copy of the model Workers AI runs unquantised); otherwise it is reported as
+ * unavailable with the reason.
+ */
 export function createSystems(env: SystemEnv, names: readonly SystemName[]): BenchSystem[] {
-  return names.map((name) => {
-    if (name === "v1") return v1System(env);
-    if (name === "hybrid+rerank") {
-      return { name, unavailable: "not available in Node (no local cross-encoder; the reranker runs only on Workers AI)", search: NOT_AVAILABLE };
-    }
-    return v2System(env, name);
-  });
+  return names.map((name) => (name === "v1" ? v1System(env) : v2System(env, name)));
 }

@@ -2,13 +2,14 @@
 //   node bench/run.ts [--suite retrieval|stale|privacy|consolidate|all] [--split dev|test|all]
 //                     [--systems v1,bm25,dense,hybrid,hybrid+rerank] [--json out] [--markdown out]
 //                     [--thresholds file] [--no-embed]
-// Prints the markdown report, writes bench/results/latest.json and latest.md, and exits 1 when a
-// threshold in bench/thresholds.json fails. Checks that did not run are listed and do not pass.
+// Prints the markdown report, writes bench/results/latest.json and latest.md, and exits 1 only when a
+// floor in bench/thresholds.json fails or did not run. Targets are printed as MET, MISSED or NOT RUN and never fail it.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_CACHE_DIR } from "../src/store/index/local.ts";
-import { BENCH_NOW, BENCH_ROOT, embedCorpus, type Embedded } from "./env.ts";
+import { LOCAL_RERANK_MODEL } from "../src/store/index/local-rerank.ts";
+import { BENCH_NOW, BENCH_ROOT, embedCorpus, loadReranker, type Embedded } from "./env.ts";
 import { currentCommit } from "./git.ts";
 import { loadBench } from "./load.ts";
 import { renderMarkdown, type BenchReport } from "./report.ts";
@@ -17,9 +18,9 @@ import { runConsolidate } from "./suites/consolidate.ts";
 import { runPrivacy } from "./suites/privacy.ts";
 import { runRetrieval } from "./suites/retrieval.ts";
 import { runStale } from "./suites/stale.ts";
-import { createSystems } from "./systems.ts";
+import { createSystems, type SystemEnv } from "./systems.ts";
 import { parseSystemNames, SYSTEM_NAMES } from "./system-names.ts";
-import { evaluateAll, parseThresholds } from "./thresholds.ts";
+import { evaluateAll, exitCodeFor, parseThresholds, renderOutcomes } from "./thresholds.ts";
 
 const SUITES = ["retrieval", "stale", "privacy", "consolidate"] as const;
 type Suite = (typeof SUITES)[number];
@@ -60,7 +61,8 @@ async function main(): Promise<number> {
   const thresholdsFile = resolve(values.thresholds ?? join(BENCH_ROOT, "thresholds.json"));
 
   const data = await loadBench(BENCH_ROOT, BENCH_NOW);
-  const wantsDense = suites.some((s) => s === "retrieval" || s === "stale") && systemNames.some((n) => n === "dense" || n === "hybrid");
+  const rankingSuites = suites.some((s) => s === "retrieval" || s === "stale");
+  const wantsDense = rankingSuites && systemNames.some((n) => n === "dense" || n === "hybrid" || n === "hybrid+rerank");
   const wantsEmbedder = (wantsDense || suites.includes("consolidate")) && !values["no-embed"];
   let embedded: Embedded | undefined;
   if (wantsEmbedder) {
@@ -68,13 +70,24 @@ async function main(): Promise<number> {
     embedded = await embedCorpus(data.docs);
     console.error(`embedded ${embedded.embedded} new, reused ${embedded.reused}`);
   }
+  const env: SystemEnv = { snapshot: data.snapshot, docs: data.docs, now: BENCH_NOW, ...(embedded ? { deps: embedded.deps } : {}) };
+  if (embedded && rankingSuites && systemNames.includes("hybrid+rerank")) {
+    console.error(`loading the reranker ${LOCAL_RERANK_MODEL} (int8-quantised; Workers AI runs it unquantised) ...`);
+    const loaded = await loadReranker();
+    if ("reranker" in loaded) env.reranker = loaded.reranker;
+    else {
+      env.rerankerUnavailable = loaded.unavailable;
+      console.error(loaded.unavailable);
+    }
+  }
 
-  const systems = createSystems({ snapshot: data.snapshot, docs: data.docs, now: BENCH_NOW, ...(embedded ? { deps: embedded.deps } : {}) }, systemNames);
+  const systems = createSystems(env, systemNames);
   const report: BenchReport = {
     meta: {
       date: new Date().toISOString(),
       commit: currentCommit(),
       embedder: embedded?.model ?? null,
+      reranker: env.reranker ? `${LOCAL_RERANK_MODEL} (int8-quantised q8 weights; Workers AI runs the model unquantised)` : null,
       node: process.version,
       clock: BENCH_NOW.toISOString(),
       splits,
@@ -97,12 +110,9 @@ async function main(): Promise<number> {
   console.log(markdown);
 
   const outcomes = evaluateAll(report, parseThresholds(JSON.parse(await readFile(thresholdsFile, "utf8"))));
-  console.log("## Thresholds\n");
-  for (const o of outcomes) console.log(`- ${o.status === "pass" ? "PASS" : o.status === "fail" ? "FAIL" : "SKIPPED"} ${o.text}`);
-  const failed = outcomes.filter((o) => o.status === "fail").length;
-  const skipped = outcomes.filter((o) => o.status === "not_run").length;
-  console.log(`\n${failed} failed, ${skipped} not run, ${outcomes.length - failed - skipped} passed. Written ${jsonOut} and ${mdOut}.`);
-  return failed > 0 ? 1 : 0;
+  console.log(renderOutcomes(outcomes));
+  console.log(`\nWritten ${jsonOut} and ${mdOut}.`);
+  return exitCodeFor(outcomes);
 }
 
 main().then(

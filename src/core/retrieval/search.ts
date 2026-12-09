@@ -38,6 +38,13 @@ export interface SearchMemoryOptions {
 }
 
 export const DEFAULT_CANDIDATE_K = 50;
+/**
+ * How many fused results the reranker rescores. Measured on the benchmark's dev split (36 queries, one query is
+ * 0.028) with the int8-quantised local copy of bge-reranker-base: top 20 gave recall@5 0.639 against hybrid's
+ * 0.583 but MRR 0.494 against 0.538 (nDCG@10 0.567 against 0.570), and top 30 was no better (0.625, 0.490,
+ * 0.562). On dev that is within noise, so nothing here turns rerank on (deps.reranker does); the README
+ * reports the test split.
+ */
 export const DEFAULT_RERANK_TOP_N = 20;
 
 const NO_DENSE = "needs an embedder and a vector index, and none is configured here, so these are lexical (BM25) results.";
@@ -90,8 +97,14 @@ export async function searchMemory(
     }
   }
   if (mode !== "dense") {
-    // Weak-match pruning only when lexical is the only channel: in hybrid, fusion should see every
-    // lexical candidate, since a partial word match plus a strong semantic match is a good result.
+    // Weak-match pruning only when lexical is the only channel: in hybrid, fusion sees every lexical
+    // candidate, since a partial word match plus a strong semantic match is a good result.
+    // Checked on the dev split (36 queries) because hybrid loses some of dense's paraphrase hits: the
+    // results that push them out are almost all in both channels' lists (28 of 30 across the three lost
+    // dev queries), and RRF with k = 60 rates two middling ranks above one first place. Most of them are
+    // real lexical matches on a topic word, not the weak tail, so pruning before fusion changed little:
+    // BM25's own 0.3 floor left recall@5 at 0.583 (MRR 0.538 to 0.546, nDCG@10 0.570 to 0.583, under one
+    // query's worth) and a 0.5 floor lost a query (recall@5 0.556). Within noise, so no change.
     const lexical = new Bm25Retriever({ ...opts.bm25, minRelativeScore: lists.length === 0 ? undefined : 0 });
     lists.unshift({ name: "lexical", items: lexical.search(query.text, corpus, candidateK) });
   }
@@ -147,22 +160,4 @@ async function rerank(
     score: 1 + (span > 0 ? (s - min) / span : 0.5),
   }));
   return [...reranked, ...fused.slice(topN)];
-}
-
-const CHANNEL_ORDER: ChannelName[] = ["lexical", "dense", "rerank"];
-
-/** One plain-English line on why a result ranked where it did, e.g. "lexical #2, dense #1, rrf 0.0325, stated". */
-export function explain(result: ScoredDoc): string {
-  const parts: string[] = [];
-  for (const c of CHANNEL_ORDER) {
-    const ch = result.channels[c];
-    if (ch) parts.push(`${c} #${ch.rank}`);
-  }
-  if (parts.length === 0) parts.push("no channel");
-  parts.push(`rrf ${(result.fused ?? result.score).toFixed(4)}`);
-  const doc = result.doc;
-  parts.push(doc.fileLevel ? "file entry" : (doc.tag ?? "untagged"));
-  if (doc.stale) parts.push("stale");
-  if (doc.supersededBy || doc.until) parts.push(doc.supersededBy ? "superseded" : `until ${doc.until}`);
-  return parts.join(", ");
 }

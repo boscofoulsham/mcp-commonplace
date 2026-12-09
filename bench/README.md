@@ -14,9 +14,9 @@ node bench/run.ts --help
 
 Options: `--suite retrieval|stale|privacy|consolidate|all`, `--split dev|test|all`, `--systems v1,bm25,dense,hybrid,hybrid+rerank`, `--json out`, `--markdown out`, `--thresholds file`, `--no-embed`.
 
-The first run downloads the embedding model (`Xenova/bge-small-en-v1.5`, about 34 MB, into `.cache/models`) and embeds the corpus (into `.cache/embeddings`). Later runs reuse both, keyed by a hash of each line's text, so only changed lines are embedded again. `.cache/` is git-ignored and safe to delete. The model needs the development dependency `@huggingface/transformers`; without it, dense and hybrid fail with a clear message rather than quietly falling back (`--no-embed` marks them unavailable instead).
+The first run downloads the embedding model (`Xenova/bge-small-en-v1.5`, about 34 MB, into `.cache/models`) and embeds the corpus (into `.cache/embeddings`). Later runs reuse both, keyed by a hash of each line's text, so only changed lines are embedded again. `.cache/` is git-ignored and safe to delete. The model needs the optional dependency `@huggingface/transformers`; without it, dense and hybrid fail with a clear message rather than quietly falling back (`--no-embed` marks them unavailable instead).
 
-The run prints the tables, writes `bench/results/latest.json` and `bench/results/latest.md` (date, commit, embedder model, Node version, fixed clock, query counts), then checks `bench/thresholds.json`. It exits 1 if any threshold fails. A threshold with no measured value (for example a suite you did not run) is listed as skipped and does not pass.
+The run prints the tables, writes `bench/results/latest.json` and `bench/results/latest.md` (date, commit, embedder model, Node version, fixed clock, query counts), then checks `bench/thresholds.json`. It exits 1 only if a floor fails or a floor has no measured value (for example a suite you did not run). Targets are printed as MET, MISSED (with the gap) or NOT RUN and never change the exit code.
 
 ## The data
 
@@ -71,7 +71,9 @@ The write filter (`scanPrivacy`) is run on each labelled text. Positive means re
 
 ## Thresholds and CI
 
-`bench/thresholds.json` holds every pass/fail number, in one place. `markscheme.yml` at the repo root has one case per threshold id, in markscheme v1 format using only `contains`, `not-contains` and `exit-code`. Each case runs `node bench/markscheme-case.ts`, which reads `bench/results/latest.json` and prints `PASS <id>: <value> >= <bound>` or `FAIL ...`. The job runs `npm run bench -- --split test` first, then the markscheme action, which scores the cases, writes the badge, and fails the job below its threshold (1, every case). A missing report exits 2 and is an error, never a pass.
+`bench/thresholds.json` holds every number, in one place, and each check has a `kind`. A **floor** is a regression guard, set a little below the first real run: if it fails, or has no measured value, `npm run bench` exits 1 and CI goes red. A **target** is where we want the system to be, set a clear step above the first real run before checking whether anything met it (hybrid recall@5 0.75, unmarked-update ranking, the privacy filter on government ids, duplicate detection). A miss is reported and never fails CI. A target that did not run, such as `hybrid+rerank` (it only runs on Workers AI), is shown as NOT RUN and is never counted as met.
+
+`markscheme.yml` at the repo root has one case per check, in markscheme v1 format using only `contains` and `exit-code`. Each case runs `node bench/markscheme-case.ts`, which reads `bench/results/latest.json` and prints `PASS` or `FAIL` for a floor and `MET`, `MISSED` or `NOT RUN` for a target. The job runs `npm run bench -- --split test` first, then the markscheme action. The badge percentage is the share of cases that pass, so it is floors held plus targets met out of all checks: it falls if a floor regresses and rises as targets are met. The suite `threshold` is floors divided by all checks, rounded down to two decimals (13 of 21 gives 0.61), so the job passes when every floor holds even if every target is missed, and fails as soon as one floor does. A missing report or an unknown id exits 2, which markscheme scores as an error, never a pass.
 
 ### Switching to markscheme v2
 
@@ -82,7 +84,7 @@ node bench/retrieve.ts --system hybrid --query "who approves big expense claims?
 {"results":[{"id":"topics/expenses-policy.md#L1a2b3c4d"},{"id":"..."}]}
 ```
 
-It prints exactly that one line on stdout (progress and errors go to stderr, errors exit 2). When v2 is tagged, replace the `retrieval-*` cases with one `type: retrieval` case per query file using this command and the `gold` ids, keep the stale, privacy and consolidation cases as they are, and bump the action to `boscofoulsham/markscheme@v2`. The assertion's exact field names are defined by markscheme v2, so check its README when you switch.
+It prints exactly that one line on stdout (progress and errors go to stderr, errors exit 2). When v2 is tagged, replace the `retrieval-*` cases with one `type: retrieval` case per query file using this command and the `gold` ids, keep the stale, privacy and consolidation cases as they are, and keep the suite `threshold` equal to floors divided by all checks, and bump the action to `boscofoulsham/markscheme@v2`. The assertion's exact field names are defined by markscheme v2, so check its README when you switch.
 
 ## Limits
 

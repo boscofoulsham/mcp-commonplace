@@ -1,8 +1,9 @@
 {
   "meta": {
-    "date": "2026-12-09T12:34:20.395Z",
-    "commit": "f0f90f00d71ab9f01973ad510119f7aecaef1dd4",
+    "date": "2026-12-09T13:00:55.060Z",
+    "commit": "f5658cb7723cab04cc43f7335ae117c5ec109401",
     "embedder": "Xenova/bge-small-en-v1.5",
+    "reranker": "Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)",
     "node": "v22.23.5",
     "clock": "2026-12-01T12:00:00.000Z",
     "splits": [
@@ -599,8 +600,130 @@
       },
       {
         "system": "hybrid+rerank",
-        "unavailable": "not available in Node (no local cross-encoder; the reranker runs only on Workers AI)",
-        "splits": {}
+        "splits": {
+          "dev": {
+            "overall": {
+              "n": 36,
+              "recall5": 0.6388888888888888,
+              "mrr": 0.49384920634920637,
+              "ndcg10": 0.5672129118382764
+            },
+            "byType": {
+              "alias": {
+                "n": 4,
+                "recall5": 0.875,
+                "mrr": 0.3125,
+                "ndcg10": 0.4826691395183483
+              },
+              "entity": {
+                "n": 2,
+                "recall5": 1,
+                "mrr": 0.625,
+                "ndcg10": 0.7153382790366966
+              },
+              "keyword": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "multihop": {
+                "n": 2,
+                "recall5": 0.25,
+                "mrr": 0.5714285714285714,
+                "ndcg10": 0.40876479517697223
+              },
+              "paraphrase": {
+                "n": 18,
+                "recall5": 0.3888888888888889,
+                "mrr": 0.27142857142857146,
+                "ndcg10": 0.37833919786687914
+              },
+              "temporal": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 0.85,
+                "ndcg10": 0.8861353116146786
+              }
+            },
+            "missed": [
+              "a-r-007",
+              "a-r-008",
+              "a-r-009",
+              "a-r-012",
+              "a-r-018",
+              "a-r-020",
+              "a-r-021",
+              "a-r-048",
+              "b-r-005",
+              "b-r-008",
+              "b-r-016",
+              "b-r-017"
+            ]
+          },
+          "test": {
+            "overall": {
+              "n": 81,
+              "recall5": 0.8024691358024691,
+              "mrr": 0.692092886537331,
+              "ndcg10": 0.7262838871119147
+            },
+            "byType": {
+              "alias": {
+                "n": 8,
+                "recall5": 0.875,
+                "mrr": 0.5416666666666666,
+                "ndcg10": 0.6240353587147804
+              },
+              "entity": {
+                "n": 9,
+                "recall5": 0.8888888888888888,
+                "mrr": 0.6759259259259259,
+                "ndcg10": 0.7540981939090462
+              },
+              "keyword": {
+                "n": 8,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "multihop": {
+                "n": 8,
+                "recall5": 0.75,
+                "mrr": 0.625,
+                "ndcg10": 0.6317978892109953
+              },
+              "paraphrase": {
+                "n": 37,
+                "recall5": 0.6756756756756757,
+                "mrr": 0.5849420849420849,
+                "ndcg10": 0.6214985169588502
+              },
+              "temporal": {
+                "n": 11,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              }
+            },
+            "missed": [
+              "a-r-010",
+              "a-r-014",
+              "a-r-015",
+              "a-r-025",
+              "a-r-027",
+              "a-r-028",
+              "a-r-041",
+              "a-r-046",
+              "b-r-006",
+              "b-r-007",
+              "b-r-009",
+              "b-r-011",
+              "b-r-013",
+              "b-r-025"
+            ]
+          }
+        }
       }
     ]
   },
@@ -800,8 +923,48 @@
       },
       {
         "system": "hybrid+rerank",
-        "unavailable": "not available in Node (no local cross-encoder; the reranker runs only on Workers AI)",
-        "splits": {}
+        "splits": {
+          "dev": {
+            "marked": {
+              "n": 12,
+              "accuracyAt1": 0.9166666666666666,
+              "currentInTop5": 1,
+              "staleLeakRate": 0
+            },
+            "unmarked": {
+              "n": 5,
+              "accuracyAt1": 0.4,
+              "currentInTop5": 1,
+              "staleLeakRate": 1
+            },
+            "all": {
+              "n": 17,
+              "accuracyAt1": 0.7647058823529411,
+              "currentInTop5": 1,
+              "staleLeakRate": 0.29411764705882354
+            }
+          },
+          "test": {
+            "marked": {
+              "n": 25,
+              "accuracyAt1": 0.84,
+              "currentInTop5": 0.96,
+              "staleLeakRate": 0
+            },
+            "unmarked": {
+              "n": 17,
+              "accuracyAt1": 0.4117647058823529,
+              "currentInTop5": 0.9411764705882353,
+              "staleLeakRate": 1
+            },
+            "all": {
+              "n": 42,
+              "accuracyAt1": 0.6666666666666666,
+              "currentInTop5": 0.9523809523809523,
+              "staleLeakRate": 0.40476190476190477
+            }
+          }
+        }
       }
     ]
   },

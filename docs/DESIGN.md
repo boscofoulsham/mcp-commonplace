@@ -229,7 +229,7 @@ temporal filter (as_of, include_history) and prefix applied to the corpus first
 - **Lexical**: BM25 (k1 1.2, b 0.75) over the v1 tokeniser and stemmer, with field weights so a match on a file's name or aliases counts more than one in a fact. v1's alias synonym groups are kept as a query expansion.
 - **Dense**: `Embedder` + `VectorIndex` interfaces. Production: Workers AI `@cf/baai/bge-small-en-v1.5` and Vectorize. A vector's id is `<path>#<lineId>@<first 12 hex of the hash of the embedded text>` (hashed again to fit Vectorize's 64-byte limit), so editing one line re-embeds only that line. Node (CLI, stdio, tests, benchmark, CI): the same model through transformers.js, with quantised weights, so benchmark numbers describe production closely but not exactly. Embeddings are cached by content hash and only changed lines are re-embedded after a write.
 - **Fusion**: Reciprocal Rank Fusion, `score = sum over channels of 1 / (k + rank)`, k = 60 by default and configurable.
-- **Rerank**: optional cross-encoder (Workers AI `@cf/baai/bge-reranker-base`) over the top fused results. Off unless the Worker sets `RERANK = "on"`, because the benchmark runs in Node and cannot measure it; skipped cleanly where unavailable.
+- **Rerank**: optional cross-encoder (Workers AI `@cf/baai/bge-reranker-base`; locally the same model, int8-quantised, through transformers.js) over the top 20 fused results. Off unless the Worker sets `RERANK = "on"`: on the dev split the gain was within noise, so the default was not changed on the strength of the test split, where it is large (recall@5 0.802 against 0.667). Skipped cleanly where unavailable.
 - **Ranking features** (after fusion): provenance (`stated` above `observed` above `inferred`), recency, a penalty for stale lines. Superseded and expired lines never reach this stage unless asked for.
 - **Modes**: `memory_search` takes `mode: "lexical" | "hybrid"` (default hybrid when an embedder exists). `structuredContent` gives each result's per-channel rank and score.
 
@@ -246,7 +246,7 @@ Gold labels name a file and a substring of the fact (`{ path, contains }`); the 
 
 ### 7.6 Consolidation (`src/core/consolidate/*`, `consolidate` CLI)
 
-A deterministic "sleep-time" pass over a clone of the memory repo, no model. It finds near-duplicate lines (lexical similarity, plus embedding similarity when an embedder is available), same-key conflicts, likely unrecorded updates and lines past review, writes a plain-English report and the proposed diff, and opens a pull request. It never writes to the default branch, and it only edits near-exact duplicates and same-file key conflicts; everything else is reported for a human. Thresholds were tuned on the benchmark's slice A labels (profile, preferences, people/, topics/) and are reported on the held-out slice B (areas/, projects/).
+A deterministic "sleep-time" pass over a clone of the memory repo. No model writes anything: without `--dense` nothing is embedded; with it the embedding model only scores how alike two lines are, and lines matched only that way are reported, never edited. `--apply` requires HEAD to be the tip of the base branch. It finds near-duplicate lines (lexical similarity, plus embedding similarity when an embedder is available), same-key conflicts, likely unrecorded updates and lines past review, writes a plain-English report and the proposed diff, and opens a pull request. It never writes to the default branch, and it only edits near-exact duplicates and same-file key conflicts; everything else is reported for a human. Thresholds were tuned on the benchmark's slice A labels (profile, preferences, people/, topics/) and are reported on the held-out slice B (areas/, projects/).
 
 ### 7.7 Honesty rules for numbers
 
@@ -259,17 +259,3 @@ The retrieval code is plain TypeScript with no new runtime dependencies in the W
 ### 7.9 MCP spec currency (`src/mcp/*`)
 
 Implemented where the SDK supports it, documented in a support table where it does not: deterministic `tools/list` order, `outputSchema` and `structuredContent` on every tool, cache hints on list and read results, memory files as resources (`memory://<path>`), and two prompts (`session-brief`, `remember`). No new auth surface without a security reason (CIMD stays off, see section 3 and the Worker entry point).
-
-### 7.10 Build plan (v2)
-
-| Agent | Owns | Model |
-|---|---|---|
-| lead | `src/core/types.ts`, `src/core/format.ts` metadata and ids, `src/core/temporal.ts`, this section, `src/cli/main.ts` wiring, integration | Opus |
-| retrieval core | `src/core/retrieval/*` | Opus |
-| temporal tools | `src/core/tools.ts` (supersede, as_of, append hint, hybrid wiring) | Opus |
-| MCP spec | `src/mcp/*`, `src/worker/index.ts` | Opus |
-| embedders | `src/store/index/*`, `src/cli/reindex.ts`, `src/cli/stdio.ts`, `src/worker/retrieval.ts`, `wrangler.toml` | Sonnet |
-| corpus | `bench/corpus/**`, `bench/queries/*` | Sonnet |
-| bench harness | `bench/*.ts`, `bench/README.md`, `markscheme.yml`, CI eval job | Sonnet |
-| consolidation | `src/core/consolidate/*`, `src/cli/consolidate.ts` | Sonnet |
-| docs | `README.md`, `docs/upgrade-v2.md`, `docs/spec-support.md` | Sonnet |

@@ -3,7 +3,7 @@
 // prints exactly one line on stdout, {"results":[{"id":"<path#lineId>"},...]}. Progress goes to stderr.
 import { parseArgs } from "node:util";
 import { isIsoDate } from "../src/core/temporal.ts";
-import { BENCH_NOW, BENCH_ROOT, embedCorpus } from "./env.ts";
+import { BENCH_NOW, BENCH_ROOT, embedCorpus, loadReranker } from "./env.ts";
 import { loadCorpus } from "./load.ts";
 import { parseSystemNames } from "./system-names.ts";
 import { createSystems, type BenchSystem } from "./systems.ts";
@@ -44,10 +44,18 @@ export async function retrieve(system: BenchSystem, query: string, asOf: string 
 async function main(): Promise<void> {
   const args = parseRetrieveArgs(process.argv.slice(2));
   const data = await loadCorpus(args.root, BENCH_NOW);
-  const needsEmbedder = args.system === "dense" || args.system === "hybrid";
+  const needsEmbedder = args.system === "dense" || args.system === "hybrid" || args.system === "hybrid+rerank";
   const embedded = needsEmbedder ? await embedCorpus(data.docs) : undefined;
+  const loaded = args.system === "hybrid+rerank" ? await loadReranker() : undefined;
   const [system] = createSystems(
-    { snapshot: data.snapshot, docs: data.docs, now: BENCH_NOW, ...(embedded ? { deps: embedded.deps } : {}) },
+    {
+      snapshot: data.snapshot,
+      docs: data.docs,
+      now: BENCH_NOW,
+      ...(embedded ? { deps: embedded.deps } : {}),
+      ...(loaded && "reranker" in loaded ? { reranker: loaded.reranker } : {}),
+      ...(loaded && "unavailable" in loaded ? { rerankerUnavailable: loaded.unavailable } : {}),
+    },
     parseSystemNames(args.system),
   );
   if (!system) throw new Error("no system");

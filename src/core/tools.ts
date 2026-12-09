@@ -27,7 +27,7 @@ import { assertNoPrivateData } from "./privacy.ts";
 import { searchMemory } from "./retrieval/index.ts";
 import { snippetAround, tokenise } from "./search.ts";
 import { isFileStale } from "./staleness.ts";
-import { currentByKey, isCurrentAt, isIsoDate } from "./temporal.ts";
+import { currentByKey, isCurrentAt, isIsoDate, isLiveAt } from "./temporal.ts";
 import {
   DATA_NOTICE,
   LIMITS,
@@ -193,10 +193,11 @@ function insertFacts(body: string, newLines: string[]): string {
 
 /**
  * Parses, validates and stamps a full file for memory_write and memory_str_replace. Whole-file
- * writes are trusted edits, as in v1: the content may carry history (until, supersedes,
- * superseded_by), explicit ids and any dates, and no key check runs, because a caller rewriting a
- * file is deliberately editing its history. memory_append, the everyday path, is the one that
- * refuses server-owned metadata (see prepareAppendLine).
+ * writes may carry history (until, supersedes, superseded_by), explicit ids and past dates, and no
+ * key check runs, because a caller rewriting a file may be recording its history. They may not use
+ * that metadata to hide a line that is current today: the callers run assertNoSuppression on the
+ * result. memory_append, the everyday path, refuses server-owned metadata outright (see
+ * prepareAppendLine).
  */
 function prepareContent(ctx: ToolContext, path: string, content: string): { text: string; fm: Frontmatter } {
   assertSize(path, content);
@@ -210,6 +211,81 @@ function prepareContent(ctx: ToolContext, path: string, content: string): { text
   const text = serialiseMemoryFile(fm, parsed.body);
   assertSize(path, text);
   return { text, fm };
+}
+
+const SUPPRESSION_HINT = "Use memory_supersede to record a change, or delete the line if it is wrong.";
+
+/**
+ * True when `line` is closed by a valid hand-written supersede in `after`: it names a successor
+ * by superseded_by, and that successor is live on asOf, points back with supersedes and carries
+ * the same key (the key the line had before the edit and after it, where it has one).
+ */
+function isValidSupersede(line: FactLine, keys: (string | undefined)[], byId: Map<string, FactLine>, asOf: string): boolean {
+  const next = line.supersededBy ? byId.get(line.supersededBy) : undefined;
+  if (!next || next.supersedes !== line.id || !isLiveAt(next, asOf)) return false;
+  return keys.every((k) => k === undefined || next.key === k);
+}
+
+/** Why an edited copy of a live line is no longer live, for the refusal message. */
+function suppressionReason(line: FactLine, asOf: string): string {
+  if (line.supersededBy) return `superseded_by:${line.supersededBy} names no current line in the file that supersedes ${line.id} with the same key`;
+  const start = line.from ?? line.at;
+  if (start && start > asOf) return `it would start on ${start}`;
+  return `it would end on ${line.until}`;
+}
+
+/**
+ * Whole-file edits (memory_write over an existing file, memory_str_replace) must not quietly hide
+ * a true fact: adding until:, a future from: or a bare superseded_by: to a current line would
+ * drop it from default search while the line still looks present. Compares the file before and
+ * after the edit:
+ * - A line live on asOf before the edit must still be live after it, unless it is closed by a
+ *   valid supersede (isValidSupersede). Its copies after the edit are the line with the same id
+ *   and any line with a new id and the same text: without the second, adding an explicit id: or
+ *   changing at: (both change the id) and closing the line in the same edit would pass as a delete
+ *   plus a new history line. A history copy of a fact that also stays live, unchanged, is fine.
+ * - Deleting a line stays allowed, as in v1: a deletion is visible in the diff.
+ * - New lines may carry history (an until in the past, supersedes), but not a future from:, for
+ *   the reason memory_append refuses one: a fact written now must be true now.
+ * Rewording a line and closing it in one edit is treated as a delete plus a history line; that is
+ * as visible as a deletion.
+ */
+function assertNoSuppression(path: string, before: string, after: string, asOf: string): void {
+  const old = parseMemoryFile(before).facts;
+  const oldIds = new Set(old.map((f) => f.id));
+  const next = parseMemoryFile(after).facts;
+  const byId = new Map(next.map((f) => [f.id, f]));
+  // Lines with ids the file did not have before, by text: indexed once so the check stays linear.
+  const newByText = new Map<string, FactLine[]>();
+  for (const f of next) {
+    if (oldIds.has(f.id)) continue;
+    const k = factKey(f.text);
+    const list = newByText.get(k);
+    if (list) list.push(f);
+    else newByText.set(k, [f]);
+  }
+
+  for (const line of next) {
+    if (oldIds.has(line.id) || !line.from || line.from <= asOf) continue;
+    throw new MemoryError("INVALID_FORMAT", `${path}: new line ${line.id} (line ${line.line}) starts on from:${line.from}, after today (${asOf}).`, {
+      hint: "A new line records a fact that is true now. For a planned change to a fact, use memory_supersede with from.",
+      details: { path, line_id: line.id, line: line.line, from: line.from, today: asOf },
+    });
+  }
+
+  for (const was of old) {
+    if (!isLiveAt(was, asOf)) continue;
+    const text = factKey(was.text);
+    const same = byId.get(was.id);
+    if (same && factKey(same.text) === text && isLiveAt(same, asOf)) continue;
+    const copies = [...(same ? [same] : []), ...(newByText.get(text) ?? [])];
+    const hidden = copies.find((f) => !isLiveAt(f, asOf) && !isValidSupersede(f, [was.key, f.key], byId, asOf));
+    if (!hidden) continue;
+    throw new MemoryError("INVALID_FORMAT", `${path}: ${was.id} is current today and this edit would hide it: ${suppressionReason(hidden, asOf)}.`, {
+      hint: SUPPRESSION_HINT,
+      details: { path, line_id: was.id, line: hidden.line },
+    });
+  }
 }
 
 /** Short, content-free description of an indexing error for the server log. */
@@ -607,6 +683,7 @@ const memoryWrite = defineTool({
     "Create a memory file, or overwrite one in full. To add facts prefer memory_append; to change a line prefer memory_str_replace. " +
     "Content is frontmatter (name, description saying when to read the file, optional aliases) between --- lines, then one fact per line as \"- [stated|inferred|observed] text\". " +
     "Every list item must carry a provenance tag. The server sets updated and sources. " +
+    "An overwrite may not hide a fact that is current today (by adding until:, a future from: or superseded_by: without a current successor): use memory_supersede to record a change. " +
     "To overwrite, pass the version from memory_read. Errors: ALREADY_EXISTS (file exists, pass its version), VERSION_CONFLICT (changed since you read it; details.current has the new version), " +
     `INVALID_FORMAT, INVALID_PATH, PRIVACY_REFUSED (secrets, payment or bank details, government ids, personal health data), TOO_LARGE (over ${LIMITS.maxFileBytes} bytes). Returns the new version.`,
   schema: WriteInput,
@@ -614,6 +691,21 @@ const memoryWrite = defineTool({
   run: async (ctx, input) => {
     const path = normalisePath(input.path);
     const { text } = prepareContent(ctx, path, input.content);
+    if (input.version) {
+      // Overwriting: compare with the version being replaced. A missing file or another version
+      // fails here exactly as the store would fail the put, so the check never runs on the wrong file.
+      const existing = await ctx.store.get(path);
+      if (!existing) {
+        throw new MemoryError("NOT_FOUND", `${path} does not exist, so there is no version to overwrite.`, {
+          hint: "Omit version to create the file.",
+          details: { path },
+        });
+      }
+      if (existing.version !== input.version) {
+        return explainConflict(ctx, path, new MemoryError("VERSION_CONFLICT", `${path} has changed since you read it`, { details: { current: existing.version } }), "overwrite it");
+      }
+      assertNoSuppression(path, existing.content, text, today(ctx));
+    }
     assertNoPrivateData(text, { path });
     let saved: StoredFile;
     try {
@@ -823,6 +915,7 @@ const memoryStrReplace = defineTool({
   description:
     "Replace one exact, unique piece of text in a memory file, e.g. to correct or update a fact. Read the file first and pass its version. " +
     "old must match exactly once (include surrounding words if needed); edited fact lines must keep a provenance tag. " +
+    "To record that a fact changed use memory_supersede: an edit may not hide a current fact with until:, a future from: or superseded_by: without a current successor. " +
     "Errors: NOT_FOUND (file or text missing), NOT_UNIQUE (old occurs more than once; details.count), VERSION_CONFLICT (details.current has the new version), " +
     "INVALID_FORMAT, PRIVACY_REFUSED, TOO_LARGE. Returns the new version.",
   schema: StrReplaceInput,
@@ -854,6 +947,7 @@ const memoryStrReplace = defineTool({
     const replaced = file.content.slice(0, index) + input.new + file.content.slice(index + input.old.length);
     // Size and format first, so the privacy scan only ever sees bounded text.
     const { text } = prepareContent(ctx, path, replaced);
+    assertNoSuppression(path, file.content, text, today(ctx));
     // Scan every line the edit touches, not just the new text: a value can be completed across the
     // edit boundary (e.g. replacing a placeholder after "password=", or deleting the words between).
     const lineStart = replaced.lastIndexOf("\n", index - 1) + 1;

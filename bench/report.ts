@@ -13,6 +13,8 @@ export interface ReportMeta {
   commit: string | null;
   /** Embedding model, or null when nothing was embedded. */
   embedder: string | null;
+  /** Reranker used for the hybrid+rerank rows, with its quantisation, or null when it did not run. */
+  reranker?: string | null;
   node: string;
   /** The fixed clock every query and the temporal filter use. */
   clock: string;
@@ -166,6 +168,7 @@ export function renderMarkdown(report: BenchReport): string {
     `- Date: ${m.date}`,
     `- Commit: ${m.commit ?? "not a git checkout"}`,
     `- Embedder: ${m.embedder ?? "none (nothing embedded in this run)"}`,
+    `- Reranker: ${m.reranker ?? "none (hybrid+rerank did not run)"}`,
     `- Node: ${m.node}`,
     `- Clock: ${m.clock}`,
     `- Corpus: ${m.corpus.files} files, ${m.corpus.docs} searchable lines`,
