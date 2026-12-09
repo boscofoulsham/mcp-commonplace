@@ -5,8 +5,12 @@
   "license": "MIT",
   "author": "Bosco Foulsham",
   "type": "module",
-  "engines": { "node": ">=22.18" },
-  "bin": { "mcp-commonplace": "./src/cli/main.ts" },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "mcp-commonplace": "./src/cli/main.ts"
+  },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
@@ -14,7 +18,10 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "bench": "node bench/run.ts",
+    "reindex": "node src/cli/main.ts reindex",
+    "consolidate": "node src/cli/main.ts consolidate"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.0",
@@ -26,6 +33,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",
     "@eslint/js": "^10.0.1",
+    "@huggingface/transformers": "^4.3.2",
     "@types/node": "^22.19.0",
     "eslint": "^10.16.0",
     "typescript": "~6.0.3",
