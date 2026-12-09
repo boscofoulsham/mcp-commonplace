@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -99,6 +99,40 @@ describe("commitOnBranch", () => {
     expect(git(clone, "log", "-1", "--format=%b")).toBe("Body line");
     expect(git(clone, "diff", "--name-only", "main..work/one").split("\n")).toEqual(["a.md", "areas/b.md"]);
     expect(git(clone, "show", "main:a.md")).toBe("one");
+    expect(git(clone, "status", "--porcelain")).toBe("");
+  });
+
+  it("creates the folders a new file needs, however deep", async () => {
+    const checked = await preflight(defaultExec, clone, opts());
+    await commitOnBranch(defaultExec, clone, checked, "work/one", [{ path: "people/new/deep/p.md", content: "hi\n" }], { title: "t", body: "b" });
+    expect(git(clone, "diff", "--name-only", "main..work/one")).toBe("people/new/deep/p.md");
+    expect(await readFile(join(clone, "people/new/deep/p.md"), "utf8")).toBe("hi\n");
+  });
+
+  it.each(["../escape.md", "a/../../escape.md", "/tmp/escape.md"])("refuses the path %s before making a branch", async (path) => {
+    const checked = await preflight(defaultExec, clone, opts());
+    await expect(commitOnBranch(defaultExec, clone, checked, "work/one", [{ path, content: "x\n" }], { title: "t", body: "b" })).rejects.toThrow(UsageError);
+    expect(git(clone, "branch", "--list")).toBe("* main");
+    await expect(stat(join(tmp, "escape.md"))).rejects.toThrow();
+  });
+
+  it("refuses a folder that is a symlink out of the clone, undoes the branch and creates nothing outside", async () => {
+    const outside = join(tmp, "outside");
+    await mkdir(outside);
+    await symlink(outside, join(clone, "link"));
+    git(clone, "add", ".");
+    git(clone, "commit", "-q", "-m", "link");
+    const checked = await preflight(defaultExec, clone, opts());
+    await expect(commitOnBranch(defaultExec, clone, checked, "work/one", [{ path: "link/sub/p.md", content: "x\n" }], { title: "t", body: "b" })).rejects.toThrow("outside the clone");
+    await expect(stat(join(outside, "sub"))).rejects.toThrow();
+    expect(git(clone, "branch", "--list")).toBe("* main");
+  });
+
+  it("removes the folders it made when the commit fails", async () => {
+    const checked = await preflight(defaultExec, clone, opts());
+    const failing: ExecFn = (cmd, args, o) => (args[0] === "commit" ? Promise.resolve({ code: 1, stdout: "", stderr: "hook refused" }) : defaultExec(cmd, args, o));
+    await expect(commitOnBranch(failing, clone, checked, "work/one", [{ path: "people/new/p.md", content: "x\n" }], { title: "t", body: "b" })).rejects.toThrow("hook refused");
+    await expect(stat(join(clone, "people"))).rejects.toThrow();
     expect(git(clone, "status", "--porcelain")).toBe("");
   });
 

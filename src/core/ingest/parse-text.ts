@@ -14,8 +14,10 @@ const INVISIBLE = /[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u
 // C0 and C1 controls other than tab and newline. Built from a string so the source holds no raw controls.
 // eslint-disable-next-line no-control-regex
 const CONTROL = new RegExp("[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f]", "g");
-// An unclosed comment hides the rest of the document when rendered, so it is dropped to the end too.
-const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
+// A comment is stripped within its line only: an unclosed "<!--" ends at the end of its line, so one stray
+// opener cannot swallow the bullets below it (they stay in the note, where the report can list them).
+// The scan never crosses a newline and never backtracks, so it is linear.
+const HTML_COMMENT = /<!--[^\n]*?(?:-->|$)/gm;
 
 /**
  * Line endings to "\n", Unicode line separators to newlines, tabs to spaces, and invisible and

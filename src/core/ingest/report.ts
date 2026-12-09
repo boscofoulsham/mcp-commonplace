@@ -1,6 +1,10 @@
 // Plain-English report for an ingest run, written for the founder who reviews it: what the note
 // adds, what it changes, what needs a decision and what was left out. Used as the dry-run output
-// and as the pull request body. Every piece of note or memory text is untrusted and goes in a code span.
+// and as the pull request body. Every piece of note or memory text is untrusted and goes in a code span:
+// quotes, headings, speaker labels, titles, source ids, paths and the matcher's reasons (which quote the note).
+// In a pull request, skipped passages are never quoted (a skipped line may be private); a dry run quotes
+// only those that pass the privacy scan.
+import { scanPrivacy } from "../privacy.ts";
 import type { ChangeSet, Match, NoteFormat, ProposedEdit, SkipKind } from "./types.ts";
 
 export type ReportMode = "dry-run" | "pull-request";
@@ -34,11 +38,11 @@ const SKIP_GROUPS: { kind: SkipKind; label: string; quoted: boolean }[] = [
   { kind: "privacy", label: "Private or sensitive data (withheld, not shown)", quoted: false },
 ];
 
-/** "2026-11-26" as "26 November 2026"; anything else unchanged. */
+/** "2026-11-26" as "26 November 2026"; anything else as a code span. */
 function longDate(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
-  return m && month ? `${Number(m[3])} ${month} ${m[1]}` : iso;
+  return m && month ? `${Number(m[3])} ${month} ${m[1]}` : code(iso, 40);
 }
 
 /**
@@ -57,11 +61,6 @@ export function code(text: string, max = MAX_TEXT): string {
   return `${fence}${pad}${cut}${pad}${fence}`;
 }
 
-/** Reasons are written by the matcher, but quote values from notes: control characters out. */
-function plain(text: string): string {
-  return text.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim();
-}
-
 function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -71,15 +70,15 @@ function percent(x: number): string {
 }
 
 function source(m: Pick<Match, "candidate">): string {
-  return `   From the note (${plain(m.candidate.origin.label) || m.candidate.origin.part}): ${code(m.candidate.origin.quote)}`;
+  return `   From the note (${m.candidate.origin.label.trim() ? code(m.candidate.origin.label, 80) : m.candidate.origin.part}): ${code(m.candidate.origin.quote)}`;
 }
 
 function newFacts(edits: Extract<ProposedEdit, { kind: "append" }>[], byCandidate: Map<unknown, Match>): string[] {
   return edits.flatMap((e, i) => {
     const m = byCandidate.get(e.candidate);
     return [
-      `${i + 1}. ${code(e.candidate.text)} -> \`${e.path}\` (${e.candidate.provenance})`,
-      ...(m ? [`   Why: ${plain(m.reason)}`] : []),
+      `${i + 1}. ${code(e.candidate.text)} -> ${code(e.path, 120)} (${e.candidate.provenance})`,
+      ...(m ? [`   Why: ${code(m.reason)}`] : []),
       source({ candidate: e.candidate }),
     ];
   });
@@ -88,10 +87,10 @@ function newFacts(edits: Extract<ProposedEdit, { kind: "append" }>[], byCandidat
 function updates(edits: Extract<ProposedEdit, { kind: "supersede" }>[], byCandidate: Map<unknown, Match>): string[] {
   return edits.flatMap((e, i) => {
     const m = byCandidate.get(e.candidate);
-    const where = m?.memory ? `\`${m.memory.path}:${m.memory.line}\`` : `\`${e.path}\` (${e.oldLineId})`;
+    const where = m?.memory ? code(`${m.memory.path}:${m.memory.line}`, 120) : `${code(e.path, 120)} (${code(e.oldLineId, 40)})`;
     return [
       `${i + 1}. ${where}: ${m?.memory ? code(m.memory.text) : "the old line"} -> ${code(e.candidate.text)}`,
-      ...(m ? [`   Why: ${plain(m.reason)}`] : []),
+      ...(m ? [`   Why: ${code(m.reason)}`] : []),
       source({ candidate: e.candidate }),
     ];
   });
@@ -100,28 +99,37 @@ function updates(edits: Extract<ProposedEdit, { kind: "supersede" }>[], byCandid
 function review(items: Match[]): string[] {
   return items.flatMap((m, i) => [
     `${i + 1}. The note says ${code(m.candidate.text)} (confidence ${percent(m.confidence)}).`,
-    ...(m.memory ? [`   Memory, \`${m.memory.path}:${m.memory.line}\`: ${code(m.memory.text)}`] : []),
-    `   Why: ${plain(m.reason)}`,
+    ...(m.memory ? [`   Memory, ${code(`${m.memory.path}:${m.memory.line}`, 120)}: ${code(m.memory.text)}`] : []),
+    `   Why: ${code(m.reason)}`,
     source(m),
   ]);
 }
 
 function known(items: Match[]): string[] {
-  return items.map((m) => `- ${code(m.candidate.text, 120)}${m.memory ? ` (in \`${m.memory.path}:${m.memory.line}\`)` : ""}`);
+  return items.map((m) => `- ${code(m.candidate.text, 120)}${m.memory ? ` (in ${code(`${m.memory.path}:${m.memory.line}`, 120)})` : ""}`);
 }
 
-function notTaken(cs: ChangeSet): string[] {
+/** Strict scan, as for a people/ file: a skipped passage is only ever quoted when nothing in it looks private. */
+function safeToQuote(text: string): boolean {
+  return scanPrivacy(text, { path: "people/x.md" }).length === 0;
+}
+
+function notTaken(cs: ChangeSet, mode: ReportMode): string[] {
   const out: string[] = [];
   for (const g of SKIP_GROUPS) {
     const items = cs.skipped.filter((s) => s.kind === g.kind);
     if (items.length === 0) continue;
-    if (!g.quoted) {
+    // A pull request is read by everyone with access to the repository: counts only.
+    if (!g.quoted || mode === "pull-request") {
       out.push(`- ${g.label}: ${items.length}.`);
       continue;
     }
-    const shown = items.slice(0, SKIPPED_SHOWN).map((s) => code(s.text, 100)).join("; ");
-    const more = items.length > SKIPPED_SHOWN ? `; and ${items.length - SKIPPED_SHOWN} more` : "";
-    out.push(`- ${g.label} (${items.length}): ${shown}${more}.`);
+    const quotable = items.filter((s) => safeToQuote(s.text));
+    const withheld = items.length - quotable.length;
+    const shown = quotable.slice(0, SKIPPED_SHOWN).map((s) => code(s.text, 100)).join("; ");
+    const rest = quotable.length - Math.min(quotable.length, SKIPPED_SHOWN);
+    const more = [rest > 0 ? `${rest} more` : "", withheld > 0 ? `${withheld} not shown` : ""].filter(Boolean).join(", ");
+    out.push(`- ${g.label} (${items.length})${shown ? `: ${shown}` : ""}${more ? `${shown ? "; and " : ": "}${more}` : ""}.`);
   }
   return out;
 }
@@ -153,7 +161,7 @@ export function renderIngestReport(cs: ChangeSet, opts: { mode: ReportMode }): s
   const lines: string[] = [
     `# What memory would learn from ${code(cs.note.title || cs.note.sourceId)}`,
     "",
-    `Source: \`${plain(cs.note.sourceId)}\` (${FORMAT_LABEL[cs.note.format]}, ${longDate(cs.note.date)}).`,
+    `Source: ${code(cs.note.sourceId, 120)} (${FORMAT_LABEL[cs.note.format]}, ${longDate(cs.note.date)}).`,
     "",
     `${plural(appends.length, "new fact")}, ${plural(supersedes.length, "update")}, ${cs.needsReview.length} for your judgement, ` +
       `${duplicates.length} already known, ${plural(cs.skipped.length, "passage")} not taken.`,
@@ -167,6 +175,6 @@ export function renderIngestReport(cs: ChangeSet, opts: { mode: ReportMode }): s
   section(`Updates (${supersedes.length})`, updates(supersedes, byCandidate));
   section(`Needs your judgement (${cs.needsReview.length})`, review(cs.needsReview));
   section(`Already known (${duplicates.length})`, known(duplicates));
-  section(`Not taken (${cs.skipped.length})`, notTaken(cs));
+  section(`Not taken (${cs.skipped.length})`, notTaken(cs, opts.mode));
   return `${lines.join("\n")}\n`;
 }

@@ -63,6 +63,16 @@ export interface Candidate {
   source: string;
   /** YYYY-MM-DD the fact was true from: the decision date, else the note date. */
   asOf: string;
+  /**
+   * YYYY-MM-DD the fact takes effect, when its text names a start later than `asOf` ("from 1 January
+   * 2027", "starting 1 December"). The plan writes it as from: and a supersede closes the old line on it.
+   */
+  effectiveFrom?: string;
+  /**
+   * Subject the extractor put in front of the note's words so the fact stands alone (a heading's
+   * subject or a release's name), written as "<topic>: " at the start of `text`; absent when none was added.
+   */
+  topic?: string;
   origin: CandidateOrigin;
 }
 
@@ -96,6 +106,11 @@ export interface Match {
   reason: string;
   /** 0..1, how sure the matcher is; low-confidence updates are downgraded to contradictions for a human. */
   confidence: number;
+  /**
+   * Set when the class is right but an automatic edit would be unsafe (the old line says more than the
+   * note covers, say): the plan lists the match for a human with this reason and edits nothing.
+   */
+  hold?: string;
 }
 
 /** One proposed edit; the only kinds ingest may make. Nothing is ever deleted or rewritten in place. */

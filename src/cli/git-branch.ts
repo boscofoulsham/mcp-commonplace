@@ -3,8 +3,8 @@
 // there, push that one branch and open a pull request. Everything goes through an injectable ExecFn so
 // tests can run real git and a fake gh.
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 export interface ExecResult {
   code: number;
@@ -140,6 +140,43 @@ export async function preflight(exec: ExecFn, dir: string, opts: BranchOptions):
   return { baseSha: tip.sha, original: name === "HEAD" ? tip.sha : name };
 }
 
+function inside(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/** The deepest ancestor of `path` that exists, resolved through symlinks. */
+async function deepestExisting(path: string): Promise<string> {
+  let probe = path;
+  for (;;) {
+    try {
+      return await realpath(probe);
+    } catch {
+      const up = dirname(probe);
+      if (up === probe) throw new Error(`cannot resolve ${path}`);
+      probe = up;
+    }
+  }
+}
+
+/**
+ * The absolute path for a file inside the clone, with its folders created. Refuses a path that
+ * leaves the clone, by name or through a symlink, before anything is created. Returns the first
+ * folder this call created (to undo it on failure), if any.
+ */
+async function prepareFile(root: string, path: string): Promise<{ abs: string; created?: string }> {
+  const abs = join(root, path);
+  if (isAbsolute(path) || !inside(root, abs)) throw new UsageError(`refusing to write ${JSON.stringify(path)}: it is outside the clone`);
+  const parent = dirname(abs);
+  const realRoot = await realpath(root);
+  const realParent = await deepestExisting(parent);
+  if (realParent !== realRoot && !inside(realRoot, realParent)) {
+    throw new UsageError(`refusing to write ${JSON.stringify(path)}: it resolves outside the clone`);
+  }
+  const created = await mkdir(parent, { recursive: true });
+  return { abs, ...(created ? { created } : {}) };
+}
+
 /** Puts files on a new branch cut from the verified base tip and commits them there. */
 export async function commitOnBranch(
   exec: ExecFn,
@@ -149,15 +186,24 @@ export async function commitOnBranch(
   files: { path: string; content: string }[],
   message: { title: string; body: string },
 ): Promise<void> {
+  // Reject a path outside the clone before any branch exists.
+  for (const f of files) if (isAbsolute(f.path) || !inside(dir, join(dir, f.path))) throw new UsageError(`refusing to write ${JSON.stringify(f.path)}: it is outside the clone`);
   await gitOk(exec, dir, ["checkout", "-b", branch, checked.baseSha]);
+  const created: string[] = [];
   try {
-    for (const f of files) await writeFile(join(dir, f.path), f.content, "utf8");
+    for (const f of files) {
+      const target = await prepareFile(dir, f.path);
+      if (target.created) created.push(target.created);
+      await writeFile(target.abs, f.content, "utf8");
+    }
     await gitOk(exec, dir, ["add", "--", ...files.map((f) => f.path)], LITERAL_PATHS);
     await gitOk(exec, dir, ["commit", "-m", message.title, "-m", message.body]);
   } catch (e) {
     // Put the clone back as it was: the tree was clean, so a forced checkout loses nothing.
     await git(exec, dir, ["checkout", "-f", checked.original]);
     await git(exec, dir, ["branch", "-D", branch]);
+    // Folders made for the new files hold only untracked files now: remove them.
+    for (const c of created) await rm(c, { recursive: true, force: true });
     throw e;
   }
 }

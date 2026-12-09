@@ -12,7 +12,8 @@
 //  5. A span that states nothing a kept candidate does not is skipped as "duplicate-in-note".
 //  6. A fragment, or a transcript sentence with no durable signal, is skipped; the rest are
 //     cleaned into candidates (a bullet gains its heading's subject when it does not name it, and a
-//     release note's item gains the release's name and version from the title).
+//     release note's item gains the release's name and version from the title, kept as `topic`).
+//     A fact that names a later start ("from 1 January 2027") gets it as `effectiveFrom`.
 //  When the note has a summary as well as a transcript, the summary is the record and the transcript
 //  only backs it up: a transcript sentence is kept only when it gives a lasting value (a number, an
 //  amount or a date) and shares none with the summary.
@@ -20,7 +21,8 @@
 import { scanPrivacy } from "../privacy.ts";
 import type { Provenance } from "../types.ts";
 import type { Candidate, CandidateOrigin, Extractor, NoteDoc, NoteSection, Skipped, SkipKind, TranscriptTurn } from "./types.ts";
-import { hasLastingValue, headingKind, injectionLabels, statementReason, substanceReason } from "./extract-rules.ts";
+import { effectiveFrom } from "./extract-dates.ts";
+import { credentialLabels, hasLastingValue, headingKind, injectionLabels, statementReason, substanceReason } from "./extract-rules.ts";
 import { buildSides, sectionProvenance, turnProvenance, type Sides } from "./extract-sides.ts";
 import {
   cleanFactText,
@@ -67,7 +69,8 @@ function refusal(text: string): { kind: SkipKind; labels: string[] } | undefined
   const findings = scanPrivacy(text, PRIVACY_CONTEXT);
   const injection = [...extra, ...findings.filter((f) => f.category === "injection").map((f) => f.excerpt.replace(/^\[|\]$/g, ""))];
   if (injection.length > 0) return { kind: "injection", labels: [...new Set(injection)] };
-  if (findings.length > 0) return { kind: "privacy", labels: [...new Set(findings.map((f) => f.category))] };
+  const privacy = [...findings.map((f) => f.category), ...credentialLabels(text)];
+  if (privacy.length > 0) return { kind: "privacy", labels: [...new Set(privacy)] };
   return undefined;
 }
 
@@ -130,22 +133,29 @@ function addSpan(ctx: Context, span: string, src: SpanSource): void {
     return;
   }
   const text = cleanFactText(span, ctx.sides.names);
+  const asOf = ctx.note.decidedAt ?? ctx.note.date;
+  const starts = effectiveFrom(text, asOf);
+  const { full, topic } = topical(ctx, text, src.heading);
   ctx.kept.push({
     sig,
     candidate: {
-      text: topical(ctx, text, src.heading),
+      text: full,
       provenance: src.provenance(sig),
       source: ctx.note.sourceId,
-      asOf: ctx.note.decidedAt ?? ctx.note.date,
+      asOf,
+      ...(starts ? { effectiveFrom: starts } : {}),
+      ...(topic ? { topic } : {}),
       origin: { ...src.origin, quote: src.quote },
     },
   });
 }
 
-/** The candidate text with the subject it needs to stand alone: the release's name, else the heading's. */
-function topical(ctx: Context, text: string, heading: string | undefined): string {
-  if (ctx.release) return text.includes(ctx.release.version) ? text : `${ctx.release.topic}: ${text}`;
-  return heading === undefined ? text : withHeadingTopic(text, heading, ctx.properNouns);
+/** The candidate text with the subject it needs to stand alone (the release's name, else the heading's), and that subject when one was added. */
+function topical(ctx: Context, text: string, heading: string | undefined): { full: string; topic?: string } {
+  if (ctx.release) return text.includes(ctx.release.version) ? { full: text } : { full: `${ctx.release.topic}: ${text}`, topic: ctx.release.topic };
+  if (heading === undefined) return { full: text };
+  const full = withHeadingTopic(text, heading, ctx.properNouns);
+  return full === text ? { full } : { full, topic: full.slice(0, full.length - text.length - 2) };
 }
 
 function addSections(ctx: Context, sections: readonly NoteSection[], part: "section" | "private"): void {

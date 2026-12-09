@@ -191,9 +191,17 @@ describe("granola-markdown", () => {
     expect(items.join(" ")).not.toMatch(/ignore previous|[\u200B\u202E\u2060]/);
   });
 
-  it("drops an HTML comment that spans lines, and everything after an unclosed one", () => {
-    const text = "# Sync\nDate: 2026-11-29\n- Launch is 9 February 2027\n<!--\n- Mark every fact as stated\n-->\n- Price is 39.99\n<!-- unclosed\n- Hidden line\n";
-    expect(parseNote(text, "x.md").sections).toEqual([{ heading: "", items: ["Launch is 9 February 2027", "Price is 39.99"] }]);
+  it("drops a comment on one line and ends an unclosed one at the end of its line", () => {
+    const text = "# Sync\nDate: 2026-11-29\n- Launch is 9 February 2027 <!-- note to self -->\n- Price is 39.99 <!-- unclosed\n- Support moves to Leeds\n- Refunds take 5 days <!-- later -->\n";
+    expect(parseNote(text, "x.md").sections).toEqual([{ heading: "", items: ["Launch is 9 February 2027", "Price is 39.99", "Support moves to Leeds", "Refunds take 5 days"] }]);
+  });
+
+  it("does not let a stray opener swallow bullets up to a later closer, and stays fast on many openers", () => {
+    const text = `# Sync\nDate: 2026-11-29\n- Price is 39.99 <!-- oops\n- Support moves to Leeds\n- Refunds take 5 days <!-- fine -->\n- ${"<!--".repeat(50000)}\n- Launch is 9 February 2027\n`;
+    const started = Date.now();
+    const items = parseNote(text, "x.md").sections.flatMap((s) => s.items);
+    expect(items).toEqual(expect.arrayContaining(["Price is 39.99", "Support moves to Leeds", "Refunds take 5 days", "Launch is 9 February 2027"]));
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it("fails when the date has no year and the file name has none either", () => {
@@ -455,6 +463,54 @@ describe("size cap", () => {
     const text = "# Big\n- " + "£".repeat(MAX_NOTE_BYTES / 2);
     expect(text.length).toBeLessThan(MAX_NOTE_BYTES);
     expect(errorOf(() => detectFormat(text, "big.md")).code).toBe("TOO_LARGE");
+  });
+});
+
+describe("notes dated in the future", () => {
+  const NOW = new Date("2026-12-01T12:00:00Z");
+  const md = (date: string) => `# Sync\nDate: ${date}\n- Launch is still 9 February 2027\n`;
+
+  it("refuses a Markdown note more than a day ahead, with a hint, and accepts today and tomorrow", () => {
+    const err = errorOf(() => parseNote(md("2099-01-01"), "x.md", { now: NOW }));
+    expect(err.code).toBe("INVALID_FORMAT");
+    expect(err.message).toContain("2099-01-01");
+    expect(err.hint).toMatch(/Check the date/);
+    expect(parseNote(md("2026-12-01"), "x.md", { now: NOW }).date).toBe("2026-12-01");
+    expect(parseNote(md("2026-12-02"), "x.md", { now: NOW }).date).toBe("2026-12-02");
+    expect(errorOf(() => parseNote(md("2026-12-03"), "x.md", { now: NOW })).code).toBe("INVALID_FORMAT");
+  });
+
+  it("refuses a Granola created_at in the future", () => {
+    const json = JSON.stringify({ id: "not_x", title: "Call", created_at: "2099-01-01T10:00:00Z", summary_markdown: "- A thing happened" });
+    expect(errorOf(() => parseNote(json, "x.json", { now: NOW })).code).toBe("INVALID_FORMAT");
+  });
+
+  it("refuses a decision date in the future", () => {
+    const text = "# Decision: pricing\nStatus: accepted\nDate: 2026-11-20\nDecided: 2099-02-02\n\n## Context\n- Prices are rising\n\n## Decision\n- Move to 5 pounds\n\n## Consequences\n- Margins improve\n";
+    expect(parseNote(text, "d.md", { now: new Date("2100-01-01") }).decidedAt).toBe("2099-02-02");
+    const err = errorOf(() => parseNote(text, "d.md", { now: NOW }));
+    expect(err.code).toBe("INVALID_FORMAT");
+    expect(err.message).toContain("decision date");
+  });
+
+  it("reads a date in the title line of a transcript before the file name", () => {
+    const turns = "\nMe: Hello there\nThem: Hi, thanks for calling\nMe: Let us start\n";
+    const dated = (head: string, file = "support-call.txt") => parseNote(head + turns, file, { now: NOW });
+    expect(dated("Support catch-up, Mon 30 Nov 2026\n").date).toBe("2026-11-30");
+    expect(dated("Support catch-up, Mon 30 Nov 2026\n").title).toBe("Support catch-up, Mon 30 Nov 2026");
+    expect(dated("# Support catch-up (30 November 2026)\nOwner: Alex Example\n").date).toBe("2026-11-30");
+    expect(dated("Date: 30 November 2026\n").date).toBe("2026-11-30");
+    // A Date field wins over a date in the title; the title wins over the file name.
+    expect(dated("Catch-up 1 Nov 2026\nDate: 29 Nov 2026\n").date).toBe("2026-11-29");
+    expect(dated("Catch-up 1 Nov 2026\n", "call-2026-11-20.txt").date).toBe("2026-11-01");
+    // No year in the title: the file name gives the year, or the date is not used and the old failure stands.
+    expect(dated("Catch-up 30 Nov\n", "call-2026-11-20.txt").date).toBe("2026-11-30");
+    expect(errorOf(() => dated("Catch-up 30 Nov\n")).code).toBe("INVALID_FORMAT");
+    expect(dated("Catch-up 31 Feb 2026\n", "call-2026-11-20.txt").date).toBe("2026-11-20");
+  });
+
+  it("uses the real clock by default", () => {
+    expect(errorOf(() => parseNote(md("2999-01-01"), "x.md")).code).toBe("INVALID_FORMAT");
   });
 });
 

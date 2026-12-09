@@ -118,7 +118,7 @@ class FixedExtractor implements Extractor {
 const PLAIN_NOTE = "# Ops sync\n\nThu 26 Nov 2026 11:00\n\n## Notes\n* Something was said\n";
 
 function candidate(text: string): Candidate {
-  return { text, provenance: "stated", source: "", asOf: "2026-11-26", origin: { part: "section", label: "Notes", quote: text } };
+  return { text, provenance: "stated", source: "note/ops-sync", asOf: "2026-11-26", origin: { part: "section", label: "Notes", quote: text } };
 }
 
 describe("ingestNote with another extractor", () => {
@@ -126,7 +126,8 @@ describe("ingestNote with another extractor", () => {
     const cs = await ingestNote({ text: PLAIN_NOTE, fileName: "ops-sync.md" }, snapshot, {
       now: NOW,
       actor: "claude-code",
-      extractor: new FixedExtractor([candidate("The studio kettle was replaced with a quieter one")]),
+      // v2.1: a new fact needs a value and a file that fits, so the probe names a known person and a number.
+      extractor: new FixedExtractor([candidate("Tom Reyes passed the Apple Developer account audit on 25 November 2026")]),
     });
     expect(cs.matches).toHaveLength(1);
     expect(cs.edits[0]?.line).toContain("by:claude-code at:2026-12-01");
@@ -189,7 +190,8 @@ describe("renderIngestReport", () => {
     expect(text).toContain("Each superseded line stays in its file as history");
     expect(text).toContain("## New facts (1)\n\n1. `Wellway asked for shelf photos` -> `projects/wellway-pilot/profile.md` (observed)");
     expect(text).toContain("## Updates (1)\n\n1. `projects/wellway-pilot/profile.md:9`: `The Wellway pilot is live in 85 stores.` -> `The Wellway pilot is now live in 110 stores`");
-    expect(text).toContain("   Why: Memory says 85 stores (written 19 Oct 2026); the note from 20 Nov 2026 says 110 stores.");
+    // Reasons are note-derived, so they are code spans too.
+    expect(text).toContain("   Why: `Memory says 85 stores (written 19 Oct 2026); the note from 20 Nov 2026 says 110 stores.`");
     expect(text).toContain("## Needs your judgement (1)\n\n1. The note says `The pilot ends on 31 March 2027` (confidence 62%).");
     expect(text).toContain("   Memory, `areas/sales-partnerships.md:13`: `The pilot ends on 28 February 2027.`");
     expect(text).toContain("## Already known (1)\n\n- `Wellway has about 600 stores` (in `areas/sales-partnerships.md:12`)");
@@ -220,6 +222,6 @@ describe("renderIngestReport", () => {
     expect(code("")).toBe("` `");
     expect(code("x".repeat(300))).toBe(`\`${"x".repeat(197)}...\``);
     const text = renderIngestReport(sample(), { mode: "dry-run" });
-    expect(text).toContain("From the note (Recap): ``Fiona asked for `shelf` photos``");
+    expect(text).toContain("From the note (`Recap`): ``Fiona asked for `shelf` photos``");
   });
 });

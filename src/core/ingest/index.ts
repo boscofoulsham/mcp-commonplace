@@ -49,7 +49,7 @@ function screenPrivacy(matches: Match[]): { kept: Match[]; refused: Skipped[] } 
 
 /** Reads one note and proposes what memory should learn from it, as of `now`. Throws INVALID_FORMAT for unreadable notes. */
 export async function ingestNote(input: { text: string; fileName: string }, snapshot: Snapshot, opts: IngestOptions): Promise<ChangeSet> {
-  const note = parseNote(input.text, input.fileName);
+  const note = parseNote(input.text, input.fileName, { now: opts.now });
   const extractor = opts.extractor ?? new DeterministicExtractor();
   const { candidates, skipped } = await extractor.extract(note);
   const matched = await matchCandidates(candidates, snapshot, { now: opts.now, ...(opts.deps ? { deps: opts.deps } : {}) });

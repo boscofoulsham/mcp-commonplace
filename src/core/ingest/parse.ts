@@ -15,6 +15,8 @@ const RELEASE_TITLE = /\brelease notes?\b|\bchangelog\b|\bwhat['\u2019]?s new\b/
 const RELEASE_HEADINGS = new Set(["what's new", "what\u2019s new", "new", "new features", "fixed", "fixes", "bug fixes", "improved", "improvements", "changes"]);
 const VERSION_LINE = /\bversion\s*:?\s*v?\d+(?:\.\d+)+\b|^v\d+(?:\.\d+)+\b/i;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function checkSize(text: string): void {
   // Each UTF-16 unit is at least one UTF-8 byte, so a long string is over without encoding it.
   const bytes = text.length > MAX_NOTE_BYTES ? text.length : new TextEncoder().encode(text).length;
@@ -138,7 +140,23 @@ export function detectFormat(text: string, _fileName: string): NoteFormat {
  * Reads one note file into a NoteDoc. `fileName` gives the source slug and, when the note leaves them
  * out, the date or the year of a date. Throws MemoryError INVALID_FORMAT with a hint, or TOO_LARGE.
  */
-export function parseNote(text: string, fileName: string): NoteDoc {
+export function parseNote(text: string, fileName: string, opts: { now?: Date } = {}): NoteDoc {
+  const note = readNote(text, fileName);
+  checkNotFuture(note, opts.now ?? new Date());
+  return note;
+}
+
+/** A note dated later than a day past `now` is a typo or a hostile date: a fact "as of" 2099 would outrank every real one. */
+function checkNotFuture(note: NoteDoc, now: Date): void {
+  const limit = new Date(now.getTime() + DAY_MS).toISOString().slice(0, 10);
+  for (const [what, date] of [["date", note.date], ["decision date", note.decidedAt]] as const) {
+    if (date !== undefined && date > limit) {
+      throw invalid(`The note's ${what} (${date}) is in the future.`, "Check the date in the note, or in the file name if the note has none. Notes up to a day ahead are accepted, to allow for time zones.");
+    }
+  }
+}
+
+function readNote(text: string, fileName: string): NoteDoc {
   const { format, json } = classify(text);
   switch (format) {
     case "granola-api":

@@ -54,7 +54,18 @@ const IngestCheck = z.strictObject({
   suite: z.literal("ingest"),
   variant: z.enum(["lexical", "hybrid"]),
   split: Split,
-  metric: z.enum(["precision", "recall", "classificationAccuracy", "provenanceAccuracy", "negativesLeaked", "invariantViolations"]),
+  metric: z.enum([
+    "precision",
+    "recall",
+    "classificationAccuracy",
+    "provenanceAccuracy",
+    "negativesLeaked",
+    "invariantViolations",
+    "wrongSupersedes",
+    "junkAppends",
+    "trapsSprung",
+    "effectiveFromAccuracy",
+  ]),
   ...Bound,
 });
 
@@ -121,6 +132,14 @@ export function lookup(report: BenchReport, check: Check): number | null {
           return s.negatives.leaked;
         case "invariantViolations":
           return s.invariant.violations.length;
+        case "wrongSupersedes":
+          return s.wrongSupersedes.wrong;
+        case "junkAppends":
+          return s.junkAppends.junk;
+        case "trapsSprung":
+          return s.traps.sprung;
+        case "effectiveFromAccuracy":
+          return s.effectiveFrom.accuracy;
       }
     }
   }

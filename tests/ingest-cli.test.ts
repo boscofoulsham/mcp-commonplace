@@ -68,7 +68,8 @@ describe("ingest CLI: dry run", () => {
     expect(out).toContain("# What memory would learn from");
     expect(out).toContain("This is a dry run");
     expect(out).not.toContain("This pull request");
-    expect(out).toContain("## Updates (1)");
+    // v2.1 safety: the iOS engineer update is held for review, because the old line also records an accepted offer.
+    expect(out).not.toContain("## Updates");
     expect(git(clone, "status", "--porcelain")).toBe("");
     expect(git(clone, "branch", "--list")).toBe("* main");
     expect(git(clone, "rev-parse", "HEAD")).toBe(before);
@@ -91,6 +92,15 @@ describe("ingest CLI: dry run", () => {
   it("prints the help text and exits 0", async () => {
     expect(await runIngest(["--help"], io())).toBe(0);
     expect(out).toBe(INGEST_HELP);
+  });
+
+  it("explains, for a founder, the dry run default, the clone, gh and --dense", () => {
+    expect(INGEST_HELP).toMatch(/dry run is the default/i);
+    expect(INGEST_HELP).toContain("writes nothing");
+    expect(INGEST_HELP).toMatch(/git clone of\s+your memory repository/);
+    expect(INGEST_HELP).toMatch(/--open-pr[\s\S]*GitHub CLI \(gh\) installed and signed in/);
+    expect(INGEST_HELP).toMatch(/--dense[\s\S]*embedding model/);
+    expect(INGEST_HELP).not.toContain("\u2014");
   });
 
   it("does not load the embedder without --dense, and passes the deps to the pipeline with it", async () => {
@@ -124,16 +134,12 @@ describe("ingest CLI: --apply", () => {
     expect(git(clone, "rev-parse", "main")).toBe(baseBefore);
     expect(git(clone, "rev-parse", "--abbrev-ref", "HEAD")).toBe(BRANCH);
     expect(git(clone, "status", "--porcelain")).toBe("");
-    expect(git(clone, "diff", "--name-only", `main..${BRANCH}`).split("\n")).toEqual(["areas/hiring.md", "projects/app-v2-launch/profile.md"]);
+    expect(git(clone, "diff", "--name-only", `main..${BRANCH}`).split("\n")).toEqual(["projects/app-v2-launch/profile.md"]);
     const subject = git(clone, "log", "-1", "--format=%s", BRANCH);
-    expect(subject).toMatch(/^Ingest note\/06-product-sync-2026-11-26\S*: 3 edits in 2 files$/);
-    expect(git(clone, "log", "-1", "--format=%b", BRANCH)).toContain("- supersede in areas/hiring.md:");
-    const hiring = await readFile(join(clone, "areas/hiring.md"), "utf8");
-    expect(hiring).toContain("18 January 2027");
-    expect(hiring).toContain("11 January 2027");
-    expect(hiring).toContain("superseded_by:");
-    expect(hiring).toContain("src:note/06-product-sync-2026-11-26");
-    expect(out).toContain("This pull request adds 2 new lines and supersedes 1 line.");
+    expect(subject).toMatch(/^Ingest note\/06-product-sync-2026-11-26\S*: 2 edits in 1 file/);
+    const profile = await readFile(join(clone, "projects/app-v2-launch/profile.md"), "utf8");
+    expect(profile).toContain("src:note/06-product-sync-2026-11-26");
+    expect(out).toContain("This pull request adds 2 new lines.");
     expect(err).toContain(`to branch ${BRANCH}`);
   });
 
@@ -141,7 +147,7 @@ describe("ingest CLI: --apply", () => {
     git(clone, "branch", "-m", "trunk");
     expect(await runIngest([note, "--dir", clone, "--apply", "--branch", "notes/test", "--base", "trunk", "--actor", "granola-bot"], io())).toBe(0);
     expect(git(clone, "rev-parse", "--abbrev-ref", "HEAD")).toBe("notes/test");
-    expect(await readFile(join(clone, "areas/hiring.md"), "utf8")).toContain("by:granola-bot");
+    expect(await readFile(join(clone, "projects/app-v2-launch/profile.md"), "utf8")).toContain("by:granola-bot");
   });
 
   it("makes no branch when the note changes nothing", async () => {
@@ -210,7 +216,7 @@ describe("ingest CLI: --open-pr", () => {
     expect(args.slice(0, 2)).toEqual(["pr", "create"]);
     expect(args[args.indexOf("--head") + 1]).toBe(BRANCH);
     expect(args[args.indexOf("--base") + 1]).toBe("main");
-    expect(ghCalls[0]?.body).toContain("This pull request adds 2 new lines and supersedes 1 line.");
+    expect(ghCalls[0]?.body).toContain("This pull request adds 2 new lines.");
     expect(out).toBe("https://github.com/example/memory/pull/9\n");
     // The temporary body file is gone afterwards.
     await expect(stat(args[args.indexOf("--body-file") + 1] ?? "")).rejects.toThrow();

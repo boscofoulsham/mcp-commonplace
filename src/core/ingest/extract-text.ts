@@ -48,8 +48,13 @@ export function splitSentences(text: string): string[] {
   return out;
 }
 
-/** A sentence that opens by pointing back at the one before ("This was the top cause of ..."). */
-const POINTS_BACK = /^(?:it|this|that|these|those|they)\b(?!['’]s (?:fine|great|good|right|ok|okay)\b)/i;
+/**
+ * A sentence that only makes sense with the one before it: it opens with a pronoun ("This was the
+ * top cause of ..."), with a share of something just named ("Most were on the oldest supported
+ * phones"), or has a decision whose only object is "that" or "it" ("We decided that last week with Ruth").
+ */
+const POINTS_BACK =
+  /^(?:it|this|that|these|those|they)\b(?!['’]s (?:fine|great|good|right|ok|okay)\b)|^(?:most|many|some|all|none|few|several|both|half)\s+(?:of them\b|(?:were|was|are|is|had|have|came|went)\b)|^(?:we|they|i|he|she)\s+(?:decided|agreed|approved|confirmed|settled|signed off)\s+(?:on\s+)?(?:that|it|this)(?=\s*[.!]?$|\s+(?:last|this|yesterday|earlier|already|together|with|on|in|at)\b)/i;
 
 /**
  * Joins a sentence that opens by pointing back ("It will run for three weeks from 11 January", "This

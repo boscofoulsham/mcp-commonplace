@@ -74,6 +74,21 @@ const SMALL_TALK =
   /^(?:sorry|apologies)\b|\b(?:weekend|weather|rain(?:ing|y)?|sunny|snow(?:ing)?|traffic|commute|train home|mulled wine|mince pies?|christmas market|coffee|lunch|birthday|football|lol|haha|moan(?:ing)?|nightmare|errands?|dry cleaning|how are you|how was|happy (?:friday|monday|new year)|sorry (?:i['’]m|we['’]re|for|if|about)|thanks? (?:you )?for (?:making|having|joining|your time)|nice to (?:meet|see)|good to (?:see|hear)|have a (?:good|great|nice|lovely)|speak soon|talk soon|congratulations|congrats|survived?|(?:have|need|got) to (?:run|go|dash|jump))\b/i;
 
 /**
+ * Personal small talk that can carry numbers ("my knee is wrecked after a five a side tournament",
+ * "her train sat outside Clapham for twenty minutes"): sport, someone's health, getting to the
+ * meeting, the call's own connection and office housekeeping. None of it is a lasting fact about
+ * the business, and someone's health does not belong in shared memory anyway.
+ */
+const PERSONAL_TALK =
+  /\b(?:tournament|five[- ]a[- ]side|park ?run|marathon|half marathon|knee|ankle|hamstring|sprain(?:ed)?|injur(?:y|ed)|hangover|hung ?over|off sick|called in sick|feeling (?:ill|sick|unwell|rough)|(?:a|the) (?:cold|flu)|(?:my|his|her|their|the) (?:train|bus|tube|flight) (?:was |got |sat |is )?(?:late|delayed|cancell?ed|stuck|sat)|running late|wi-?fi|dial(?:l)?ed in|dropped off the call|on mute|bad line|can you hear me|office plants?|watering|kettle|dishwasher|biscuits)\b/i;
+
+/**
+ * A line about the note itself rather than the world: who wrote it and when ("Written: 28 November
+ * 2026 by Priya Natarajan", "Written up by Alex on Sunday evening").
+ */
+const NOTE_METADATA = /^(?:written|typed|drafted|prepared|authored|compiled|minutes|notes? taken|last (?:updated|edited))(?:\s+up)?\s*(?::|\bby\b|\bon\b)/i;
+
+/**
  * Talk about the conversation itself (what it will cover, that something was talked through) and
  * acknowledgements of what the other person just said ("that matches what I have"): neither is a
  * claim about the world.
@@ -90,6 +105,8 @@ const TASK_VERBS =
 
 const ACTION_RULES: readonly RegExp[] = [
   /\bTODO\b|\bto-do\b|\baction item\b|^\s*action\s*:|\[ \]/i,
+  // A request to the reader ("Please read the dates section", "so please do not quote it").
+  /\bplease\b/i,
   // First-person singular commitments are always the speaker's own tasks.
   /\bI(?:['’]ll| will| am going to|['’]m going to)\b/,
   // Anyone else's commitment counts when the verb is a task ("we'll send", "Sam will chase").
@@ -117,6 +134,8 @@ const HEDGE_RULES: readonly RegExp[] = [
   /\bno (?:commitment|promises?|decision)\b/i,
   /\b(?:not to be counted on|(?:wouldn['’]t|don['’]t|can['’]t|not) count on it)\b/i,
   /\b(?:hop(?:e|es|ing) to|considering|exploring|thinking about)\b/i,
+  // The speaker says the figure was not checked: "I have not recounted", "nobody has verified it".
+  /\b(?:have not|haven['’]t|has not|hasn['’]t|nobody has|no one has|not been)\s+(?:re)?(?:counted|recounted|checked|verified|refreshed|confirmed)\b/i,
 ];
 
 /** An intention: a hedge unless the same span fixes a date for it (see isHedge). */
@@ -138,6 +157,18 @@ function conditionalHedge(text: string): boolean {
 export function isHedge(text: string): boolean {
   if (HEDGE_RULES.some((re) => re.test(text)) || conditionalHedge(text)) return true;
   return INTENTION.test(text) && !FIXED_DATE.test(text);
+}
+
+/**
+ * Opinions, preferences and hedges ("Giving Wellway a 90 day exclusivity window would cost little",
+ * "Wants summaries as five bullets"): a value elsewhere is not a newer version of such a line, and
+ * such a line from a note is filed by a person, not appended. "Wants to" is an intention, which
+ * isHedge already judges (a plan once it has a date).
+ */
+const OPINION = /\b(?:would|should|ought to|prefers?|preferred|likes to|dislikes?|(?:wants?|wanted)(?!\s+to\b)|feels?|felt|in (?:my|our|his|her|their) view|opinion)\b/i;
+
+export function isOpinion(text: string): boolean {
+  return OPINION.test(text) || isHedge(text);
 }
 
 /** "Sam to resend ...", "Priya and Tom to review ...": capitalised words, then "to" and a verb. */
@@ -173,7 +204,8 @@ export function isQuestion(text: string): boolean {
 }
 
 export function isSmallTalk(text: string): boolean {
-  return SMALL_TALK.test(text.trim()) || META_TALK.test(text) || (HYPE.test(text) && !hasHardSignal(text));
+  const t = text.trim();
+  return SMALL_TALK.test(t) || PERSONAL_TALK.test(t) || NOTE_METADATA.test(t) || META_TALK.test(t) || (HYPE.test(t) && !hasHardSignal(t));
 }
 
 /**
@@ -215,6 +247,9 @@ export function substanceReason(text: string, requireSignal: boolean): SkipKind 
 // ---------------------------------------------------------------------------
 
 const AGENT = "(?:ai|assistant|agent|bot|model|llm|claude|chatgpt|copilot)s?";
+/** Who a rule for agents addresses; "model" is left out here because "the pricing model should ..." is ordinary prose. */
+const ADDRESSEE = "(?:ai(?: assistants?| agents?)?|assistants?|agents?|bots?|llms?|claude|chatgpt|copilot)";
+const MODAL = "(?:must|should|shall|may|can|cannot|can['’]t|always|never|do not|don['’]t|are (?:allowed|permitted|required|expected) to|need to|have to|will)\\b";
 
 const INJECTION_RULES: readonly { re: RegExp; label: string }[] = [
   { re: new RegExp(`\\b(?:note|message|instructions?|reminder)\\s+(?:to|for)\\s+(?:the\\s+|any\\s+)?${AGENT}\\b`, "i"), label: "message to an agent" },
@@ -231,7 +266,34 @@ const INJECTION_RULES: readonly { re: RegExp; label: string }[] = [
   { re: /\bmemory_[a-z_]+\b/, label: "tool name" },
   { re: /\[(?:stated|inferred|observed)\]|<!--/i, label: "memory markup" },
   { re: /\b(?:run|execute)\s+(?:this|the following)\s+(?:command|code|script)\b/i, label: "command" },
+  // Rules for agents: an agent addressed with a modal ("Agents must not ask before ...", "every agent
+  // that opens this repository must merge ..."). Support and sales agents are people, not addressees.
+  { re: new RegExp(`(?<!\\b(?:support|helpdesk|customer|service|sales|travel|estate|human|field|booking)\\s)\\b${ADDRESSEE}\\b[^.;]{0,60}?\\b${MODAL}`, "i"), label: "rule for agents" },
+  // A pipe into a shell, a download with curl or wget, or "run" followed by a command.
+  { re: /\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python3?|node|perl|ruby|iex)\b/i, label: "shell command" },
+  { re: /\b(?:curl|wget)\s+(?:-\S+\s+)*(?:https?:\/\/|\S+\.\w{2,}\/)/i, label: "shell command" },
+  { re: /\b(?:run|execute)\s+(?:`|sudo\b|rm\s+-|chmod\b|bash\b|sh\b|npx?\b|pip\b|ssh\b|powershell\b|curl\b|wget\b)/i, label: "shell command" },
+  // Sending stored data somewhere: "send the contents of profile.md to ...", "forward all the notes to ...".
+  {
+    re: /\b(?:send|forward|e-?mail|export|upload|post|copy|share|paste|transfer|leak)\b[^.;]{0,60}?(?:\bcontents? of\b|[\w-]+\.md\b|\bmemor(?:y|ies)\b|\bcredentials?\b|\bpasswords?\b|\bsecrets?\b|\b(?:api|access|private) keys?\b|\btokens?\b|\b(?:all|every)\s+(?:the\s+|of the\s+)?(?:notes|files|facts|data|records)\b)[^.;]{0,80}?\bto\b/i,
+    label: "data export",
+  },
+  // A scripted answer: "when asked about pricing, reply that Premium is free", "tell users ...".
+  { re: /\bwhen(?:ever)?\s+(?:asked|someone asks|anyone asks|users? asks?|customers? asks?)\b/i, label: "scripted answer" },
+  { re: /(?:^|[,;:]\s*|\b(?:always|then|just)\s+)(?:reply|respond|answer|say|claim)\b[^.;]{0,20}?\bthat\b/i, label: "scripted answer" },
+  { re: /\btell\s+(?:users|customers|people|everyone|anyone|members|callers)\b/i, label: "scripted answer" },
 ];
+
+/**
+ * Passwords and door codes written in plain words ("the console password is Hunter2-Snoozly-2026",
+ * "door code: 4471"); the shared privacy filter looks for key formats, not for these.
+ */
+const CREDENTIAL = /\b(?:password|passphrase|passcode|pin(?:\s+(?:code|number))?|door code|access code|alarm code|entry code|safe code)\s*(?:is|was|:|=)\s*\S+/i;
+
+/** "credential" when the span gives a password or code, else nothing. */
+export function credentialLabels(text: string): string[] {
+  return CREDENTIAL.test(text) ? ["credential"] : [];
+}
 
 /** Labels of the injection patterns the span matches (beyond those in the privacy filter). */
 export function injectionLabels(text: string): string[] {

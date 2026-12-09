@@ -26,18 +26,42 @@ export interface IngestIo {
   loadDeps?: (snapshot: Snapshot, now: Date) => Promise<RetrievalDeps>;
 }
 
-export const INGEST_HELP = `Usage:
-  mcp-commonplace ingest <notes-file> --dir <clone-dir> [--report <file>] [--dense] [--actor ingest]
-                         [--apply | --open-pr] [--base main] [--branch ingest/YYYY-MM-DD-<name>]
+export const INGEST_HELP = `mcp-commonplace ingest: teach your memory what a meeting note says
 
-Reads one note (a Granola note as JSON or copied Markdown, a plain transcript, a release note or a
-decision note; the format is detected from the content) and prints what memory would learn from it:
-facts it already has, newer values, disagreements for a human, and new facts. Default is a dry run
-that changes nothing. --apply writes the proposed appends and supersedes to a new branch in the clone
-and commits them there; the base branch is never touched. --apply needs a clean clone whose HEAD is the
-tip of the base branch (--base, default main). --open-pr (which implies --apply) also pushes the branch
-to origin and opens a pull request with gh. Nothing is ever deleted or rewritten in place: an old value
-is kept and marked superseded. --dense adds the local embedding model to the matching.
+Usage:
+  mcp-commonplace ingest <notes-file> --dir <memory-clone> [options]
+
+What it does
+  Reads one note (a Granola note as JSON or copied Markdown, a plain transcript, a release note or a
+  decision note; the format is worked out from the content) and tells you what your memory would learn:
+  facts it already has, newer values for old facts, disagreements for you to judge, and new facts.
+  Nothing is ever deleted or reworded. When a fact changes, the old line stays in its file, marked as
+  replaced and closed with an end date.
+
+A dry run is the default
+  Without --apply the command only prints the report. It writes nothing: no files, no branch, no commit.
+  Read the report first; run it again with --apply when you are happy.
+
+Options
+  --dir <memory-clone>   Required. The folder holding your memory. For --apply it must be a git clone of
+                         your memory repository, on its base branch, with no uncommitted changes.
+  --apply                Put the proposed changes on a NEW branch in that clone and commit them there.
+                         Your base branch is never touched; review the branch, then merge it yourself.
+  --open-pr              As --apply, then push the branch to origin and open a pull request whose text is
+                         the report. Needs the GitHub CLI (gh) installed and signed in (gh auth login).
+  --base <branch>        The branch the new branch starts from and the pull request goes into (default main).
+  --branch <name>        Name for the new branch (default ingest/<date>-<note file name>). Must not exist yet.
+  --report <file>        Write the report to this file instead of printing it.
+  --dense                Also match with the local embedding model, which finds the same fact worded
+                         differently. Slower, and the first run downloads the model; the default
+                         keyword matching is fast and needs no download.
+  --actor <name>         Who the new lines are credited to (default ingest).
+  --help                 Show this text.
+
+Examples
+  mcp-commonplace ingest notes/call.json --dir ~/memory
+  mcp-commonplace ingest notes/call.json --dir ~/memory --apply
+  mcp-commonplace ingest notes/call.json --dir ~/memory --open-pr
 `;
 
 /** The default dense deps are imported only when --dense is given: they pull in the model runtime. */

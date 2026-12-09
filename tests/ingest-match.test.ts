@@ -426,3 +426,161 @@ describe("shortDate", () => {
     expect(shortDate("next week")).toBe("next week");
   });
 });
+
+describe("matchCandidates: safety rules", () => {
+  const at = (path: string, aliases: string[], lines: string[]): StoredFile => file(path, aliases, lines);
+  const snap = (...files: StoredFile[]): Snapshot => ({ head: "s", files });
+
+  describe("entity agreement", () => {
+    const press = at("projects/app-v2-launch/topics/release-plan.md", [], [
+      "- [stated] The press agency Marlow and Pine is retained at £4,000 per month. <!-- by:t at:2026-10-27 -->",
+    ]);
+    const maya = at("people/maya-lindqvist.md", ["Maya", "Dr Maya Lindqvist"], ["- [stated] Dr Maya Lindqvist's retainer is £1,500 per month. <!-- by:t at:2025-11-18 -->"]);
+
+    it("never updates a line about a different named party, and finds the right party's line instead", async () => {
+      const c = cand("Dr Maya Lindqvist's retainer goes up to £2,000 per month", { asOf: "2026-11-26" });
+      const right = await one(c, snap(press, maya));
+      expect(right).toMatchObject({ class: "update", memory: { path: "people/maya-lindqvist.md" } });
+      const alone = await one(c, snap(press));
+      expect(alone.class).toBe("new");
+      expect(alone.memory).toBeUndefined();
+    });
+
+    it("tells two products apart: a Premium price is not the Sleep Coach price", async () => {
+      const s = snap(
+        at("projects/sleep-coach/topics/pricing.md", ["Sleep Coach pricing"], ["- [stated] Sleep Coach costs £8.99 per month. <!-- by:t at:2026-11-12 -->"]),
+        at("areas/snoozly-product.md", [], ["- [stated] Premium costs £5.99 per month. <!-- by:t at:2026-04-20 -->"]),
+      );
+      const m = await one(cand("Snoozly Premium costs £9.99 per month", { asOf: "2026-11-26" }), s);
+      expect(m).toMatchObject({ class: "update", memory: { text: "Premium costs £5.99 per month." } });
+    });
+
+    it("counts a project file's subject as named by its lines, mentioned by any of the project's names", async () => {
+      const s = snap(at("projects/app-v2-launch/profile.md", ["app v2", "Project Dawn"], ["- [stated] Feature freeze for app v2 is 12 January 2027. <!-- by:t at:2026-10-27 -->"]));
+      const named = await one(cand("Feature freeze for app v2 moves to 19 January 2027 because the Sleep Coach scripts are late", { asOf: "2026-11-30" }), s);
+      expect(named.class).toBe("update");
+      const other = await one(cand("Feature freeze for Loftrest moves to 19 January 2027", { asOf: "2026-11-30" }), s);
+      expect(other.class).not.toBe("update");
+    });
+
+    it("does not count places or the people who reported a fact against agreement", async () => {
+      const pilot = snap(at("projects/wellway-pilot/profile.md", ["Wellway pilot", "Wellway"], ["- [stated] The Wellway pilot is live in 85 stores. <!-- by:t at:2026-10-19 -->"]));
+      // "South East" and "Wales" are where, not who: without that rule they would disagree with the Wellway file.
+      const wave = await one(cand("The pilot went live in 25 more stores in the South East and Wales, 110 stores in total"), pilot);
+      expect(wave).toMatchObject({ class: "update", memory: { text: "The Wellway pilot is live in 85 stores." } });
+      const reported = await one(cand("The buyer Fiona confirmed that the pilot is live in 120 stores"), pilot);
+      expect(reported).toMatchObject({ class: "update", memory: { text: "The Wellway pilot is live in 85 stores." } });
+    });
+  });
+
+  describe("coverage: superseding must not close what the note does not say", () => {
+    const deal = at("areas/sales-partnerships.md", [], [
+      "- [stated] Loftrest pays £4 for each card that is activated and the Loftrest contact is Imogen Walsh. <!-- by:t at:2026-03-18 -->",
+      "- [stated] Loftrest, the mattress brand with 38 showrooms, signed a bundle deal on 9 January 2026. <!-- by:t at:2026-03-18 -->",
+      "- [stated] First response SLA is 8 working hours, set by Hana Sato after the autumn hires. <!-- by:t at:2026-09-01 -->",
+    ]);
+
+    it("holds an update whose old line has another clause the note does not cover", async () => {
+      const m = await one(cand("Loftrest's fee rises to £4.50 for each activated card"), snap(deal));
+      expect(m.class).toBe("update");
+      expect(m.hold).toContain('"the Loftrest contact is Imogen Walsh"');
+    });
+
+    it("holds an update whose old line gives a value the note neither repeats nor replaces", async () => {
+      const m = await one(cand("Loftrest opened three more showrooms and now has 41 showrooms"), snap(deal));
+      expect(m.class).toBe("update");
+      expect(m.hold).toContain('"9 January 2026"');
+    });
+
+    it("lets an update through when the old line only says who set the old value", async () => {
+      const m = await one(cand("First response SLA is 4 working hours"), snap(deal));
+      expect(m).toMatchObject({ class: "update", memory: { text: expect.stringContaining("8 working hours") } });
+      expect(m.hold).toBeUndefined();
+    });
+
+    it("holds an update when a newer line gives the same quantity", async () => {
+      const s = snap(
+        at("areas/finance.md", [], ["- [stated] Runway is 16 months at the current burn rate. <!-- by:t at:2026-05-04 -->"]),
+        at("areas/fundraising.md", [], ["- [stated] Runway is now 10 months at the current burn without the extension. <!-- by:t at:2026-11-12 -->"]),
+      );
+      const m = await one(cand("Runway 12 months, from the sheet dated 9 November", { asOf: "2026-11-26" }), s);
+      expect(m.memory?.path).toBe("areas/finance.md");
+      expect(m.hold).toContain("Memory has a newer line on this, areas/fundraising.md:7");
+    });
+  });
+
+  describe("opinions, closed lines and values", () => {
+    const feedback = at("projects/wellway-pilot/topics/buyer-feedback.md", [], [
+      "- [inferred] Giving Wellway a 90 day exclusivity window would cost little. <!-- by:t at:2026-11-10 -->",
+    ]);
+
+    it("never treats a stated fact as a new version of an opinion", async () => {
+      const m = await one(cand("Snoozly grants Wellway a 60 day exclusivity window"), snap(feedback));
+      expect(m.class).toBe("new");
+    });
+
+    it("sends an opinion that disagrees with an opinion to a person", async () => {
+      const m = await one(cand("Giving Wellway a 120 day exclusivity window would cost little"), snap(feedback));
+      expect(m.class).toBe("contradiction");
+      expect(m.reason).toContain("opinion, preference or goal");
+    });
+
+    it("never matches a line that is closed or already set to close", async () => {
+      const s = snap(at("areas/hiring.md", [], [
+        "- [stated] There are 6 open roles. <!-- by:t at:2026-11-01 until:2027-01-01 superseded_by:Lc0ffee00 -->",
+        "- [stated] There are 9 open roles. <!-- by:t at:2026-11-20 id:Lc0ffee00 from:2027-01-01 supersedes:L00000000 -->",
+      ]));
+      const m = await one(cand("There are now 7 open roles", { asOf: "2026-11-25" }), s);
+      expect(m.class).not.toBe("update");
+      expect(m.class).not.toBe("contradiction");
+    });
+
+    it("never calls a line with another address a duplicate, however alike the words", async () => {
+      const s = snap(at("profile.md", ["Alex"], ["- [stated] Alex's work email is alex@snoozly.example and his diary is Google Calendar. <!-- by:t at:2025-01-14 -->"]));
+      const m = await one(cand("Alex's work email is alex@newco.example and his diary is Google Calendar"), s);
+      expect(m.class).toBe("update");
+      expect(m.reason).toContain("alex@snoozly.example");
+      const same = await one(cand("Alex's work email is alex@snoozly.example and his diary is Google Calendar"), s);
+      expect(same.class).toBe("duplicate");
+    });
+
+    it("reads a past-tense value as the line's value unless a newer one stands beside it", async () => {
+      const s = snap(at("areas/customer-support.md", [], ["- [observed] CSAT for September 2026 was 91 percent. <!-- by:t at:2026-10-12 -->"]));
+      const restated = await one(cand("First, your CSAT for September 2026 came out at 91 percent on our report"), s);
+      expect(restated.class).toBe("duplicate");
+      const changed = await one(cand("CSAT for September 2026 was 91 percent and is now 94 percent"), s);
+      expect(changed.class).toBe("update");
+    });
+
+    it("reads a number before a plural noun as a count, even after a capitalised word", async () => {
+      const s = snap(at("areas/fundraising.md", [], ["- [stated] Runway is now 10 months at the current burn. <!-- by:t at:2026-11-12 -->"]));
+      const m = await one(cand("Runway 12 months at the current burn, per the board pack"), s);
+      expect(m.class).toBe("update");
+    });
+
+    it("flags a new fact that gives another value of the same measure as a similar line, rather than adding a second value", async () => {
+      const s = snap(at("areas/marketing.md", [], ["- [stated] Weekly trial conversion is 4 percent across paid social channels. <!-- by:t at:2026-10-12 -->"]));
+      const m = await one(cand("Trial conversion 6 percent, per the finance review sheet"), s);
+      expect(m).toMatchObject({ class: "contradiction", memory: { path: "areas/marketing.md" } });
+      expect(m.reason).toContain("adding the note's value would leave both standing");
+    });
+  });
+
+  describe("cost", () => {
+    it("holds a candidate too long to be one memory line without reading it", async () => {
+      const text = `Snoozly costs ${"5 ".repeat(40_000)}pounds`;
+      const started = Date.now();
+      const m = await one(cand(text));
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(m).toMatchObject({ class: "new", confidence: 0, hold: expect.stringContaining("cannot be one memory line") });
+    });
+
+    it("reads a line of the longest writable length, full of values, in linear time", async () => {
+      const text = `Snoozly costs ${"£5 and 3 stores, ".repeat(115)}`;
+      expect(text.length).toBeLessThanOrEqual(2_000);
+      const started = Date.now();
+      await one(cand(text));
+      expect(Date.now() - started).toBeLessThan(1_000);
+    });
+  });
+});

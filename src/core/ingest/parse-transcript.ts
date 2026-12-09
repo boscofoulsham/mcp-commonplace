@@ -110,6 +110,20 @@ export function parseTurns(lines: string[], owner: string | undefined): Transcri
   return turns;
 }
 
+/**
+ * A date written in the title line ("Support catch-up, Mon 30 Nov 2026"). Only a date that can be read
+ * in full counts: a title with no year (and none in the file name) or an impossible date is not an
+ * error here, because the file name may still give the date.
+ */
+function dateInTitle(line: string, fileName: string): string | undefined {
+  try {
+    return parseDateIn(line, fileName) ?? undefined;
+  } catch (e) {
+    if (e instanceof MemoryError) return undefined;
+    throw e;
+  }
+}
+
 interface Header {
   title?: string;
   date?: string;
@@ -133,9 +147,12 @@ function readHeader(lines: string[], fileName: string): Header {
     if (field && OWNER_KEYS.has(field.key)) header.owner = field.value;
     else if (field && ATTENDEE_KEYS.has(field.key)) header.attendees = splitNames(field.value);
     else if (field && field.key === "title") header.title = field.value;
-    else if (field && field.key === "date") header.date ??= parseDateIn(field.value, fileName) ?? undefined;
+    else if (field && field.key === "date") header.date = parseDateIn(field.value, fileName) ?? header.date;
     else if (header.date === undefined && isDateLine(line)) header.date = parseDateIn(line, fileName)!;
-    else header.title ??= line;
+    else if (header.title === undefined) {
+      header.title = line;
+      header.date ??= dateInTitle(line, fileName);
+    }
   }
   return header;
 }

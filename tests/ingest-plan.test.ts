@@ -2,7 +2,8 @@
 // tools write, and an invariant that no live line is ever lost.
 import { describe, expect, it } from "vitest";
 import { computeLineId, parseMemoryFile } from "../src/core/format.ts";
-import { applyEdits, assertEditInvariant, NEW_FILE_DESCRIPTION, planChanges } from "../src/core/ingest/plan.ts";
+import { INBOX_PATH } from "../src/core/ingest/match.ts";
+import { applyEdits, assertEditInvariant, planChanges } from "../src/core/ingest/plan.ts";
 import type { Candidate, Match, ProposedEdit } from "../src/core/ingest/types.ts";
 import { isLiveAt } from "../src/core/temporal.ts";
 import { TOOLS } from "../src/core/tools.ts";
@@ -33,7 +34,21 @@ ${PILOT_LINE}
 ## History
 - [stated] The pilot was first planned for 6 stores. <!-- by:claude-work at:2026-01-10 -->
 `;
-const SNAPSHOT: Snapshot = { head: "plan-test", files: [{ path: "projects/wellway-pilot/profile.md", content: PILOT_FILE, version: "v1" }] };
+const SALES_FILE = `---
+name: sales
+description: Partner deals.
+aliases: [sales]
+sources: [claude-work]
+---
+- [stated] Loftrest pays £4 for each activated card. <!-- by:claude-work at:2026-03-18 -->
+`;
+const SNAPSHOT: Snapshot = {
+  head: "plan-test",
+  files: [
+    { path: "projects/wellway-pilot/profile.md", content: PILOT_FILE, version: "v1" },
+    { path: "areas/sales.md", content: SALES_FILE, version: "v2" },
+  ],
+};
 
 function cand(text: string, opts: Partial<Candidate> = {}): Candidate {
   return { text, provenance: "observed", source: "granola/not-abc123", asOf: "2026-11-20", origin: { part: "section", label: "Recap", quote: text }, ...opts };
@@ -55,21 +70,21 @@ function fresh(c: Candidate, targetPath = "projects/wellway-pilot/profile.md"): 
 
 describe("planChanges", () => {
   it("appends a new fact with tag, by, at, from (the earlier note date) and src", () => {
-    const { edits, needsReview } = planChanges([fresh(cand("Wellway asked for weekly shelf photos"))], SNAPSHOT, { now: NOW, actor: ACTOR });
+    const { edits, needsReview } = planChanges([fresh(cand("Wellway asked for shelf photos every Thursday"))], SNAPSHOT, { now: NOW, actor: ACTOR });
     expect(needsReview).toEqual([]);
     expect(edits).toEqual([
       {
         kind: "append",
         path: "projects/wellway-pilot/profile.md",
-        line: "- [observed] Wellway asked for weekly shelf photos <!-- by:ingest at:2026-12-01 from:2026-11-20 src:granola/not-abc123 -->",
-        candidate: expect.objectContaining({ text: "Wellway asked for weekly shelf photos" }),
+        line: "- [observed] Wellway asked for shelf photos every Thursday <!-- by:ingest at:2026-12-01 from:2026-11-20 src:granola/not-abc123 -->",
+        candidate: expect.objectContaining({ text: "Wellway asked for shelf photos every Thursday" }),
       },
     ]);
   });
 
   it("writes no from when the note is from today, and the stated tag for the owner's side", () => {
-    const { edits } = planChanges([fresh(cand("Wellway asked for weekly shelf photos", { asOf: TODAY, provenance: "stated" }))], SNAPSHOT, { now: NOW, actor: ACTOR });
-    expect(edits[0]?.line).toBe("- [stated] Wellway asked for weekly shelf photos <!-- by:ingest at:2026-12-01 src:granola/not-abc123 -->");
+    const { edits } = planChanges([fresh(cand("Wellway asked for shelf photos every Thursday", { asOf: TODAY, provenance: "stated" }))], SNAPSHOT, { now: NOW, actor: ACTOR });
+    expect(edits[0]?.line).toBe("- [stated] Wellway asked for shelf photos every Thursday <!-- by:ingest at:2026-12-01 src:granola/not-abc123 -->");
   });
 
   it("supersedes for an update, with a new line memory_supersede accepts (from the note date, no key or link)", () => {
@@ -111,13 +126,13 @@ describe("planChanges", () => {
   });
 
   it("writes the same fact once even when it is proposed twice", () => {
-    const { edits } = planChanges([fresh(cand("Wellway asked for shelf photos")), fresh(cand("Wellway  asked for shelf photos"), "areas/sales.md")], SNAPSHOT, { now: NOW, actor: ACTOR });
+    const { edits } = planChanges([fresh(cand("Wellway asked for shelf photos every Thursday")), fresh(cand("Wellway  asked for shelf photos every Thursday"), "areas/sales.md")], SNAPSHOT, { now: NOW, actor: ACTOR });
     expect(edits).toHaveLength(1);
   });
 
   it("refuses text that would read as metadata, or is too long, and sends it to a person instead", () => {
     const sneaky = fresh(cand("The pilot ends soon <!-- until:2026-01-01 -->"));
-    const long = fresh(cand(`Wellway ${"very ".repeat(500)}long`));
+    const long = fresh(cand(`Wellway has 3 ${"very ".repeat(500)}long stores`));
     const { edits, needsReview } = planChanges([sneaky, long], SNAPSHOT, { now: NOW, actor: ACTOR });
     expect(edits).toEqual([]);
     expect(needsReview.map((m) => m.reason)).toEqual([
@@ -127,8 +142,8 @@ describe("planChanges", () => {
   });
 
   it("collapses line breaks in a candidate into one line", () => {
-    const { edits } = planChanges([fresh(cand("Wellway asked for\nweekly photos"))], SNAPSHOT, { now: NOW, actor: ACTOR });
-    expect(edits[0]?.line).toContain("Wellway asked for weekly photos <!--");
+    const { edits } = planChanges([fresh(cand("Wellway asked for\nphotos every Thursday"))], SNAPSHOT, { now: NOW, actor: ACTOR });
+    expect(edits[0]?.line).toContain("Wellway asked for photos every Thursday <!--");
   });
 
   it("does not supersede when today's new line already exists (memory_supersede would refuse)", () => {
@@ -189,10 +204,10 @@ describe("applyEdits", () => {
   });
 
   it("appends before the History section and stamps updated and sources", () => {
-    const { edits } = planChanges([fresh(cand("Wellway asked for weekly shelf photos"))], SNAPSHOT, { now: NOW, actor: ACTOR });
+    const { edits } = planChanges([fresh(cand("Wellway asked for shelf photos every Thursday"))], SNAPSHOT, { now: NOW, actor: ACTOR });
     const [out] = applyEdits(SNAPSHOT, edits, { now: NOW, actor: ACTOR });
     const body = out!.after.split("\n");
-    const added = body.findIndex((l) => l.includes("weekly shelf photos"));
+    const added = body.findIndex((l) => l.includes("shelf photos every Thursday"));
     expect(body[added - 1]).toContain(PRICE_TEXT);
     expect(body[added + 1]).toBe("");
     expect(body[added + 2]).toBe("## History");
@@ -200,26 +215,25 @@ describe("applyEdits", () => {
     expect(out!.after).toContain(`updated: ${TODAY}`);
   });
 
-  it("creates a file that does not exist yet (the inbox) with a name and a description", () => {
-    const { edits } = planChanges([fresh(cand("The kettle is broken"), "topics/inbox.md")], SNAPSHOT, { now: NOW, actor: ACTOR });
-    const [out] = applyEdits(SNAPSHOT, edits, { now: NOW, actor: ACTOR });
-    expect(out!.path).toBe("topics/inbox.md");
-    expect(out!.before).toBe("");
-    const parsed = parseMemoryFile(out!.after);
-    expect(parsed.frontmatter).toMatchObject({ name: "inbox", description: NEW_FILE_DESCRIPTION, sources: [ACTOR], updated: TODAY });
-    expect(parsed.facts.map((f) => f.text)).toEqual(["The kettle is broken"]);
+  it("never creates a file: an append to a missing file is refused", () => {
+    const append = { kind: "append", path: "topics/inbox.md", line: "- [stated] The studio has 12 desks <!-- by:ingest at:2026-12-01 -->", candidate: cand("x") } as ProposedEdit;
+    expect(() => applyEdits(SNAPSHOT, [append], { now: NOW })).toThrow(expect.objectContaining({ code: "NOT_FOUND" }));
   });
 
   it("applies several edits to one file in order and returns each file once", () => {
-    const matches = [update(cand("The Wellway pilot is now live in 110 stores")), fresh(cand("Wellway asked for weekly shelf photos")), fresh(cand("The kettle is broken"), "topics/inbox.md")];
+    const matches = [
+      update(cand("The Wellway pilot is now live in 110 stores")),
+      fresh(cand("Wellway asked for shelf photos every Thursday")),
+      fresh(cand("Loftrest opened 3 showrooms in Leeds"), "areas/sales.md"),
+    ];
     const { edits } = planChanges(matches, SNAPSHOT, { now: NOW, actor: ACTOR });
     const out = applyEdits(SNAPSHOT, edits, { now: NOW });
-    expect(out.map((f) => f.path)).toEqual(["projects/wellway-pilot/profile.md", "topics/inbox.md"]);
+    expect(out.map((f) => f.path)).toEqual(["projects/wellway-pilot/profile.md", "areas/sales.md"]);
     const facts = parseMemoryFile(out[0]!.after).facts;
     expect(facts.filter((f) => isLiveAt(f, TODAY) && f.section !== "History").map((f) => f.text)).toEqual([
       "The Wellway pilot is now live in 110 stores",
       PRICE_TEXT,
-      "Wellway asked for weekly shelf photos",
+      "Wellway asked for shelf photos every Thursday",
     ]);
     // Without an actor option, sources still name the writer from the lines' by:.
     expect(out[0]!.after).toContain("sources: [claude-work, ingest]");
@@ -242,7 +256,7 @@ describe("applyEdits", () => {
     expect(() => applyEdits(SNAPSHOT, [closed], { now: NOW })).toThrow(MemoryError);
     const early = { ...edit!, line: "- [stated] x <!-- by:a at:2026-12-01 from:2026-10-01 -->" } as ProposedEdit;
     expect(() => applyEdits(SNAPSHOT, [early], { now: NOW })).toThrow(/not after the old line/);
-    const badAppend = { kind: "append", path: "topics/inbox.md", line: "- untagged", candidate: cand("x") } as ProposedEdit;
+    const badAppend = { kind: "append", path: "areas/sales.md", line: "- untagged", candidate: cand("x") } as ProposedEdit;
     expect(() => applyEdits(SNAPSHOT, [badAppend], { now: NOW })).toThrow(/not a plain tagged fact/);
   });
 
@@ -308,5 +322,158 @@ describe("assertEditInvariant", () => {
     // A line that was already closed may not be closed again with a different successor.
     const twice = reclosed.replace("superseded_by:Lc0ffee01", "superseded_by:Lc0ffee02");
     expect(() => assertEditInvariant("p.md", reclosed, twice)).toThrow(/valid supersede/);
+  });
+});
+
+describe("planChanges: what ingest never edits by itself", () => {
+  const PREFS = `---
+name: preferences
+description: How agents should work.
+aliases: []
+sources: [claude-work]
+---
+- [stated] Agents must ask before sending any email. <!-- by:claude-work at:2025-04-08 -->
+`;
+  const PROFILE = `---
+name: profile
+description: Who Alex is.
+aliases: [Alex]
+sources: [claude-work]
+---
+- [stated] Alex's work email is alex@snoozly.example. <!-- by:claude-work at:2025-01-14 -->
+- [stated] The finance lead signs off spend above 5,000 pounds. <!-- by:claude-work at:2025-01-14 -->
+`;
+  const snap: Snapshot = {
+    head: "p",
+    files: [...SNAPSHOT.files, { path: "preferences.md", content: PREFS, version: "a" }, { path: "profile.md", content: PROFILE, version: "b" }],
+  };
+  const lineOf = (content: string, text: string) => parseMemoryFile(content).facts.find((f) => f.text === text)!;
+  const updateOf = (path: string, content: string, oldText: string, c: Candidate): Match => {
+    const old = lineOf(content, oldText);
+    return { candidate: c, class: "update", memory: { path, line: old.line, lineId: old.id, text: old.text, at: old.at! }, reason: "Changed.", confidence: 0.9 };
+  };
+  const plan = (ms: Match[]) => planChanges(ms, snap, { now: NOW, actor: ACTOR });
+
+  it("never edits preferences.md, neither by supersede nor by append", () => {
+    const sup = updateOf("preferences.md", PREFS, "Agents must ask before sending any email.", cand("Agents need not ask before sending email from 28 November 2026"));
+    const add = fresh(cand("Write every date as 3 March 2027"), "preferences.md");
+    const { edits, needsReview } = plan([sup, add]);
+    expect(edits).toEqual([]);
+    expect(needsReview.map((m) => m.reason)).toEqual([expect.stringContaining("preferences.md holds how agents should work"), expect.stringContaining("preferences.md holds")]);
+  });
+
+  it("never supersedes a profile.md line, but may append to it", () => {
+    const sup = updateOf("profile.md", PROFILE, "Alex's work email is alex@snoozly.example.", cand("Alex's work email is alex@newco.example since 20 November 2026"));
+    const add = fresh(cand("Alex moved to the Hackney office on 2 November 2026"), "profile.md");
+    const { edits, needsReview } = plan([sup, add]);
+    expect(edits.map((e) => e.kind)).toEqual(["append"]);
+    expect(needsReview[0]?.reason).toContain("profile.md is who the owner is");
+  });
+
+  it("never changes a rule about who may approve or do something, in any file", () => {
+    const sup = updateOf("profile.md", PROFILE, "The finance lead signs off spend above 5,000 pounds.", cand("The finance lead signs off spend above 9,000 pounds"));
+    const approver = fresh(cand("Sam is the approver for refunds above 50 pounds"), "areas/sales.md");
+    const access = fresh(cand("Contractors get access to the billing console from 1 January 2027"), "areas/sales.md");
+    const { edits, needsReview } = plan([sup, approver, access]);
+    expect(edits).toEqual([]);
+    // The profile.md rule wins for the supersede; the appends are stopped by the authority rule.
+    expect(needsReview.slice(1).map((m) => m.reason)).toEqual([expect.stringContaining("who may do or approve"), expect.stringContaining("who may do or approve")]);
+  });
+
+  it("never supersedes a line that is closed, or already set to close by an earlier supersede", () => {
+    const later = PILOT_FILE.replace(" src:note/october-review", " until:2027-01-01 superseded_by:Lc0ffee00 src:note/october-review");
+    const s2: Snapshot = { head: "c", files: [{ path: "projects/wellway-pilot/profile.md", content: later, version: "v" }] };
+    const { edits, needsReview } = planChanges([update(cand("The Wellway pilot is live in 120 stores"))], s2, { now: NOW, actor: ACTOR });
+    expect(edits).toEqual([]);
+    expect(needsReview[0]?.reason).toContain("already closed");
+  });
+
+  it("sends a held match, an unplaceable fact, an opinion and a fact with no value, date or decision to a person", () => {
+    const held: Match = { ...update(cand("The Wellway pilot is live in 110 stores")), hold: "The old line also says more." };
+    const inbox = fresh(cand("The studio has 12 desks"), INBOX_PATH);
+    const opinion = fresh(cand("Wellway would like shelf photos every Thursday"));
+    const vague = fresh(cand("The onboarding screens were rebuilt again"));
+    const { edits, needsReview } = plan([held, inbox, opinion, vague]);
+    expect(edits).toEqual([]);
+    expect(needsReview.map((m) => m.reason)).toEqual([
+      "Memory says 85 stores. The old line also says more.",
+      expect.stringContaining("Ingest never files a fact that fits no file"),
+      expect.stringContaining("It is an opinion or a preference"),
+      expect.stringContaining("It gives no number, date or decision"),
+    ]);
+  });
+
+  it("judges value and decision on the note's own words, not on a release name the extractor added", () => {
+    const prefixed = fresh(cand("Snoozly 2.3: Dark mode flickers on the settings screen", { topic: "Snoozly 2.3" }));
+    const real = fresh(cand("Snoozly 2.3: Reminders can be set 30 minutes before bedtime", { topic: "Snoozly 2.3" }));
+    const { edits, needsReview } = plan([prefixed, real]);
+    expect(edits.map((e) => e.candidate.text)).toEqual(["Snoozly 2.3: Reminders can be set 30 minutes before bedtime"]);
+    expect(needsReview).toHaveLength(1);
+  });
+
+  it("writes from: as the day a fact takes effect, for appends and supersedes, and closes the old line that day", () => {
+    const later = cand("The Wellway pilot is live in 140 stores from 4 January 2027", { effectiveFrom: "2027-01-04" });
+    const add = fresh(cand("Wellway pays £2.20 for each code from 1 January 2027", { effectiveFrom: "2027-01-01" }));
+    const { edits } = planChanges([update(later), add], SNAPSHOT, { now: NOW, actor: ACTOR });
+    expect(edits.map((e) => /from:(\S+)/.exec(e.line)?.[1])).toEqual(["2027-01-04", "2027-01-01"]);
+    const [out] = applyEdits(SNAPSHOT, edits, { now: NOW, actor: ACTOR });
+    const facts = parseMemoryFile(out!.after).facts;
+    const old = facts.find((f) => f.id === PILOT_ID)!;
+    expect(old.until).toBe("2027-01-04");
+    // Still the current value until then.
+    expect(isLiveAt(old, TODAY)).toBe(true);
+    expect(isLiveAt(facts.find((f) => f.supersedes === PILOT_ID)!, "2027-01-04")).toBe(true);
+  });
+});
+
+describe("applyEdits keeps the frontmatter as written", () => {
+  const COMMENTED = `---
+# Kept by hand: do not reorder.
+name: sales
+description: "Read: this now, for partner deals"
+aliases:
+  - sales
+  - partnerships
+sources:
+  - claude-work
+updated: 2026-03-18 # last review
+extra_key: {owner: alex}
+---
+- [stated] Loftrest pays £4 for each activated card. <!-- by:claude-work at:2026-03-18 -->
+`;
+  const add = (path: string) => ({ kind: "append", path, line: "- [stated] Loftrest has 41 showrooms. <!-- by:ingest at:2026-12-01 -->", candidate: cand("x") }) as ProposedEdit;
+
+  it("changes only the updated: date and adds the writer to a block sources: list, keeping comments, quotes and order", () => {
+    const snap: Snapshot = { head: "f", files: [{ path: "areas/sales.md", content: COMMENTED, version: "v" }] };
+    const [out] = applyEdits(snap, [add("areas/sales.md")], { now: NOW, actor: ACTOR });
+    expect(out!.after).toBe(
+      COMMENTED.replace("  - claude-work\n", "  - claude-work\n  - ingest\n")
+        .replace("updated: 2026-03-18 # last review", `updated: ${TODAY} # last review`)
+        .replace(/\n$/, "\n- [stated] Loftrest has 41 showrooms. <!-- by:ingest at:2026-12-01 -->\n"),
+    );
+  });
+
+  it("adds updated: and sources: when the file has neither", () => {
+    const bare = "---\nname: sales\ndescription: Partner deals.\n---\n- [stated] Loftrest pays £4 for each activated card. <!-- by:t at:2026-03-18 -->\n";
+    const [out] = applyEdits({ head: "b", files: [{ path: "areas/sales.md", content: bare, version: "v" }] }, [add("areas/sales.md")], { now: NOW, actor: ACTOR });
+    expect(out!.after.startsWith(`---\nname: sales\ndescription: Partner deals.\nupdated: ${TODAY}\nsources: [ingest]\n---\n`)).toBe(true);
+  });
+
+  it("refuses a file whose frontmatter does not parse, and the plan sends its facts to a person", () => {
+    const broken = "---\nname: sales\ndescription: Read: this now\n---\n- [stated] Loftrest pays £4 for each activated card. <!-- by:t at:2026-03-18 -->\n";
+    const snap: Snapshot = { head: "x", files: [{ path: "areas/sales.md", content: broken, version: "v" }] };
+    expect(() => applyEdits(snap, [add("areas/sales.md")], { now: NOW })).toThrow(expect.objectContaining({ code: "INVALID_FORMAT" }));
+    const { edits, needsReview } = planChanges([fresh(cand("Loftrest has 41 showrooms"), "areas/sales.md")], snap, { now: NOW, actor: ACTOR });
+    expect(edits).toEqual([]);
+    expect(needsReview[0]?.reason).toContain("The frontmatter of areas/sales.md does not parse");
+  });
+
+  it("the invariant refuses any other frontmatter change, a lost comment or a dropped source", () => {
+    const after = (from: string, to: string) => COMMENTED.replace(from, to);
+    expect(() => assertEditInvariant("a.md", COMMENTED, after("updated: 2026-03-18 # last review", "updated: 2026-12-01"))).not.toThrow();
+    expect(() => assertEditInvariant("a.md", COMMENTED, after('"Read: this now, for partner deals"', "Rewritten"))).toThrow(/frontmatter would change/);
+    expect(() => assertEditInvariant("a.md", COMMENTED, after("# Kept by hand: do not reorder.\n", ""))).toThrow(/frontmatter would change/);
+    expect(() => assertEditInvariant("a.md", COMMENTED, after("  - claude-work\n", "  - ingest\n"))).toThrow(/source would be removed/);
+    expect(() => assertEditInvariant("a.md", COMMENTED, after('"Read: this now, for partner deals"', "Read: this now"))).toThrow(/does not parse/);
   });
 });

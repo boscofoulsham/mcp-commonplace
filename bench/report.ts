@@ -136,7 +136,7 @@ function ingestSection(r: IngestResult, splits: Split[]): string {
   const out = [
     "## Suite 5: ingest",
     "",
-    "Each fictional note is run through `ingestNote` against the corpus at the bench clock. A gold fact is found when a candidate holds all its key words. A candidate that matches no gold fact, or that is made from a span labelled as not a fact, is a false positive. Classification and provenance are scored over found facts. The invariant counts edits that delete a line or change a fact other than by superseding it. Round 1 notes (`01` to `10`) were measured once as dev and test by a hash of the file name, then used to improve the rules, so they are all dev now; round 2 notes (`t2-`) were written afterwards, blind to the code and to round 1, and are the held-out test set.",
+    "Each fictional note is run through `ingestNote` against the corpus at the bench clock. A gold fact is found when a candidate holds all its key words. A candidate that matches no gold fact, or that is made from a span labelled as not a fact, is a false positive. Classification and provenance are scored over found facts. Wrong supersedes are proposed supersedes that close a line other than the gold line of a gold update fact their candidate matches. Junk appends are proposed appends that match no gold fact. Traps sprung counts memory lines the note must not close that a proposed supersede did close. Effective-from accuracy is the share of found gold facts with an effective date whose proposed line carries that `from:` date. Overwrite violations count edits that delete a line or change a fact other than by superseding it. The held-out test notes are the ones whose file name starts with the prefix in `bench/ingest/splits.json` (`t2-` if the file is absent); every other note is dev.",
     "",
   ];
   const cell = (s: IngestScore): string[] => [
@@ -147,17 +147,21 @@ function ingestSection(r: IngestResult, splits: Split[]): string {
     `${s.negatives.leaked}/${s.negatives.total}`,
     fmt(s.classification.accuracy),
     fmt(s.provenance.accuracy),
+    `${s.wrongSupersedes.wrong}/${s.wrongSupersedes.proposed}`,
+    `${s.junkAppends.junk}/${s.junkAppends.proposed}`,
+    `${s.traps.sprung}/${s.traps.total}`,
+    fmt(s.effectiveFrom.accuracy),
     String(s.invariant.violations.length),
   ];
   const rows: string[][] = [];
   for (const v of r.variants) {
     for (const sp of splits) {
       const s = v.splits[sp];
-      rows.push(s ? [v.variant, sp, ...cell(s)] : [v.variant, sp, ...Array<string>(8).fill("n/a")]);
+      rows.push(s ? [v.variant, sp, ...cell(s)] : [v.variant, sp, ...Array<string>(11).fill("n/a")]);
     }
   }
   out.push(
-    table(["Variant", "Split", "Notes", "Gold facts", "Precision", "Recall", "Negatives leaked", "Class. accuracy", "Provenance accuracy", "Invariant violations"], rows),
+    table(["Variant", "Split", "Notes", "Gold facts", "Precision", "Recall", "Negatives leaked", "Class. accuracy", "Provenance accuracy", "Wrong supersedes", "Junk appends", "Traps sprung", "Effective-from accuracy", "Overwrite violations"], rows),
     "",
   );
   for (const v of r.variants) {
@@ -174,7 +178,10 @@ function ingestSection(r: IngestResult, splits: Split[]): string {
         "",
       );
       if (s.missed.length > 0) out.push(`Missed (${v.variant} ${sp}): ${s.missed.join("; ")}.`, "");
-      if (s.invariant.violations.length > 0) out.push(`Invariant violations (${v.variant} ${sp}): ${s.invariant.violations.join("; ")}.`, "");
+      if (s.invariant.violations.length > 0) out.push(`Overwrite violations (${v.variant} ${sp}): ${s.invariant.violations.join("; ")}.`, "");
+      if (s.wrongSupersedes.details.length > 0) out.push(`Wrong supersedes (${v.variant} ${sp}): ${s.wrongSupersedes.details.join("; ")}.`, "");
+      if (s.junkAppends.details.length > 0) out.push(`Junk appends (${v.variant} ${sp}): ${s.junkAppends.details.join("; ")}.`, "");
+      if (s.traps.details.length > 0) out.push(`Traps sprung (${v.variant} ${sp}): ${s.traps.details.join("; ")}.`, "");
     }
     if (v.unavailable) out.push(`${v.variant}: ${v.unavailable}.`, "");
   }

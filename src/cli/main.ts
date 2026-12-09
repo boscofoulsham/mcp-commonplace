@@ -165,6 +165,10 @@ export async function main(argv: string[], io: CliIo = defaultIo()): Promise<num
       return 0;
     }
     if (rest.includes("--help") || rest.includes("-h")) {
+      if (cmd === "ingest") {
+        io.out((await import("./ingest.ts")).INGEST_HELP);
+        return 0;
+      }
       io.out(HELP);
       return 0;
     }

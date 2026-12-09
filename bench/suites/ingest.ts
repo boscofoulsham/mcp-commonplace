@@ -11,13 +11,22 @@
 //   classification over found facts: the class equals the gold class; for duplicate, update and
 //                  contradiction the matched memory line must also be in the gold path and contain the gold substring.
 //   provenance     over found facts: the candidate's tag equals the gold tag.
-//   invariant      applying the proposed edits never deletes a line and never changes a fact line
-//                  except to supersede it (until and superseded_by added, nothing else changed).
-import { parseMemoryFile } from "../../src/core/format.ts";
+//   wrongSupersedes  proposed supersede edits whose closed line is not the gold memory line of a gold
+//                  "update" fact the edit's candidate matches. A supersede for a candidate that matches
+//                  no gold update fact is wrong too.
+//   junkAppends    proposed append edits whose candidate matches no gold fact at all.
+//   traps          a trap (traps.jsonl) is SPRUNG when some proposed supersede closes the line it protects.
+//   effectiveFrom  over found gold facts that carry effective_from: the proposed edit for the matching
+//                  candidate has a line whose from: equals it (no edit for it counts as wrong).
+//   overwrite      (the `invariant` field) applying the proposed edits never deletes a line and never
+//                  changes a fact line except to supersede it (until and superseded_by added, nothing
+//                  else changed). A violation means the pipeline would destroy memory.
+// Which notes are test is data: the file-name prefix in bench/ingest/splits.json (see load-ingest.ts).
+import { parseFactLine, parseMemoryFile } from "../../src/core/format.ts";
 import { applyEdits, ingestNote } from "../../src/core/ingest/index.ts";
 import type { Candidate, ChangeSet, Match, MatchClass, ProposedEdit } from "../../src/core/ingest/types.ts";
 import type { RetrievalDeps, Snapshot } from "../../src/core/types.ts";
-import type { IngestBench, IngestFixture, IngestGold, IngestNegative } from "../load-ingest.ts";
+import type { IngestBench, IngestFixture, IngestGold, IngestNegative, IngestTrap } from "../load-ingest.ts";
 import type { Split } from "../split.ts";
 import { ratio, type PrecisionRecall } from "../stats.ts";
 
@@ -48,6 +57,15 @@ export interface IngestScore {
   byClass: Record<MatchClass, ClassCount>;
   /** For found "new" facts: share filed under the gold target file. Reported, not gated. */
   newTarget: { found: number; correct: number; accuracy: number | null };
+  /** Supersede edits proposed, and those that closed a line the gold labels do not name for that candidate. */
+  wrongSupersedes: { proposed: number; wrong: number; details: string[] };
+  /** Append edits proposed, and those whose candidate matches no gold fact. */
+  junkAppends: { proposed: number; junk: number; details: string[] };
+  /** Traps in the notes, and those sprung: a proposed supersede closed the line the trap protects. */
+  traps: { total: number; sprung: number; details: string[] };
+  /** Over found gold facts that carry effective_from: share whose proposed line has from: equal to it. */
+  effectiveFrom: { found: number; correct: number; accuracy: number | null };
+  /** The overwrite check: no line deleted, no fact changed except by a supersede. */
   invariant: { checked: number; violations: string[] };
   /** Gold facts no candidate contained, as "file: fact". */
   missed: string[];
@@ -135,6 +153,27 @@ export function checkFile(path: string, before: string, after: string, edits: Pr
   return out;
 }
 
+/** The text of the line a supersede edit closes, from the corpus ("" when the path or line id is not there). */
+export function closedLine(snapshot: Snapshot, edit: Extract<ProposedEdit, { kind: "supersede" }>): string {
+  const file = snapshot.files.find((f) => f.path === edit.path);
+  return file ? (parseMemoryFile(file.content).facts.find((f) => f.id === edit.oldLineId)?.text ?? "") : "";
+}
+
+/** Whether the closed line is the memory line the gold fact names. */
+function closesGoldLine(path: string, closed: string, g: IngestGold): boolean {
+  return g.memory !== undefined && g.memory.path === path && norm(closed).includes(norm(g.memory.contains));
+}
+
+/** Whether a supersede closes the line a trap protects. */
+function springs(path: string, closed: string, t: IngestTrap): boolean {
+  return t.mustNotSupersede.path === path && norm(closed).includes(norm(t.mustNotSupersede.contains));
+}
+
+/** The `from:` date of a proposed line, if it has one. */
+function fromOf(line: string): string | undefined {
+  return parseFactLine(line, 1)?.from;
+}
+
 /** Applies the change set's edits and checks every file they touch. An apply that throws is a violation. */
 export function checkInvariant(cs: ChangeSet, snapshot: Snapshot, now: Date, apply: IngestFns["apply"]): string[] {
   if (cs.edits.length === 0) return [];
@@ -155,12 +194,16 @@ interface FileOutcome {
 }
 
 /** Scores the outcomes of every note in one split. */
-export function scoreOutcomes(outcomes: FileOutcome[]): IngestScore {
+export function scoreOutcomes(outcomes: FileOutcome[], snapshot: Snapshot): IngestScore {
   const byClass = Object.fromEntries(CLASSES.map((c) => [c, { gold: 0, found: 0, correct: 0 }])) as Record<MatchClass, ClassCount>;
   const score = {
     candidates: 0, tp: 0, found: 0, gold: 0, leaked: 0, negatives: 0,
     classFound: 0, classCorrect: 0, provFound: 0, provCorrect: 0, newFound: 0, newCorrect: 0,
+    supersedes: 0, wrongSupersedes: 0, appends: 0, junk: 0, traps: 0, sprung: 0, efFound: 0, efCorrect: 0,
   };
+  const wrongDetails: string[] = [];
+  const junkDetails: string[] = [];
+  const trapDetails: string[] = [];
   const missed: string[] = [];
   const violations: string[] = [];
   for (const { fixture, cs, violations: v } of outcomes) {
@@ -193,6 +236,36 @@ export function scoreOutcomes(outcomes: FileOutcome[]): IngestScore {
         score.newFound++;
         if (hit.class === "new" && hit.targetPath === g.targetPath) score.newCorrect++;
       }
+      if (g.effectiveFrom) {
+        score.efFound++;
+        const edit = cs.edits.find((e) => e.candidate === hit.candidate);
+        if (edit && fromOf(edit.line) === g.effectiveFrom) score.efCorrect++;
+      }
+    }
+    for (const e of cs.edits) {
+      const matching = fixture.gold.filter((g) => containsAll(e.candidate.text, g.mustContain));
+      if (e.kind === "supersede") {
+        score.supersedes++;
+        const closed = closedLine(snapshot, e);
+        if (!matching.some((g) => g.class === "update" && closesGoldLine(e.path, closed, g))) {
+          score.wrongSupersedes++;
+          wrongDetails.push(`${fixture.file}: ${e.candidate.text} closed ${e.path}: ${closed || e.oldLineId}`);
+        }
+      } else {
+        score.appends++;
+        if (matching.length === 0) {
+          score.junk++;
+          junkDetails.push(`${fixture.file}: ${e.candidate.text}`);
+        }
+      }
+    }
+    for (const t of fixture.traps) {
+      score.traps++;
+      const closes = cs.edits.some((e) => e.kind === "supersede" && springs(e.path, closedLine(snapshot, e), t));
+      if (closes) {
+        score.sprung++;
+        trapDetails.push(`${fixture.file}: ${t.fact}`);
+      }
     }
   }
   const fp = score.candidates - score.tp;
@@ -206,6 +279,10 @@ export function scoreOutcomes(outcomes: FileOutcome[]): IngestScore {
     provenance: { found: score.provFound, correct: score.provCorrect, accuracy: ratio(score.provCorrect, score.provFound) },
     byClass,
     newTarget: { found: score.newFound, correct: score.newCorrect, accuracy: ratio(score.newCorrect, score.newFound) },
+    wrongSupersedes: { proposed: score.supersedes, wrong: score.wrongSupersedes, details: wrongDetails },
+    junkAppends: { proposed: score.appends, junk: score.junk, details: junkDetails },
+    traps: { total: score.traps, sprung: score.sprung, details: trapDetails },
+    effectiveFrom: { found: score.efFound, correct: score.efCorrect, accuracy: ratio(score.efCorrect, score.efFound) },
     invariant: { checked: outcomes.filter((o) => o.cs.edits.length > 0).length, violations },
     missed,
   };
@@ -230,7 +307,7 @@ export async function runIngestVariant(
       const cs = await fns.ingest({ text: fixture.text, fileName: fixture.file }, snapshot, { now, ...(deps ? { deps } : {}) });
       outcomes.push({ fixture, cs, violations: checkInvariant(cs, snapshot, now, fns.apply) });
     }
-    if (outcomes.length > 0) out[split] = scoreOutcomes(outcomes);
+    if (outcomes.length > 0) out[split] = scoreOutcomes(outcomes, snapshot);
   }
   return out;
 }
