@@ -462,6 +462,29 @@ describe("whole-file edits may record history but not hide a current fact", () =
       expect(await contentOf("areas/snoozly.md")).toContain("3rd March");
     });
 
+    it("refuses every edit that would end a current fact on a future date with nothing in its place", async () => {
+      const futureEnd = /would end it on .* with no line that replaces it then/;
+      // A1: a plain future until: on a current line.
+      expect((await expectRefused(replace(`key:${KEY} -->`, `key:${KEY} until:2027-01-01 -->`))).message).toMatch(futureEnd);
+      // A4: a future until: and a superseded_by: naming no line.
+      expect((await expectRefused(replace(`key:${KEY} -->`, `key:${KEY} until:2027-01-01 superseded_by:Lcafe9999 -->`))).message).toMatch(futureEnd);
+      // A5: a new file whose line ends in the future.
+      await expectRefused(call("memory_write", { path: "areas/expiry.md", content: `- [stated] Snoozly runs a winter sale. <!-- by:grok at:${TODAY} until:2027-02-01 -->\n` }));
+      const { closed, until } = await planned("2027-03-01");
+      const plannedLine = (await contentOf("areas/snoozly.md")).split("\n").find((l) => l.includes(EVIL))!;
+      const plannedId = computeLineId(EVIL, TODAY);
+      // A2: delete the planned line and drop only superseded_by:, keeping until:.
+      await expectRefused(replace(`${closed}\n${plannedLine}\n`, `${closed.replace(` superseded_by:${plannedId}`, "")}\n`));
+      // A3: delete the planned line and point superseded_by: at a made-up id.
+      await expectRefused(replace(`${closed}\n${plannedLine}\n`, `${closed.replace(plannedId, "Lcafe9999")}\n`));
+      // A17: leave the old line alone and close the planned line before it starts.
+      await expectRefused(replace(plannedLine, plannedLine.replace(" -->", " superseded_by:Lcafe9999 -->")));
+      await expectRefused(replace(plannedLine, plannedLine.replace(" -->", " until:2027-03-01 -->")));
+      expect(until).toContain("until:2027-03-01");
+      // Only the one memory_supersede commit from planned() went through.
+      expect(store.commits).toHaveLength(1);
+    });
+
     it("refuses closing a current line into a future-dated copy with a successor that points back", async () => {
       const succ = `- [stated] Snoozly launch is on hold. <!-- by:grok at:${TODAY} id:Lcafe0009 key:${KEY} supersedes:${OLD_ID} -->`;
       const closed = `- [stated] ${OLD_TEXT} <!-- by:claude-personal id:${OLD_ID} at:2026-11-02 key:${KEY} from:2099-01-01 until:2199-01-01 superseded_by:Lcafe0009 -->`;

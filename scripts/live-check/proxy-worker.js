@@ -7,12 +7,17 @@
 // three when the check is done. With wrangler (any names work; these are the ones used on 9 December 2026):
 //   npx wrangler vectorize create mcp-commonplace-live-check --dimensions=384 --metric=cosine
 //   npx wrangler kv namespace create mcp-commonplace-live-check-INDEX_KV        (note the id it prints)
-//   a wrangler.toml with name = "mcp-commonplace-live-check", main = this file, compatibility_date = "2026-12-01",
-//     [ai] binding = "AI"; [[vectorize]] binding = "VECTORIZE", index_name = "mcp-commonplace-live-check";
+//   save scripts/live-check/wrangler.toml (git-ignored is fine) with name = "mcp-commonplace-live-check",
+//     main = "proxy-worker.js", compatibility_date = "2026-12-01", [ai] binding = "AI",
+//     [[vectorize]] binding = "VECTORIZE", index_name = "mcp-commonplace-live-check" and
 //     [[kv_namespaces]] binding = "INDEX_KV", id = <the id above>
-//   npx wrangler deploy, then npx wrangler secret put CHECK_TOKEN (a long random value)
+//   Pass -c scripts/live-check/wrangler.toml to every Worker command below: without it wrangler uses the repo's own
+//   wrangler.toml, whose name is mcp-commonplace, and would deploy over or delete your real Worker.
+//   npx wrangler deploy -c scripts/live-check/wrangler.toml
+//   npx wrangler secret put CHECK_TOKEN -c scripts/live-check/wrangler.toml   (a random value of 32 or more characters)
 //   LIVE_CHECK_URL=https://<its workers.dev host> LIVE_CHECK_TOKEN=<that value> node scripts/live-check/run.ts
-// Afterwards: npx wrangler delete, npx wrangler vectorize delete mcp-commonplace-live-check and
+// Afterwards: npx wrangler delete -c scripts/live-check/wrangler.toml,
+//   npx wrangler vectorize delete mcp-commonplace-live-check and
 //   npx wrangler kv namespace delete --namespace-id <the id>.
 const MODELS = new Set(["@cf/baai/bge-small-en-v1.5", "@cf/baai/bge-reranker-base"]);
 
@@ -31,15 +36,14 @@ export default {
       return new Response("not found", { status: 404 });
     }
     const op = new URL(request.url).pathname.slice(1);
-    const a = await request.json();
     const toF32 = (v) => (v ? { ...v, values: new Float32Array(v.values) } : v);
     let out;
     try {
+      const a = await request.json();
       if (op === "ai") {
         if (!MODELS.has(a.model)) return new Response("model not allowed", { status: 403 });
         out = await env.AI.run(a.model, a.inputs);
-      }
-      else if (op === "vz/query") out = await env.VECTORIZE.query(new Float32Array(a.vector), a.options);
+      } else if (op === "vz/query") out = await env.VECTORIZE.query(new Float32Array(a.vector), a.options);
       else if (op === "vz/upsert") out = await env.VECTORIZE.upsert(a.vectors.map(toF32));
       else if (op === "vz/delete") out = await env.VECTORIZE.deleteByIds(a.ids);
       else if (op === "vz/get") out = (await env.VECTORIZE.getByIds(a.ids)).map((v) => v.id);

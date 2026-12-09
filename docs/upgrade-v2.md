@@ -102,7 +102,7 @@ Expect `HTTP/2 401` with a `WWW-Authenticate` header, exactly as before. A `500`
 You do not run anything. A freshly deployed Worker has an empty index, so it fills it in small steps:
 
 - The first `memory_search` after the deploy schedules a background pass. Each pass stays within 40 Cloudflare subrequests and 200 new lines, which is about 4 to 8 small files, and a new pass starts no more than once a minute. A repo of 40 files is therefore complete after about 8 minutes of normal searching; a bigger one takes proportionally longer. Vectorize then takes a few minutes to make new vectors searchable (Vectorize reported all vectors about 3 minutes after the last pass in the live check).
-- Every write afterwards re-indexes just the file it touched, in the background, without delaying the reply. Keyword search finds the new line at once; search by meaning finds it once Vectorize has applied the change (about 2 minutes in the live check).
+- Every write afterwards re-indexes just the file it touched, in the background, without delaying the reply. Keyword search reads the committed file, so it finds the new line at once; search by meaning finds it once Vectorize has applied the change (about 2 minutes in the live check).
 - Until the index is complete, search still works. Hybrid results simply improve as more files are indexed, and the keyword side always covers everything.
 
 To check on it:

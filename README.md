@@ -50,7 +50,7 @@ On 9 December 2026 the production adapters, the self-filling index and the searc
 
 - **The index fills itself.** From empty, 8 reconcile passes indexed all 41 files (515 entries: 474 lines and one per file), each pass within its 40-subrequest budget (at most 37). Vectorize reported all 515 vectors about 3 minutes after the last pass.
 - **Embeddings match.** Workers AI and the local model agree to a cosine similarity of 0.992 or more on 60 lines (mean 0.996), so the local benchmark stands in fairly for production.
-- **New facts are found by keyword at once, by meaning after about 2 minutes.** A line added with `memory_append` was returned by dense search 117 seconds after the write, the time Vectorize took to apply it.
+- **New facts are found by meaning after about 2 minutes.** A line added with `memory_append` was returned by dense search 117 seconds after the write, the time Vectorize took to apply it. Keyword search reads the committed file, so it finds a new line at once (by design; not timed here).
 - **Not covered:** the code ran in Node and called the bindings over HTTP, so Workers CPU time and the platform's own 50-subrequest limit were not measured; the subrequest counts are the code's own meter. The OAuth and GitHub paths were not part of this check.
 
 ## What it looks like

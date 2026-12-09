@@ -1,6 +1,6 @@
 {
   "date": "2026-12-09T20:38:38.659Z",
-  "note": "Production adapters and search code run in Node against real Workers AI, Vectorize and KV through a test Worker; Workers CPU time and the platform subrequest limit are not measured here.",
+  "note": "Production adapters and search code run in Node against real Workers AI, Vectorize and KV through a test Worker; Workers CPU time and the platform subrequest limit are not measured here. The top-level date is the full run; writeThenSearch.date is a --write-only rerun of the last step, made because the full run's 2-minute wait was shorter than Vectorize took.",
   "reconcile": {
     "passes": 8,
     "complete": true,
@@ -49,6 +49,7 @@
   },
   "writeThenSearch": {
     "foundAfterMs": 117073,
-    "timeoutMs": 600000
+    "timeoutMs": 600000,
+    "date": "2026-12-09T20:43:25.681Z"
   }
 }
