@@ -1,6 +1,6 @@
 # Personal AI infrastructure: design
 
-Status: v1, 5 Dec 2026. Owner: Bosco Foulsham.
+Status: v1 design, 5 Dec 2026; section 7 is the v2 design and supersedes earlier sections where they differ. Owner: Bosco Foulsham.
 Two public repos (method) and one private repo (data):
 
 | Repo | Visibility | What |
@@ -72,6 +72,8 @@ review_after: 2027-03-05
 
 ### 2.4 Tools
 
+v1 tools. v2 keeps all of them, adds `memory_supersede` and optional `as_of`, `include_history` and `mode` inputs (section 7).
+
 | Tool | Purpose | Key inputs |
 |---|---|---|
 | `memory_list` | Files with name, description, version, updated, line count; filter by prefix; `stale_only` | `prefix?`, `stale_only?` |
@@ -81,6 +83,7 @@ review_after: 2027-03-05
 | `memory_append` | Add fact lines to a file (creates it with frontmatter if missing) | `path`, `lines[]`, `description?` |
 | `memory_str_replace` | Replace one exact, unique occurrence | `path`, `old`, `new`, `version` |
 | `memory_delete` | Delete a file | `path`, `version` |
+| `memory_supersede` (v2) | Close a fact and record its replacement in one commit | `path`, `key` or `line_id`, `new_line`, `from?` |
 | `log_handback` | Append a `markscheme.handback/v1` record | handback fields |
 | `log_outcome` | Append a `markscheme.outcome/v1` record | outcome fields |
 
@@ -91,6 +94,8 @@ Every tool result that returns memory content is prefixed with a one-line notice
 Limits: string inputs are capped at 4 times the 64 KB file limit, results at 45,000 characters (paginated), and each monthly eval log at 1 MB.
 
 ### 2.5 Search
+
+This is v1 search. v2 replaces the ranking with BM25F and optional hybrid retrieval (sections 7.3 and 7.4); the single GraphQL fetch below is unchanged.
 
 One GitHub GraphQL request fetches the whole tree with blob text (nested to depth 4), so search, list and the brief cost a single subrequest regardless of file count (the free tier allows 50 subrequests per invocation). The snapshot is cached in the Worker isolate for 30 seconds and dropped after any write. Ranking: token overlap with boosts for file name, aliases and description; ties broken by recency (`at:` date). Results are capped and paginated.
 
@@ -184,13 +189,13 @@ Shared contracts (`src/types.ts` in markscheme, `src/core/types.ts` in mcp-commo
 
 ## 7. Version 2: from shared memory to a knowledge system
 
-Status: v2 design, 9 Dec 2026. v1 remembered; v2 knows. Four additions, each measured against v1 on a benchmark that ships in this repo: hybrid retrieval, facts that know when they stopped being true, a consolidation pass that proposes fixes as a pull request, and the benchmark itself. Git stays the source of truth for everything; every index is a rebuildable cache.
+Status: v2 design, 9 Dec 2026. Four additions, each measured against v1 on a benchmark that ships in this repo: hybrid retrieval, facts that know when they stopped being true, a consolidation pass that proposes fixes as a pull request, and the benchmark itself. Git stays the source of truth for everything; every index is a rebuildable cache.
 
 ### 7.1 Compatibility rules
 
-1. Every v1 file parses as before; a v1 line whose `at:` is after today is hidden from default search until that date, because `at:` is its start (see upgrade-v2.md). New metadata is optional and lives in the same trailing comment as `by:` and `at:`.
+1. Every v1 file parses as before, with two exceptions: a v1 line whose `at:` is after today is hidden from default search until that date, because `at:` is its start, and a v1 comment that already holds a v2 field name is now read as metadata (see upgrade-v2.md). New metadata is optional and lives in the same trailing comment as `by:` and `at:`.
 2. Every v1 tool keeps its name, input and output fields. New inputs are optional; new outputs are added fields.
-3. Without an embedder (no Workers AI binding, or Node without the optional model), search falls back to lexical BM25, which already beats v1 token overlap or matches it (7.7 reports the real numbers).
+3. Without an embedder (no Workers AI binding, or Node without the optional model), search falls back to lexical BM25, which beats v1 overall on the test split (recall@5 0.660 against 0.469; see the README), though v1 is ahead on alias and keyword MRR and on unmarked updates.
 4. Clients on the 2025-11-25 protocol keep working (7.9).
 
 ### 7.2 Line metadata and stable ids

@@ -99,14 +99,14 @@ A line is current on a date D when both of these hold:
 1. Its start is on or before D. The start is `from:` if present, else `at:`; a line with neither is current from the beginning of time.
 2. It has no `until:`, or its `until:` is after D.
 
-The comparison is plain string comparison of ISO dates. No model is involved. By default D is today (UTC); `memory_search` and `memory_read` accept `as_of` to ask about another day. A line marked `superseded_by:` but with no `until:` (written by hand, say) is treated as ending on the day its successor starts, when that successor is in the same file, so a half-finished edit does not leave two current values.
+The comparison is plain string comparison of ISO dates. No model is involved. By default D is today (UTC); `memory_search` and `memory_read` accept `as_of` to ask about another day. A line marked `superseded_by:` but with no `until:` (written by hand, say) is treated as ended on every date, by both search and `memory_read`, so a half-finished edit does not leave two current values. `memory_supersede` always writes `until:`, so asking about a date before the change still finds the old value.
 
 ### Compatibility promise
 
-- Every v1 file parses as before. One behaviour differs: v2 treats `at:` as the day a line became true, so a v1 line dated after today is left out of search until then (see [upgrade-v2.md](upgrade-v2.md)). A line with only `by:` and `at:` is written back byte for byte as v1 wrote it, and a file with no v2 fields is never rewritten by the server just because it was read.
+- Every v1 file parses as before. Two behaviours differ: v2 treats `at:` as the day a line became true, so a v1 line dated after today is left out of search until then, and a v1 comment that already holds a v2 field name (`key:`, `id:`, `from:`, `until:`, `supersedes:` or `superseded_by:`) is now read as metadata (see [upgrade-v2.md](upgrade-v2.md)). A line with only `by:` and `at:` is written back byte for byte as v1 wrote it, and a file with no v2 fields is never rewritten by the server just because it was read.
 - Nothing about v2 is required. A line without `key:` is simply never part of a conflict check, and a line without `from:` or `until:` is current from its `at:` date onwards.
 - v2 adds fields to the comment only. The file layout, the frontmatter, the provenance tags and the limits above are unchanged, and the files remain plain Markdown that you can read and edit by hand.
-- If you move back to a v1 server, its parser reads `by:` and `at:` and ignores the other fields (checked on 9 December 2026 by running the v1 `parseMemoryFile` from the `main` branch over the worked example above: text, tag, `by` and `at` come out correctly). Its search then ranks superseded lines like any other, which is the only visible difference. See [upgrade-v2.md](upgrade-v2.md#rollback).
+- If you move back to a v1 server, its parser reads `by:` and `at:` and ignores the other fields (checked on 9 December 2026 by running the v1 `parseMemoryFile` from commit 101ae9b over the worked example above: text, tag, `by` and `at` come out correctly). Its search then ranks superseded lines like any other, which is the only visible difference. See [upgrade-v2.md](upgrade-v2.md#rollback).
 
 ## Staleness
 

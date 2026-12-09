@@ -1,5 +1,6 @@
 // Measures the CPU time of one lexical memory_search on the fictional Snoozly corpus (bench/corpus),
-// the path a Worker without hybrid bindings takes. Usage: node scripts/cpu-search.ts [runs]
+// the path a Worker without hybrid bindings takes, and of one memory_write of a file close to the
+// 64 KB limit (privacy scan, parse and serialise included). Usage: node scripts/cpu-search.ts [runs]
 // "After a write" seeds a new store whose content differs by one appended line each call, so the
 // search corpus (cached per content fingerprint for the life of the isolate) is parsed and built
 // again, as happens after any write. "Cached" reuses one store, so the parsed
@@ -59,11 +60,28 @@ await cpuMs(shared, QUERIES[0]);
 const cached: number[] = [];
 for (let i = 0; i < RUNS; i++) cached.push(await cpuMs(shared, QUERIES[i % QUERIES.length]));
 
+// A memory_write overwrite of a fictional file just under the 64 KB limit, into a fresh store each time.
+const bigBody = Array.from({ length: 480 }, (_, i) => `- [stated] Snoozly note ${i}: the sleep coach plan reviews bedtime routines weekly with Alex Example. <!-- by:cpu at:2026-11-02 -->`).join("\n");
+const bigFile = `---\nname: notes\ndescription: Fictional notes for the CPU check.\n---\n${bigBody}\n`;
+const write = TOOLS.find((t) => t.name === "memory_write");
+if (!write) throw new Error("no memory_write tool");
+const writeMs: number[] = [];
+for (let i = 0; i < RUNS + 10; i++) {
+  const store = await freshStore(false);
+  await store.seed({ "areas/notes.md": bigFile });
+  const version = (await store.get("areas/notes.md"))!.version;
+  const start = process.cpuUsage();
+  await write.handler(ctxFor(store), { path: "areas/notes.md", content: bigFile.replace("note 0:", "note zero:"), version });
+  const used = process.cpuUsage(start);
+  if (i >= 10) writeMs.push((used.user + used.system) / 1000);
+}
+
 process.stdout.write(
   [
     `Lexical memory_search, ${snapshot.files.length} files, ${RUNS} runs each, Node ${process.version}, ${arch()}, ${cpus()[0]?.model ?? "unknown CPU"}`,
     `after a write: ${summary(fresh)}`,
     `cached:        ${summary(cached)}`,
+    `memory_write of a ${Math.round(bigFile.length / 1024)} KB file: ${summary(writeMs)}`,
     "",
   ].join("\n"),
 );

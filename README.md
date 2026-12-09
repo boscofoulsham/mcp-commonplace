@@ -186,7 +186,7 @@ v2 adds optional fields to the same comment, so a fact can say when it stopped b
 - [stated] App v2 launches on 9 February 2027. <!-- by:claude-work at:2026-10-27 key:app-v2.launch-date from:2026-10-27 supersedes:L9c4fa4de -->
 ```
 
-Every fact has a stable id (`L` plus 8 hex characters, a hash of its text and date) that search and read show. v1 files need no changes and parse as before; a v1 line dated after today is the one exception (see the [upgrade guide](docs/upgrade-v2.md)). See [docs/memory-format.md](docs/memory-format.md).
+Every fact has a stable id (`L` plus 8 hex characters, a hash of its text and date) that search and read show. v1 files need no changes and parse as before, with two exceptions: a v1 line dated after today, and a v1 line whose comment already holds a v2 field name such as `until:` (see the [upgrade guide](docs/upgrade-v2.md)). See [docs/memory-format.md](docs/memory-format.md).
 
 ## Quick start (about 15 minutes)
 
@@ -293,7 +293,7 @@ Each connection signs in separately and gets a label on the consent page (`claud
 | Tool results | Capped here at 45,000 characters and paginated. That keeps results inline in Claude Code, which moves text over 50,000 characters to a file; claude.ai accepts about 150,000 |
 | File size | 64 KB per memory file, 2,000 characters per line |
 | GitHub API | 5,000 requests an hour per token; a write is about 2 calls, a search 1 |
-| CPU per request | Not measured on Workers. `node scripts/cpu-search.ts` measures a lexical search locally: on the 41-file benchmark corpus (Node 22.23, x64 Xeon, three runs) the first search after a write (or in a fresh Worker isolate, or on a new UTC day) took a median of about 33 ms of CPU (range 31 to 61 ms) and a cached search about 0.4 ms. So that first search can exceed the free plan's 10 ms, and more so on larger repos; the paid plan's limit is far higher |
+| CPU per request | Not measured on Workers. `node scripts/cpu-search.ts` measures a lexical search locally: on the 41-file benchmark corpus (Node 22.23, x64 Xeon) the first search after a write (or in a fresh Worker isolate, or on a new UTC day) took a median of about 33 to 37 ms of CPU across runs (single searches from 31 to 76 ms), and a cached search about 0.4 ms. A `memory_write` of a 61 KB file took a median of about 11 ms. So that first search can exceed the free plan's 10 ms, and more so on larger repos; the paid plan's limit is far higher |
 | Hybrid search (optional) | Workers AI free allowance is 10,000 neurons a day; Vectorize free tier stores 5 million dimensions, about 13,000 lines at 384 dimensions (both checked 9 Dec 2026, see [docs/research-v2.md](docs/research-v2.md)) |
 
 Search, list and the brief use one GitHub GraphQL request for the whole tree, cached in the Worker for 30 seconds and dropped after any write. The parsed search index is cached per snapshot, so repeated searches do not re-parse the tree.

@@ -1,6 +1,6 @@
 # Benchmark
 
-`npm run bench` measures mcp-commonplace v2 against v1 on a fictional company knowledge base (Snoozly Ltd, in `bench/corpus/`). It has four suites. Every benchmark number in the project README is pasted from `bench/results/latest.md`, which this command writes, and a test checks the README table against it. Other figures (model sizes, quotas, CPU time) come from the sources named beside them.
+`npm run bench` measures mcp-commonplace v2 against v1 on a fictional company knowledge base (Snoozly Ltd, in `bench/corpus/`). It has four suites. Every benchmark number in the project README is pasted from `bench/results/latest.md`, which this command writes, and a test checks the README retrieval table against it; the stale table and prose figures are checked by hand. Other figures (model sizes, quotas, CPU time) come from the sources named beside them.
 
 ## Run it
 
