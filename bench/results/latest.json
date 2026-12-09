@@ -1,7 +1,7 @@
 {
   "meta": {
-    "date": "2026-12-09T17:51:03.381Z",
-    "commit": "d7846b566a5b48fd2402e142ebbaaecd22beb2e6",
+    "date": "2026-12-09T18:04:19.118Z",
+    "commit": "51c7f136be65065ec03065508e3e09dc550024ee",
     "embedder": "Xenova/bge-small-en-v1.5",
     "reranker": "Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)",
     "node": "v22.23.5",
