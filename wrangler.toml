@@ -25,8 +25,8 @@ MEMORY_BRANCH = "main"
 # Optional commit author for memory writes; set both or neither.
 # COMMIT_AUTHOR_NAME = "mcp-commonplace"
 # COMMIT_AUTHOR_EMAIL = "<you>@users.noreply.github.com"
-# Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default because the
-# benchmark has not measured it.
+# Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default: it was within
+# noise on the benchmark's dev split, where the decision was made (see the README).
 # RERANK = "on"
 
 # OAuth state (clients, grants, hashed tokens). Create with: npx wrangler kv namespace create OAUTH_KV

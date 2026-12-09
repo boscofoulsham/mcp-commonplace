@@ -282,9 +282,17 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
       // announces it on the line it supersedes; otherwise deleting or reopening that line would leave
       // a hidden line that surfaces later with nothing visible pointing at it.
       const pred = prev.supersedes ? byId.get(prev.supersedes) : undefined;
-      if (!prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start)) continue;
+      const unchanged = line.until === prev.until && line.supersededBy === prev.supersededBy;
+      if (unchanged && (!prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start))) continue;
+      const reworded = next.find((f) => f.supersededBy === line.id && f.until === start);
+      if (!pred && reworded) {
+        throw new MemoryError("INVALID_FORMAT", `${path}: rewording ${prev.supersedes} changes its id to ${reworded.id}, so the planned line ${line.id} would no longer be announced.`, {
+          hint: `Keep the old id by adding id:${prev.supersedes} to that line's comment, or, in one memory_str_replace, delete the planned line and remove until: and superseded_by: from that line.`,
+          details: { path, line_id: line.id, supersedes: prev.supersedes, new_id: reworded.id },
+        });
+      }
       throw new MemoryError("INVALID_FORMAT", `${path}: line ${line.id} starts on ${start} and this edit would remove the until: that announces it on ${prev.supersedes}.`, {
-        hint: "Delete the planned line as well, or leave the line it supersedes closed with until and superseded_by.",
+        hint: "Leave the planned line and the line it supersedes as they are, or, in one memory_str_replace, delete the planned line and remove until: and superseded_by: from the line it supersedes.",
         details: { path, line_id: line.id, line: line.line, supersedes: prev.supersedes },
       });
     }
@@ -293,6 +301,37 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
     throw new MemoryError("INVALID_FORMAT", `${path}: ${what} ${field}:${start}, after today (${asOf}).`, {
       hint: "A new line records a fact that is true now. For a planned change to a fact, use memory_supersede with from.",
       details: { path, line_id: line.id, line: line.line, [field]: start, today: asOf },
+    });
+  }
+
+  // A fact true today may end on a later date only as half of a planned change that memory_supersede wrote: its
+  // successor starts on that date, points back and is itself open. A new or changed future until: on a current line
+  // (with or without superseded_by:) that is not that shape would make the fact leave search later with nothing in
+  // its place, so it is refused. Lines and their successors carried over unchanged are left alone.
+  const FUTURE_END_HINT =
+    "To end a fact on a future date use memory_supersede with from; to drop a planned change, delete the planned line and remove until: and superseded_by: from the line it replaces in the same edit.";
+  for (const line of next) {
+    if (!line.until || line.until <= asOf || !isCurrentAt(line, asOf)) continue;
+    const prev = oldById.get(line.id);
+    const succ = line.supersededBy ? byId.get(line.supersededBy) : undefined;
+    const prevSucc = prev?.supersededBy ? oldById.get(prev.supersededBy) : undefined;
+    const carried =
+      prev !== undefined &&
+      prev.until === line.until &&
+      prev.supersededBy === line.supersededBy &&
+      (!line.supersededBy || (succ !== undefined && prevSucc !== undefined && succ.until === prevSucc.until && succ.supersededBy === prevSucc.supersededBy && succ.supersedes === prevSucc.supersedes));
+    if (carried) continue;
+    const planned =
+      succ !== undefined &&
+      succ.supersedes === line.id &&
+      (succ.from ?? succ.at) === line.until &&
+      !succ.supersededBy &&
+      (!succ.until || succ.until > line.until) &&
+      (!line.key || !succ.key || line.key === succ.key);
+    if (planned) continue;
+    throw new MemoryError("INVALID_FORMAT", `${path}: ${line.id} is current today and this edit would end it on ${line.until} with no line that replaces it then.`, {
+      hint: FUTURE_END_HINT,
+      details: { path, line_id: line.id, until: line.until, ...(line.supersededBy ? { superseded_by: line.supersededBy } : {}) },
     });
   }
 
@@ -999,7 +1038,7 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
         details: { path, line_id: lineId },
       });
     }
-    assertOpen(fact, path);
+    assertOpen(fact, path, asOf);
     return fact;
   }
   const matches = (key ? currentByKey(facts, asOf).get(key) : undefined) ?? [];
@@ -1017,15 +1056,26 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
   }
   // A line closed by a planned change is still current until that change starts: refuse it here
   // too, or a second supersede would rewrite its until: and orphan the planned line.
-  assertOpen(matches[0] as FactLine, path);
+  assertOpen(matches[0] as FactLine, path, asOf);
   return matches[0] as FactLine;
 }
 
-/** Refuses a line that is already closed, by superseded_by or by an end date. */
-function assertOpen(fact: FactLine, path: string): void {
+/**
+ * Refuses a line that is already closed (by superseded_by or an end date) or has not started yet.
+ * A planned line cannot be superseded by another planned line: the second would be announced only
+ * by a line that is itself hidden today.
+ */
+function assertOpen(fact: FactLine, path: string, asOf: string): void {
+  const start = fact.from ?? fact.at;
+  if (start && start > asOf) {
+    throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} is a planned line that starts on ${start}, so it cannot be superseded yet.`, {
+      hint: `In one memory_str_replace, delete this planned line and remove until: and superseded_by: from ${fact.supersedes ?? "the line it supersedes"}, then supersede that line again with the new from.`,
+      details: { path, line_id: fact.id, starts: start },
+    });
+  }
   if (fact.supersededBy) {
     throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} was already superseded by ${fact.supersededBy}.`, {
-      hint: `Supersede ${fact.supersededBy} instead, once it is current, or delete that planned line first.`,
+      hint: `To change a planned update: in one memory_str_replace, delete the planned line ${fact.supersededBy} and remove until: and superseded_by: from ${fact.id}, then supersede ${fact.id} again.`,
       details: { path, line_id: fact.id, superseded_by: fact.supersededBy },
     });
   }
@@ -1039,6 +1089,13 @@ function assertOpen(fact: FactLine, path: string): void {
 
 /** Parses and checks new_line: a tagged fact without the closing metadata the server owns. */
 function parseNewLine(raw: string, meta: { by: string; at: string }): { line: string; fact: FactLine & { tag: NonNullable<FactLine["tag"]> } } {
+  const open = raw.indexOf("<!--");
+  const close = open === -1 ? -1 : raw.indexOf("-->", open);
+  if (close !== -1 && raw.slice(close + 3).trim() !== "") {
+    throw new MemoryError("INVALID_FORMAT", "new_line has text after its <!-- --> comment, which would be dropped.", {
+      hint: "Put the whole fact before the comment, and the comment (if any) at the very end.",
+    });
+  }
   let line: string;
   try {
     line = normaliseNewFactLine(raw, meta);
@@ -1081,7 +1138,7 @@ const memorySupersede = defineTool({
     }
     const at = today(ctx);
     const { line: normalised, fact: next } = parseNewLine(input.new_line, { by: ctx.actor.client, at });
-    const from = input.from === undefined ? (next.from ?? at) : dateInput(input.from, "from");
+    const from = input.from !== undefined ? dateInput(input.from, "from") : next.from !== undefined ? dateInput(next.from, "from") : at;
     assertNoPrivateData(normalised, { path });
 
     return withConflictRetry(async () => {
@@ -1181,7 +1238,7 @@ const memorySupersede = defineTool({
         const pred = f.supersedes ? checkById.get(f.supersedes) : undefined;
         if (pred?.supersededBy !== f.id || pred.until !== start) {
           throw new MemoryError("INVALID_FORMAT", `${path}: this supersede would leave ${f.id}, which starts on ${start}, without the until: that announces it.`, {
-            hint: "Delete the planned line first with memory_str_replace, then supersede.",
+            hint: "In one memory_str_replace, delete the planned line and remove until: and superseded_by: from the line it supersedes, then supersede.",
             details: { path, line_id: f.id, starts: start },
           });
         }

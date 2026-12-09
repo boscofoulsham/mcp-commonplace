@@ -35,7 +35,23 @@ What the numbers say, including where v2 does not win:
 - **Stale facts are solved only when the update is recorded as one.** `memory_supersede` closes the old line, and search stops showing it unless you ask for history or for an earlier date. The 0% is that date filter doing its job, for BM25 and dense alike: the fix is in how facts are written, not in clever ranking. If an agent writes a new value as a plain line, no ranking trick reliably hides the old one: 88% of those queries still show it, and v2 is no better than v1 there (one query worse at rank 1). That is why `memory_append` now holds back a second current value for the same `key:` in a file and points the agent at `memory_supersede`, and why `consolidate` flags likely updates across files.
 - **Duplicate detection is weak.** Same-key conflicts are found perfectly (8 of 8), but paraphrased duplicates mostly are not (recall 0.19, precision 0.50 to 0.57). Without a model to judge meaning, a threshold cannot separate "says the same thing" from "is about the same thing". Some of the "false" pairs are arguably real duplicates the gold labels missed ("App v2 adds the redesigned onboarding..." and "App v2 scope is redesigned onboarding..."), so precision is if anything understated. Consolidation reports these and only ever edits near-exact copies.
 - **The privacy filter misses some things.** On 107 labelled lines it never refused a harmless one (precision 1.000) but caught 82% of what it should (government ids 4 of 7, personal health 7 of 10). It is a safety net, not a guarantee.
-- **Rerank wins on test, but I did not turn it on.** The cross-encoder fixes most of the paraphrase gap (0.676 recall@5 on paraphrases) and gives the best scores overall. But it was within noise on the dev split, where the decision had to be made, it hurts alias queries (MRR 0.542 against 1.000) and v1-style unrecorded updates, and it adds a model call to every search. So it is off unless you set `RERANK = "on"` on the Worker: the numbers are here for you to decide. The benchmark uses a local int8-quantised copy of the same model; Workers AI runs it unquantised, so production will be close but not identical. The rest of the production path (Workers AI embeddings, Vectorize) has been tested against hand-written fakes of the bindings, not a live deployment.
+- **Rerank wins on test, but I did not turn it on.** The cross-encoder fixes most of the paraphrase gap (0.676 recall@5 on paraphrases) and gives the best scores overall. But it was within noise on the dev split, where the decision had to be made, it hurts alias queries (MRR 0.542 against 1.000) and v1-style unrecorded updates, and it adds a model call to every search. So it is off unless you set `RERANK = "on"` on the Worker: the numbers are here for you to decide. The benchmark uses a local int8-quantised copy of the same model; the live check below ran Workers AI's own copy on the test split and got the same recall@5 (0.802) and a slightly higher MRR (0.711).
+
+### Checked on real Cloudflare services
+
+On 9 December 2026 the production adapters, the self-filling index and the search code ran against real Workers AI, Vectorize and KV, through a short-lived test Worker with its own index and namespace (deleted afterwards; no real memory involved). The deploy and delete steps are at the top of `scripts/live-check/proxy-worker.js`; `node scripts/live-check/run.ts` then reproduces the check and writes [bench/results/live-check.json](bench/results/live-check.json).
+
+| Test split, 81 queries | Local benchmark recall@5 / MRR | Live on Cloudflare recall@5 / MRR |
+|---|---|---|
+| BM25 | 0.660 / 0.603 | 0.660 / 0.603 |
+| Dense | 0.728 / 0.575 | 0.728 / 0.571 |
+| Hybrid | 0.667 / 0.626 | 0.679 / 0.639 |
+| Hybrid + rerank | 0.802 / 0.692 | 0.802 / 0.711 |
+
+- **The index fills itself.** From empty, 8 reconcile passes indexed all 41 files (515 entries: 474 lines and one per file), each pass within its 40-subrequest budget (at most 37). Vectorize reported all 515 vectors about 3 minutes after the last pass.
+- **Embeddings match.** Workers AI and the local model agree to a cosine similarity of 0.992 or more on 60 lines (mean 0.996), so the local benchmark stands in fairly for production.
+- **New facts are found by meaning after about 2 minutes.** A line added with `memory_append` was returned by dense search 117 seconds after the write, the time Vectorize took to apply it. Keyword search reads the committed file, so it finds a new line at once (by design; not timed here).
+- **Not covered:** the code ran in Node and called the bindings over HTTP, so Workers CPU time and the platform's own 50-subrequest limit were not measured; the subrequest counts are the code's own meter. The OAuth and GitHub paths were not part of this check.
 
 ## What it looks like
 
@@ -135,7 +151,7 @@ lines not current on as_of (default today) are filtered out first ────�
 ```
 
 - **Lexical** is BM25F with field weights (a match on a file's name or alias counts twice a match in a fact; descriptions count half) and v1's alias synonyms, so "CS" finds the customer-support file. It needs no model and is what a Worker without the AI binding serves.
-- **Dense** uses the same model in both places: Workers AI `@cf/baai/bge-small-en-v1.5` on the Worker and its ONNX copy through transformers.js in Node (CLI, stdio, tests, benchmark). One caveat: the Node copy uses quantised weights, so its vectors are close to production's but not identical.
+- **Dense** uses the same model in both places: Workers AI `@cf/baai/bge-small-en-v1.5` on the Worker and its ONNX copy through transformers.js in Node (CLI, stdio, tests, benchmark). One caveat: the Node copy uses quantised weights; on 60 lines its vectors agree with Workers AI's to a cosine similarity of 0.992 or more (see the live check).
 - **Fusion** is reciprocal rank fusion, which merges rankings without pretending BM25 scores and cosines are comparable. Ranking features (provenance, recency, a stale penalty) can only reorder results whose fused scores are within about 5% of each other.
 - **Indexing is incremental.** After each write only the changed lines are re-embedded; embeddings are cached by content hash. On the Worker, a fresh deployment fills its own index a few files a minute while it is being searched, so nobody has to run a command. Git is canonical and every index can be thrown away and rebuilt.
 - **Consolidation** (`mcp-commonplace consolidate --dir <clone>`) is a deterministic "sleep-time" pass: duplicates, same-key conflicts, likely updates and lines past review, written up in plain English. No model is used unless you pass `--dense`, which uses the embedding model only to compare lines for similar meaning, never to write text; the report and commit message name it. With `--apply` it commits proposed edits on a new branch cut from the tip of the base branch (HEAD must be at that tip), with `--open-pr` it opens a pull request; it never writes to the base branch.
@@ -293,7 +309,7 @@ Each connection signs in separately and gets a label on the consent page (`claud
 | Tool results | Capped here at 45,000 characters and paginated. That keeps results inline in Claude Code, which moves text over 50,000 characters to a file; claude.ai accepts about 150,000 |
 | File size | 64 KB per memory file, 2,000 characters per line |
 | GitHub API | 5,000 requests an hour per token; a write is about 2 calls, a search 1 |
-| CPU per request | Not measured on Workers. `node scripts/cpu-search.ts` measures a lexical search locally: on the 41-file benchmark corpus (Node 22.23, x64 Xeon) the first search after a write (or in a fresh Worker isolate, or on a new UTC day) took a median of about 33 to 37 ms of CPU across runs (single searches from 31 to 76 ms), and a cached search about 0.4 ms. A `memory_write` of a 61 KB file took a median of about 11 ms. So that first search can exceed the free plan's 10 ms, and more so on larger repos; the paid plan's limit is far higher |
+| CPU per request | Not measured on Workers. `node scripts/cpu-search.ts` measures a lexical search locally: on the 41-file benchmark corpus (Node 22.23, x64 Xeon) the first search after a write (or in a fresh Worker isolate, or on a new UTC day) took a median of about 33 to 47 ms of CPU across runs (single searches from 31 to 88 ms), and a cached search about 0.4 ms. A `memory_write` of a 61 KB file took a median of about 11 ms. So that first search can exceed the free plan's 10 ms, and more so on larger repos; the paid plan's limit is far higher |
 | Hybrid search (optional) | Workers AI free allowance is 10,000 neurons a day; Vectorize free tier stores 5 million dimensions, about 13,000 lines at 384 dimensions (both checked 9 Dec 2026, see [docs/research-v2.md](docs/research-v2.md)) |
 
 Search, list and the brief use one GitHub GraphQL request for the whole tree, cached in the Worker for 30 seconds and dropped after any write. The parsed search index is cached per snapshot, so repeated searches do not re-parse the tree.
@@ -319,7 +335,7 @@ node src/cli/main.ts import ./claude-export --out ../memory --report import-repo
 node src/cli/main.ts brief --dir ../memory --max-chars 1500
 ```
 
-`import` accepts a Claude memory export as it is and runs the privacy filter. It skips files it refuses, says so in the report, and supports `--dry-run`. `brief` also takes `--repo owner/name` instead of `--dir`, leaves out lines with contact details unless you pass `--include-contact`, and `--copy` copies it to the clipboard on macOS. Run `node src/cli/main.ts --help` for every option. Brief output for the example repo:
+`import` accepts a Claude memory export as it is and runs the privacy filter. It skips files it refuses, says so in the report, and supports `--dry-run`. `brief` shows only facts that are current today, leaves out lines under a `## History` heading, also takes `--repo owner/name` instead of `--dir`, leaves out lines with contact details unless you pass `--include-contact`, and `--copy` copies it to the clipboard on macOS. Run `node src/cli/main.ts --help` for every option. Brief output for the example repo:
 
 ```text
 About me (from my memory, as of 2026-12-05):

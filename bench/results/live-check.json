@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-09T20:38:38.659Z",
+  "note": "Production adapters and search code run in Node against real Workers AI, Vectorize and KV through a test Worker; Workers CPU time and the platform subrequest limit are not measured here. The top-level date is the full run; writeThenSearch.date is a --write-only rerun of the last step, made because the full run's 2-minute wait was shorter than Vectorize took.",
+  "reconcile": {
+    "passes": 8,
+    "complete": true,
+    "maxSubrequests": 37,
+    "budget": 40
+  },
+  "vectorize": {
+    "expected": 515,
+    "vectorCount": 515,
+    "visibleAfterMs": 183663
+  },
+  "retrievalTest": {
+    "bm25": {
+      "n": 81,
+      "recall5": 0.6604938271604939,
+      "mrr": 0.6031158142269254,
+      "ndcg10": 0.6154178624085981,
+      "degraded": 0
+    },
+    "dense": {
+      "n": 81,
+      "recall5": 0.7283950617283951,
+      "mrr": 0.5713795806388402,
+      "ndcg10": 0.6237095577452867,
+      "degraded": 0
+    },
+    "hybrid": {
+      "n": 81,
+      "recall5": 0.6790123456790124,
+      "mrr": 0.6388154027042916,
+      "ndcg10": 0.6696939773028455,
+      "degraded": 0
+    },
+    "hybrid+rerank": {
+      "n": 81,
+      "recall5": 0.8024691358024691,
+      "mrr": 0.7114344503233393,
+      "ndcg10": 0.7425518843685203,
+      "degraded": 0
+    }
+  },
+  "embeddingAgreement": {
+    "lines": 60,
+    "meanCosine": 0.9955168661210638,
+    "minCosine": 0.9926297780862569
+  },
+  "writeThenSearch": {
+    "foundAfterMs": 117073,
+    "timeoutMs": 600000,
+    "date": "2026-12-09T20:43:25.681Z"
+  }
+}

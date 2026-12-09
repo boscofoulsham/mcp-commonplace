@@ -24,8 +24,8 @@ declare global {
       COMMIT_AUTHOR_NAME?: string;
       COMMIT_AUTHOR_EMAIL?: string;
       /**
-       * "on" adds the Workers AI reranker (@cf/baai/bge-reranker-base) to hybrid search. Off by default: the
-       * benchmark has not measured it, so without this var the Worker serves the measured fused ranking.
+       * "on" adds the Workers AI reranker (@cf/baai/bge-reranker-base) to hybrid search. Off by default: it was
+       * within noise on the benchmark's dev split, where the decision was made.
        */
       RERANK?: string;
 
