@@ -115,6 +115,18 @@ export interface FactLine {
   at?: string;
   /** Nearest preceding "## " heading, if any (e.g. "History"). */
   section?: string;
+  /** v2 stable line id, "L" + 8 hex (DESIGN 7.2). Explicit "id:" metadata wins over the computed hash. */
+  id: string;
+  /** v2 normalised topic key, e.g. "snoozly.launch-date" (from "key:"). */
+  key?: string;
+  /** v2 YYYY-MM-DD the fact became true (from "from:"). */
+  from?: string;
+  /** v2 YYYY-MM-DD the fact stopped being true (from "until:"); exclusive. */
+  until?: string;
+  /** v2 id of the line this one replaced (from "supersedes:"). */
+  supersedes?: string;
+  /** v2 id of the line that replaced this one (from "superseded_by:"). */
+  supersededBy?: string;
 }
 
 export interface ParsedMemoryFile {
@@ -160,6 +172,8 @@ export interface ToolContext {
   actor: Actor;
   /** Injected clock for tests. */
   now: () => Date;
+  /** v2: embedder, vector index and reranker for hybrid search; absent means lexical (BM25) only. */
+  retrieval?: RetrievalDeps;
 }
 
 /** Text returned to the MCP client. Tool wiring turns MemoryError into isError results. */
@@ -204,4 +218,114 @@ export interface ToolDef<I = Record<string, unknown>> {
   inputSchema: unknown;
   annotations: ToolAnnotations;
   handler: (ctx: ToolContext, input: I) => Promise<ToolOutput>;
+}
+
+// ---------------------------------------------------------------------------
+// v2 retrieval (DESIGN 7.4). Implemented in src/core/retrieval/* (engine) and src/store/index/*
+// (embedders, vector indexes). Everything here is runtime-agnostic.
+// ---------------------------------------------------------------------------
+
+/** One searchable unit: a fact line, a plain body line, or a file-level entry built from frontmatter. */
+export interface RetrievalDoc {
+  /** "<path>#<lineId>"; file-level entries use "<path>#file". Opaque to markscheme, compared exactly. */
+  id: string;
+  path: string;
+  /** 1-based file line; 1 for a file-level entry. */
+  line: number;
+  lineId: string;
+  text: string;
+  tag: Provenance | null;
+  at?: string;
+  key?: string;
+  from?: string;
+  until?: string;
+  supersededBy?: string;
+  /** Nearest heading. */
+  section?: string;
+  stale: boolean;
+  /** File version (blob SHA). */
+  version: string;
+  fileName: string;
+  aliases: string[];
+  description: string;
+  /** Frontmatter updated date, used when the line has no at:. */
+  updated?: string;
+  fileLevel: boolean;
+}
+
+export interface RetrievalQuery {
+  text: string;
+  prefix?: string;
+  /** YYYY-MM-DD; default today. Lines not current on this date are excluded unless includeHistory. */
+  asOf?: string;
+  includeHistory?: boolean;
+  limit: number;
+  now: Date;
+}
+
+export type ChannelName = "lexical" | "dense" | "rerank";
+
+export interface ChannelScore {
+  /** 1-based rank within the channel. */
+  rank: number;
+  score: number;
+}
+
+export interface ScoredDoc {
+  doc: RetrievalDoc;
+  /** Final score after fusion, rerank and ranking features. */
+  score: number;
+  channels: Partial<Record<ChannelName, ChannelScore>>;
+  /** Fused score before ranking features, for explanations. */
+  fused?: number;
+}
+
+/** A single ranked list over a corpus. Lexical (BM25) and dense retrievers both implement it. */
+export interface Retriever {
+  readonly name: ChannelName;
+  /** Returns at most `k` docs, best first, with channel-local scores. */
+  retrieve(query: string, corpus: RetrievalDoc[], k: number): Promise<{ doc: RetrievalDoc; score: number }[]>;
+}
+
+export type EmbedKind = "query" | "passage";
+
+/** Text to vectors. Production: Workers AI bge-small-en-v1.5; Node: the same model via transformers.js. */
+export interface Embedder {
+  /** e.g. "@cf/baai/bge-small-en-v1.5" or "Xenova/bge-small-en-v1.5"; vectors from different models never mix. */
+  readonly model: string;
+  readonly dimensions: number;
+  /** L2-normalised vectors, one per input, same order. */
+  embed(texts: string[], kind: EmbedKind): Promise<Float32Array[]>;
+}
+
+export interface VectorRecord {
+  /** RetrievalDoc.id plus "@" + file version, e.g. "areas/snoozly.md#L1a2b3c4d@3f2a...". */
+  id: string;
+  values: Float32Array;
+  metadata: { path: string; docId: string; version: string; contentHash: string };
+}
+
+/** Rebuildable cache of vectors. Git stays canonical. Vectorize in production, in-memory/on-disk in Node. */
+export interface VectorIndex {
+  upsert(records: VectorRecord[]): Promise<void>;
+  deleteByIds(ids: string[]): Promise<void>;
+  /** Nearest neighbours by cosine similarity, best first. */
+  query(vector: Float32Array, topK: number, filter?: { pathPrefix?: string }): Promise<{ id: string; score: number; docId: string }[]>;
+  /** All ids currently stored for a path (for incremental sync). */
+  idsForPath(path: string): Promise<string[]>;
+}
+
+/** Cross-encoder rerank: one relevance score per text, same order. */
+export interface Reranker {
+  readonly model: string;
+  rerank(query: string, texts: string[]): Promise<number[]>;
+}
+
+/** Optional retrieval dependencies on the tool context. Absent fields mean "lexical only". */
+export interface RetrievalDeps {
+  embedder?: Embedder;
+  index?: VectorIndex;
+  reranker?: Reranker;
+  /** Called after every successful write or delete so the vector index stays in step (incremental reindex). Errors are logged, never fail the write. */
+  onWrite?(change: { path: string; content: string | null; version: string | null }): Promise<void>;
 }

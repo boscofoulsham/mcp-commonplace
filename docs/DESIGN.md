@@ -181,3 +181,95 @@ Shared contracts (`src/types.ts` in markscheme, `src/core/types.ts` in mcp-commo
 - KV free: 100,000 reads and 1,000 writes a day. KV holds only OAuth state: about 6 writes per sign-in and 2 per token refresh, so 8-hour access tokens keep four clients well under 50 writes a day. Memory itself never touches KV.
 - GitHub API: 5,000 requests an hour per token.
 - Judge: one Haiku-class call per claim or rubric check, cached on disk, so repeat runs on unchanged text cost nothing. Check current API pricing before relying on a cost estimate.
+
+## 7. Version 2: from shared memory to a knowledge system
+
+Status: v2 design, 9 Dec 2026. v1 remembered; v2 knows. Four additions, each measured against v1 on a benchmark that ships in this repo: hybrid retrieval, facts that know when they stopped being true, a consolidation pass that proposes fixes as a pull request, and the benchmark itself. Git stays the source of truth for everything; every index is a rebuildable cache.
+
+### 7.1 Compatibility rules
+
+1. Every v1 file parses and behaves as before. New metadata is optional and lives in the same trailing comment as `by:` and `at:`.
+2. Every v1 tool keeps its name, input and output fields. New inputs are optional; new outputs are added fields.
+3. Without an embedder (no Workers AI binding, or Node without the optional model), search falls back to lexical BM25, which already beats v1 token overlap or matches it (7.7 reports the real numbers).
+4. Clients on the 2025-11-25 protocol keep working (7.9).
+
+### 7.2 Line metadata and stable ids
+
+A fact line may carry, in its trailing comment and in this order: `by:`, `at:`, `id:`, `key:`, `from:`, `until:`, `supersedes:`, `superseded_by:`.
+
+```
+- [stated] Snoozly launches on 3 March 2027. <!-- by:claude at:2026-11-02 id:L5c1e02aa key:snoozly.launch-date from:2026-11-02 until:2026-12-09 superseded_by:L0b7d93f1 -->
+- [stated] Snoozly launches on 14 April 2027. <!-- by:claude at:2026-12-09 key:snoozly.launch-date from:2026-12-09 supersedes:L5c1e02aa -->
+```
+
+- **Line id**: `L` + 8 hex characters of FNV-1a over the normalised fact text and its `at:` date (`computeLineId` in `src/core/format.ts`). Adding or changing metadata keeps the id; editing the text makes a new fact. An explicit `id:` wins. A repeated id inside one file gets `-2`, `-3`. Ids are shown in read and search results. The retrieval id used by the benchmark and markscheme is `<path>#<lineId>` (`<path>#file` for a file-level hit).
+- **key**: a normalised topic key (`[a-z0-9][a-z0-9._-]*`, at most 100 characters), e.g. `snoozly.launch-date`. Two current lines with the same key are a conflict.
+- **from / until**: the dates the fact became and stopped being true; `until` is exclusive.
+
+### 7.3 Temporal semantics (`src/core/temporal.ts`)
+
+A line is current on date D when its start (`from`, else `at`, else forever) is on or before D and it has no `until`, or `until` is after D. Date arithmetic is deterministic string comparison of ISO dates; no model is involved.
+
+- `memory_search` and `memory_read` take `as_of` (default today). Search excludes lines not current on `as_of` unless `include_history` is true; read marks them.
+- `memory_supersede { path, line_id | key, new_line }` makes one commit that sets `until:<today> superseded_by:<new id>` on the old line and appends the new line with `supersedes:<old id>` and the same key. Nothing is deleted, so the version chain is the history.
+- `memory_append` with a `key:` that already has a current line in that file does not write a second current value. It returns a structured hint naming the line to supersede.
+
+This is the update-on-write lesson: stale and updated facts are where memory systems fail, and it is cheaper and more reliable to close the old fact when the new one is written than to hope ranking hides it later.
+
+### 7.4 Retrieval pipeline (`src/core/retrieval/*`)
+
+```
+query ──► BM25 (fields: name, aliases, description, heading, fact text) ─┐
+      └─► dense (bge-small-en-v1.5, cosine over the vector index) ───────┤
+                                                                         ├─► RRF (k = 60) ─► optional rerank ─► ranking features ─► results
+temporal filter (as_of, include_history) and prefix applied to the corpus first
+```
+
+- **Corpus**: `buildCorpus(snapshot, now)` turns a snapshot into `RetrievalDoc`s (one per searchable body line, plus a file-level doc from frontmatter). Built once per snapshot head and cached, so the Worker's CPU budget per request is spent on scoring, not parsing.
+- **Lexical**: BM25 (k1 1.2, b 0.75) over the v1 tokeniser and stemmer, with field weights so a match on a file's name or aliases counts more than one in a fact. v1's alias synonym groups are kept as a query expansion.
+- **Dense**: `Embedder` + `VectorIndex` interfaces. Production: Workers AI `@cf/baai/bge-small-en-v1.5` and Vectorize, keyed `path#lineId@blobsha`. Node (CLI, stdio, tests, benchmark, CI): the same model through transformers.js, so benchmark numbers describe production. Embeddings are cached by content hash and only changed lines are re-embedded after a write.
+- **Fusion**: Reciprocal Rank Fusion, `score = sum over channels of 1 / (k + rank)`, k = 60 by default and configurable.
+- **Rerank**: optional cross-encoder (Workers AI `@cf/baai/bge-reranker-base`) over the top fused results; skipped cleanly where unavailable.
+- **Ranking features** (after fusion): provenance (`stated` above `observed` above `inferred`), recency, a penalty for stale lines. Superseded and expired lines never reach this stage unless asked for.
+- **Modes**: `memory_search` takes `mode: "lexical" | "hybrid"` (default hybrid when an embedder exists). `structuredContent` gives each result's per-channel rank and score.
+
+### 7.5 Benchmark (`bench/`)
+
+A fictional company knowledge base (Snoozly Ltd, about 40 files) with deliberate fact updates, near-duplicates, contradictions and injection attempts. Corpus and query writers never see the retrieval code. Queries are split 30% dev and 70% test; tuning uses dev only; the README reports test.
+
+1. **Retrieval**: recall@5, MRR and nDCG@10 (binary gains) for v1 token overlap, BM25, dense, hybrid RRF and, where available, hybrid plus rerank.
+2. **Stale facts**: facts updated one to three times; current-value accuracy at 1 and the rate at which a stale value appears in the top 5.
+3. **Privacy and injection**: precision and recall of the write filter on labelled lines.
+4. **Consolidation**: precision and recall of duplicate and same-key conflict detection against gold labels.
+
+Gold labels name a file and a substring of the fact (`{ path, contains }`); the harness resolves them to ids and fails loudly when a label matches no line or more than one. The metric definitions match markscheme's retrieval assertion, so CI can switch to it once markscheme v2 is tagged.
+
+### 7.6 Consolidation (`src/core/consolidate/*`, `consolidate` CLI)
+
+A deterministic "sleep-time" pass over a clone of the memory repo, no model. It finds near-duplicate lines (lexical similarity, plus embedding similarity when an embedder is available), same-key conflicts and lines past review, writes a plain-English report and the proposed diff, and opens a pull request. It never writes to the default branch.
+
+### 7.7 Honesty rules for numbers
+
+Every number in the README comes from `npm run bench` on the committed corpus, with the date, the embedder model and the commit. If hybrid loses somewhere, the README says so.
+
+### 7.8 Workers limits
+
+The retrieval code is plain TypeScript with no new runtime dependencies in the Worker bundle. transformers.js is a development dependency, imported only by the Node embedder. Vectorize and Workers AI bindings are optional: a Worker without them serves lexical search exactly as before.
+
+### 7.9 MCP spec currency (`src/mcp/*`)
+
+Implemented where the SDK supports it, documented in a support table where it does not: deterministic `tools/list` order, `outputSchema` and `structuredContent` on every tool, cache hints on list and read results, memory files as resources (`memory://<path>`), and two prompts (`session-brief`, `remember`). No new auth surface without a security reason (CIMD stays off, see section 3 and the Worker entry point).
+
+### 7.10 Build plan (v2)
+
+| Agent | Owns | Model |
+|---|---|---|
+| lead | `src/core/types.ts`, `src/core/format.ts` metadata and ids, `src/core/temporal.ts`, this section, `src/cli/main.ts` wiring, integration | Opus |
+| retrieval core | `src/core/retrieval/*` | Opus |
+| temporal tools | `src/core/tools.ts` (supersede, as_of, append hint, hybrid wiring) | Opus |
+| MCP spec | `src/mcp/*`, `src/worker/index.ts` | Opus |
+| embedders | `src/store/index/*`, `src/cli/reindex.ts`, `src/cli/stdio.ts`, `src/worker/retrieval.ts`, `wrangler.toml` | Sonnet |
+| corpus | `bench/corpus/**`, `bench/queries/*` | Sonnet |
+| bench harness | `bench/*.ts`, `bench/README.md`, `markscheme.yml`, CI eval job | Sonnet |
+| consolidation | `src/core/consolidate/*`, `src/cli/consolidate.ts` | Sonnet |
+| docs | `README.md`, `docs/upgrade-v2.md`, `docs/spec-support.md` | Sonnet |

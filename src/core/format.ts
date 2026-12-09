@@ -75,13 +75,73 @@ function splitFrontmatter(text: string): { yaml: string | null; body: string; bo
   return { yaml: null, body: src, bodyStartLine: 1 };
 }
 
-function parseMeta(comment: string): { by?: string; at?: string } {
-  const out: { by?: string; at?: string } = {};
-  const by = /(?:^|\s)by:\s*([^\s]+)/.exec(comment);
-  const at = /(?:^|\s)at:\s*(\d{4}-\d{2}-\d{2})/.exec(comment);
-  if (by?.[1]) out.by = by[1];
-  if (at?.[1]) out.at = at[1];
+/**
+ * Metadata a fact line can carry in its trailing comment (DESIGN 2.2 and 7.2), in the order
+ * formatFactLine writes them. by and at are v1; the rest are v2 temporal fields.
+ */
+export interface FactMeta {
+  by?: string;
+  at?: string;
+  id?: string;
+  key?: string;
+  from?: string;
+  until?: string;
+  supersedes?: string;
+  superseded_by?: string;
+}
+
+const DATE = "\\d{4}-\\d{2}-\\d{2}";
+const META_PATTERNS: Record<keyof FactMeta, RegExp> = {
+  by: /(?:^|\s)by:\s*([^\s]+)/,
+  at: new RegExp(`(?:^|\\s)at:\\s*(${DATE})`),
+  id: /(?:^|\s)id:\s*(L[0-9a-z]{4,16}(?:-\d{1,4})?)(?![\w-])/,
+  key: /(?:^|\s)key:\s*([a-z0-9][a-z0-9._-]{0,99})(?![\w-])/,
+  from: new RegExp(`(?:^|\\s)from:\\s*(${DATE})(?![\\w-])`),
+  until: new RegExp(`(?:^|\\s)until:\\s*(${DATE})(?![\\w-])`),
+  supersedes: /(?:^|\s)supersedes:\s*(L[0-9a-z]{4,16}(?:-\d{1,4})?)(?![\w-])/,
+  superseded_by: /(?:^|\s)superseded_by:\s*(L[0-9a-z]{4,16}(?:-\d{1,4})?)(?![\w-])/,
+};
+export const META_KEYS = Object.keys(META_PATTERNS) as (keyof FactMeta)[];
+
+function parseMeta(comment: string): FactMeta {
+  const out: FactMeta = {};
+  for (const k of META_KEYS) {
+    const m = META_PATTERNS[k].exec(comment);
+    if (m?.[1]) out[k] = m[1];
+  }
   return out;
+}
+
+/** Normalised topic key, e.g. "Snoozly Launch Date" gives "snoozly-launch-date"; null when nothing is left. */
+export function normaliseKey(raw: string): string | null {
+  const k = raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[^a-z0-9]+|[-._]+$/g, "")
+    .slice(0, 100);
+  return k.length > 0 ? k : null;
+}
+
+/** FNV-1a, 32 bit: small, synchronous and identical in Workers and Node. */
+function fnv1a(text: string): number {
+  let h = 0x811c9dc5;
+  const bytes = new TextEncoder().encode(text);
+  for (const b of bytes) {
+    h ^= b;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * Stable line id (DESIGN 7.2): "L" + 8 hex chars of FNV-1a over the fact text (normalised like
+ * factKey) and its at: date. Metadata changes (until, superseded_by) keep the id; editing the text
+ * makes a new fact with a new id. An explicit id: in the comment always wins.
+ */
+export function computeLineId(text: string, at?: string): string {
+  return `L${fnv1a(`${factKey(text)}\u0000${at ?? ""}`).toString(16).padStart(8, "0")}`;
 }
 
 /**
@@ -104,20 +164,25 @@ export function parseFactLine(raw: string, line: number, section?: string): Fact
     tag = t[1].toLowerCase() as Provenance;
     rest = rest.slice(t[0].length);
   }
-  let meta: { by?: string; at?: string } = {};
+  let meta: FactMeta = {};
   const m = trailingComment(rest);
   if (m) {
     const parsed = parseMeta(m.body);
-    if (parsed.by || parsed.at) {
+    if (Object.keys(parsed).length > 0) {
       meta = parsed;
       rest = rest.slice(0, m.index);
     }
   }
   const text = rest.trim();
   if (!text) return null;
-  const fact: FactLine = { line, raw: clean, text, tag };
+  const fact: FactLine = { line, raw: clean, text, tag, id: meta.id ?? computeLineId(text, meta.at) };
   if (meta.by) fact.by = meta.by;
   if (meta.at) fact.at = meta.at;
+  if (meta.key) fact.key = meta.key;
+  if (meta.from) fact.from = meta.from;
+  if (meta.until) fact.until = meta.until;
+  if (meta.supersedes) fact.supersedes = meta.supersedes;
+  if (meta.superseded_by) fact.supersededBy = meta.superseded_by;
   if (section) fact.section = section;
   return fact;
 }
@@ -162,6 +227,13 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
     const fact = parseFactLine(raw, bodyStartLine + i, section);
     if (fact) facts.push(fact);
   });
+  // Ids are unique within a file: a repeated computed id (same text and date) gets "-2", "-3"...
+  const seen = new Map<string, number>();
+  for (const f of facts) {
+    const n = (seen.get(f.id) ?? 0) + 1;
+    seen.set(f.id, n);
+    if (n > 1) f.id = `${f.id}-${n}`;
+  }
   return { frontmatter, body, facts };
 }
 
@@ -192,9 +264,14 @@ export function serialiseMemoryFile(fm: Frontmatter, body: string): string {
   return `---\n${yaml}---\n${cleanBody ? `${cleanBody}\n` : ""}`;
 }
 
-/** Formats a fact line: "- [tag] text <!-- by:client at:YYYY-MM-DD -->". */
-export function formatFactLine(text: string, tag: Provenance, meta: { by: string; at: string }): string {
-  return `- [${tag}] ${text.trim()} <!-- by:${meta.by} at:${meta.at} -->`;
+/**
+ * Formats a fact line: "- [tag] text <!-- by:client at:YYYY-MM-DD -->", plus any v2 temporal fields
+ * in a fixed order (id, key, from, until, supersedes, superseded_by). Lines without v2 fields are
+ * byte-identical to v1.
+ */
+export function formatFactLine(text: string, tag: Provenance, meta: FactMeta & { by: string; at: string }): string {
+  const parts = META_KEYS.filter((k) => meta[k]).map((k) => `${k}:${meta[k]}`);
+  return `- [${tag}] ${text.trim()} <!-- ${parts.join(" ")} -->`;
 }
 
 const TAG_HINT =
@@ -216,7 +293,15 @@ export function normaliseNewFactLine(raw: string, meta: { by: string; at: string
   if (!fact || !fact.tag) {
     throw new MemoryError("INVALID_FORMAT", "The fact line has no provenance tag.", { hint: TAG_HINT });
   }
-  const out = formatFactLine(fact.text, fact.tag, { by: fact.by ?? meta.by, at: fact.at ?? meta.at });
+  const out = formatFactLine(fact.text, fact.tag, {
+    by: fact.by ?? meta.by,
+    at: fact.at ?? meta.at,
+    ...(fact.key ? { key: fact.key } : {}),
+    ...(fact.from ? { from: fact.from } : {}),
+    ...(fact.until ? { until: fact.until } : {}),
+    ...(fact.supersedes ? { supersedes: fact.supersedes } : {}),
+    ...(fact.supersededBy ? { superseded_by: fact.supersededBy } : {}),
+  });
   if (out.length > LIMITS.maxLineChars) {
     throw new MemoryError("INVALID_FORMAT", `The fact line is longer than ${LIMITS.maxLineChars} characters.`, {
       hint: "Keep one short fact per line; split long notes into several facts.",

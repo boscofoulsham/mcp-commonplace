@@ -24,6 +24,12 @@ declare global {
       COMMIT_AUTHOR_NAME?: string;
       COMMIT_AUTHOR_EMAIL?: string;
 
+      // v2 optional bindings: without them memory_search is lexical (BM25) only.
+      /** Workers AI: embeddings (@cf/baai/bge-small-en-v1.5) and rerank (@cf/baai/bge-reranker-base). */
+      AI?: Ai;
+      /** Vectorize index, 384 dimensions, cosine. A rebuildable cache; Git stays canonical. */
+      VECTORIZE?: VectorizeIndex;
+
       // secrets
       GITHUB_CLIENT_ID: string;
       GITHUB_CLIENT_SECRET: string;
