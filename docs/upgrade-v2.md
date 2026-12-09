@@ -18,7 +18,7 @@ The short version: the upgrade is a pull and a deploy. Your memory files do not 
 
 - **A new tool**, `memory_supersede`, which closes an old fact and records its replacement in one commit, so a changed fact no longer sits beside its outdated twin.
 - **New optional inputs**: `as_of` on `memory_search` and `memory_read`, and `include_history` and `mode` (`lexical` or `hybrid`) on `memory_search`. Leave them out and you get today's facts.
-- **Stricter writes.** Some writes v1 accepted are now refused or held back: `memory_append` holds back a second current value for the same `key:` and refuses `until`, `supersedes`, `superseded_by` and `id`; `memory_write` and `memory_str_replace` refuse an edit that leaves a current line no longer current, unless it is a valid supersede. See [SECURITY.md](../SECURITY.md#v2-hybrid-search-and-consolidation).
+- **Stricter writes.** Some writes v1 accepted are now refused or held back: `memory_append` holds back a second current value for the same `key:` and refuses `until`, `supersedes`, `superseded_by`, `id`, an `at:` other than today and a `from:` after today; `memory_write` and `memory_str_replace` refuse an edit that leaves a current line no longer current, unless it is a valid supersede, and new lines with a future `from:`. See [SECURITY.md](../SECURITY.md#v2-hybrid-search-and-consolidation).
 - **New output fields**: line ids, keys, `until` and `superseded_by`, and per-result channel scores in `structuredContent`.
 - **Better search without any new binding.** With no Cloudflare AI or Vectorize binding, `memory_search` is still lexical, now BM25 instead of v1's token overlap.
 - **Hybrid search with the three optional bindings** (below): meaning-based matching fused with keyword matching.
@@ -106,7 +106,7 @@ You do not run anything. A freshly deployed Worker has an empty index, so it fil
 
 To check on it:
 
-1. **Ask a client to search**, then look at the structured result. `mode` should be `hybrid`, and results should carry a `dense` entry under `channels`. If `mode` is `lexical`, the Worker has no `AI` or `VECTORIZE` binding: re-check step 3 and that you deployed with `-c wrangler.local.toml`.
+1. **Ask a client to search**, then look at the structured result. `mode` should be `hybrid`, and results should carry a `dense` entry under `channels`. If `mode` is `lexical`, the Worker has no `AI`, `VECTORIZE` or `INDEX_KV` binding: re-check step 3 and that you deployed with `-c wrangler.local.toml`.
 2. **Count the vectors:** `npx wrangler vectorize info mcp-commonplace-memory` shows how many are stored. Expect roughly one per fact line plus one per file.
 3. **Check completion:** the KV key `retrieval:head` holds the repo head that was last fully indexed. When it equals your memory repo's latest commit, nothing is left to do:
 
@@ -132,7 +132,7 @@ node src/cli/main.ts reindex --dir ../memory
 
 ### 7. Optional: run the consolidation pass on a clone
 
-Consolidation is a tidy-up for your memory repo. It finds near-duplicate lines, lines that share a key but disagree, possible updates and lines past their review date, and writes a plain-English report. It uses no language model and it never touches your default branch.
+Consolidation is a tidy-up for your memory repo. It finds near-duplicate lines, lines that share a key but disagree, possible updates and lines past their review date, and writes a plain-English report. Without `--dense` it uses no model, and it never touches your default branch.
 
 Run it on a **clone of your private memory repo**, not on the mcp-commonplace code:
 

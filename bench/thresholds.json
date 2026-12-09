@@ -1,5 +1,5 @@
 {
-  "note": "Two kinds of check. A floor is a regression guard, set on 9 Dec 2026 a little below the first real run (test split): a floor that fails (or does not run) fails CI. A target is where we want to be, set a clear step above the same run before anyone looked at whether it would be met (the rerank target was first set at 0.75, below its own measured 0.802, and was raised to 0.85 on 9 Dec 2026 after review): a miss is reported and never fails CI, and a target that did not run is never a pass. The real numbers are in bench/results/latest.md. Edit numbers only here; markscheme.yml has one case per id and its threshold must stay floors / (floors + targets), rounded down to two decimals.",
+  "note": "Two kinds of check. A floor is a regression guard, set on 9 Dec 2026 a little below the first real run (test split): a floor that fails (or does not run) fails CI. A target is where we want to be, set above the measured value. Seven were set a clear step above the first real run; the rerank target was first set at 0.75, below the 0.802 measured in the same commit, and raised to 0.90 on 9 Dec 2026 after review. For every target, a miss is reported and never fails CI, and a target that did not run is never a pass. The real numbers are in bench/results/latest.md. Edit numbers only here; markscheme.yml has one case per id and its threshold must stay floors / (floors + targets), rounded down to two decimals.",
   "checks": [
     {"id": "retrieval-hybrid-recall5", "kind": "floor", "suite": "retrieval", "system": "hybrid", "split": "test", "metric": "recall5", "min": 0.6},
     {"id": "retrieval-hybrid-mrr", "kind": "floor", "suite": "retrieval", "system": "hybrid", "split": "test", "metric": "mrr", "min": 0.55},
@@ -16,7 +16,7 @@
     {"id": "consolidate-conflicts-recall", "kind": "floor", "suite": "consolidate", "variant": "lexical", "pairs": "conflicts", "metric": "recall", "min": 0.9},
     {"id": "target-hybrid-recall5", "kind": "target", "suite": "retrieval", "system": "hybrid", "split": "test", "metric": "recall5", "min": 0.75},
     {"id": "target-hybrid-mrr", "kind": "target", "suite": "retrieval", "system": "hybrid", "split": "test", "metric": "mrr", "min": 0.7},
-    {"id": "target-hybrid-rerank-recall5", "kind": "target", "suite": "retrieval", "system": "hybrid+rerank", "split": "test", "metric": "recall5", "min": 0.85},
+    {"id": "target-hybrid-rerank-recall5", "kind": "target", "suite": "retrieval", "system": "hybrid+rerank", "split": "test", "metric": "recall5", "min": 0.9},
     {"id": "target-stale-unmarked-current-at-1-hybrid", "kind": "target", "suite": "stale", "system": "hybrid", "split": "test", "group": "unmarked", "metric": "accuracyAt1", "min": 0.7},
     {"id": "target-stale-unmarked-leak-hybrid", "kind": "target", "suite": "stale", "system": "hybrid", "split": "test", "group": "unmarked", "metric": "staleLeakRate", "max": 0.5},
     {"id": "target-privacy-recall", "kind": "target", "suite": "privacy", "metric": "recall", "min": 0.9},
