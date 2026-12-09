@@ -127,6 +127,8 @@ export interface FactLine {
   supersedes?: string;
   /** v2 id of the line that replaced this one (from "superseded_by:"). */
   supersededBy?: string;
+  /** v2.1 where the fact came from (from "src:"), e.g. "granola/not_1a2b3c4d5e6f7g". */
+  source?: string;
 }
 
 export interface ParsedMemoryFile {

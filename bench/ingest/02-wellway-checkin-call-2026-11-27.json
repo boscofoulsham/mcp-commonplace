@@ -1,0 +1,185 @@
+{
+  "id": "not_Bt8Nc3Vy6HdQ1j",
+  "object": "note",
+  "title": "Wellway Friday check-in",
+  "owner": {
+    "name": "Sam Okafor",
+    "email": "sam@snoozly.example"
+  },
+  "created_at": "2026-11-27T10:30:00Z",
+  "updated_at": "2026-11-27T10:50:00Z",
+  "deleted_at": null,
+  "web_url": "https://notes.granola.ai/d/bt8nc3vy6hdq1j",
+  "calendar_event": {
+    "event_title": "Wellway Friday check-in",
+    "invitees": [
+      {
+        "email": "fiona.marsh@wellway.example"
+      }
+    ],
+    "organiser": "sam@snoozly.example",
+    "calendar_event_id": "cal_bt8nc3vy",
+    "scheduled_start_time": "2026-11-27T10:30:00Z",
+    "scheduled_end_time": "2026-11-27T10:50:00Z"
+  },
+  "attachments": [],
+  "attendees": [
+    {
+      "name": "Fiona Marsh",
+      "email": "fiona.marsh@wellway.example"
+    },
+    {
+      "name": "Sam Okafor",
+      "email": "sam@snoozly.example"
+    }
+  ],
+  "folder_membership": [],
+  "space_membership": [],
+  "summary_text": "Recap. Wellway has about 600 stores across the UK; a full rollout still depends on the pilot converting above 6 percent. Pilot runs to 28 February 2027 after the extension. Scotland stores continue to activate at a higher rate than the Midlands. Cover over Christmas. Fiona is on leave 21 December to 4 January; Dev Rao on her team covers the buying desk. Other. Snoozly might try in-store demo days in the new year, no commitment. Sam to resend the Thursday report link to Dev",
+  "summary_markdown": "### Recap\n- Wellway has about 600 stores across the UK; a full rollout still depends on the pilot converting above 6 percent\n- Pilot runs to 28 February 2027 after the extension\n- Scotland stores continue to activate at a higher rate than the Midlands\n\n### Cover over Christmas\n- Fiona is on leave 21 December to 4 January; Dev Rao on her team covers the buying desk\n\n### Other\n- Snoozly might try in-store demo days in the new year, no commitment\n- Sam to resend the Thursday report link to Dev\n",
+  "links": [],
+  "private_notes_text": "dev rao?? check spelling. mulled wine lol",
+  "private_notes_markdown": "dev rao?? check spelling\nmulled wine lol\n",
+  "transcript": [
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Sam Okafor"
+      },
+      "text": "Hi Fiona, happy Friday. Did you survive Black Friday?",
+      "start_time": "2026-11-27T10:30:05Z",
+      "end_time": "2026-11-27T10:30:11Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "Barely. The pharmacy counters are heaving, so sorry if I'm distracted.",
+      "start_time": "2026-11-27T10:30:12Z",
+      "end_time": "2026-11-27T10:30:19Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Sam Okafor"
+      },
+      "text": "Short one today. Just a check-in on the pilot and what to expect over Christmas.",
+      "start_time": "2026-11-27T10:30:20Z",
+      "end_time": "2026-11-27T10:30:28Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "Sure. Just so we're on the same page, we've got about 600 stores across the UK, and the committee still won't talk about a full rollout unless the pilot converts above 6 percent.",
+      "start_time": "2026-11-27T10:30:29Z",
+      "end_time": "2026-11-27T10:30:44Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Sam Okafor"
+      },
+      "text": "Understood, that's the bar. And confirming the dates, we extended the pilot to 28 February 2027, so the end date isn't an issue for now.",
+      "start_time": "2026-11-27T10:30:45Z",
+      "end_time": "2026-11-27T10:30:57Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "Yes, that's in my notes. Also, I'm off from 21 December to 4 January. Dev Rao on my team will cover the buying desk while I'm away.",
+      "start_time": "2026-11-27T10:30:58Z",
+      "end_time": "2026-11-27T10:31:09Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Sam Okafor"
+      },
+      "text": "Great, I'll add Dev to the Thursday report list.",
+      "start_time": "2026-11-27T10:31:10Z",
+      "end_time": "2026-11-27T10:31:15Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "On the regional data, Scotland is activating at a higher rate than the Midlands, same as last month.",
+      "start_time": "2026-11-27T10:31:16Z",
+      "end_time": "2026-11-27T10:31:25Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Sam Okafor"
+      },
+      "text": "Yes, we see that too. We might look at in-store demo days in the new year, but no promises.",
+      "start_time": "2026-11-27T10:31:26Z",
+      "end_time": "2026-11-27T10:31:34Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "Happy to hear a proposal when you have one. How was your weekend, by the way? Did you go to the Christmas market?",
+      "start_time": "2026-11-27T10:31:35Z",
+      "end_time": "2026-11-27T10:31:45Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Sam Okafor"
+      },
+      "text": "Rain, and a very expensive mulled wine.",
+      "start_time": "2026-11-27T10:31:46Z",
+      "end_time": "2026-11-27T10:31:51Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "Sounds about right. Right, I have to run to a store visit.",
+      "start_time": "2026-11-27T10:31:52Z",
+      "end_time": "2026-11-27T10:31:58Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Sam Okafor"
+      },
+      "text": "No problem. I'll resend the Thursday report link to Dev after this.",
+      "start_time": "2026-11-27T10:31:59Z",
+      "end_time": "2026-11-27T10:32:06Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "Thanks Sam, have a good weekend.",
+      "start_time": "2026-11-27T10:32:07Z",
+      "end_time": "2026-11-27T10:32:11Z"
+    }
+  ]
+}

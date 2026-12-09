@@ -1,0 +1,205 @@
+{
+  "id": "not_Cj5Rd2Xk8WfT4m",
+  "object": "note",
+  "title": "Loftrest bundle: year-end review",
+  "owner": {
+    "name": "Alex Example",
+    "email": "alex@snoozly.example"
+  },
+  "created_at": "2026-11-24T14:00:00Z",
+  "updated_at": "2026-11-24T14:35:00Z",
+  "deleted_at": null,
+  "web_url": "https://notes.granola.ai/d/cj5rd2xk8wft4m",
+  "calendar_event": {
+    "event_title": "Loftrest bundle year-end review",
+    "invitees": [
+      {
+        "email": "imogen.walsh@loftrest.example"
+      }
+    ],
+    "organiser": "alex@snoozly.example",
+    "calendar_event_id": "cal_cj5rd2xk",
+    "scheduled_start_time": "2026-11-24T14:00:00Z",
+    "scheduled_end_time": "2026-11-24T14:35:00Z"
+  },
+  "attachments": [],
+  "attendees": [
+    {
+      "name": "Imogen Walsh",
+      "email": "imogen.walsh@loftrest.example"
+    },
+    {
+      "name": "Alex Example",
+      "email": "alex@snoozly.example"
+    }
+  ],
+  "folder_membership": [],
+  "space_membership": [],
+  "summary_text": "Loftrest update. Loftrest opened three more showrooms in November and now has 41. Card activation is running at 14 percent. Card still gives 6 months of free Premium, in place since 14 September. Commercials. Fee rises from £4 to £4.50 for each activated card, starting 1 January 2027; Loftrest finance is fine with it. Other. Imogen thinks the Loftrest board could possibly approve a co-branded sleep guide, not to be counted on. Alex to send the insert artwork spec by Wednesday",
+  "summary_markdown": "### Loftrest update\n- Loftrest opened three more showrooms in November and now has 41\n- Card activation is running at 14 percent\n- Card still gives 6 months of free Premium, in place since 14 September\n\n### Commercials\n- Fee rises from £4 to £4.50 for each activated card, starting 1 January 2027; Loftrest finance is fine with it\n\n### Other\n- Imogen thinks the Loftrest board could possibly approve a co-branded sleep guide, not to be counted on\n- Alex to send the insert artwork spec by Wednesday\n",
+  "links": [],
+  "private_notes_text": "4.50 agreed verbally, get it in the renewal email",
+  "private_notes_markdown": "4.50 agreed verbally, get it in the renewal email\n",
+  "transcript": [
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Imogen Walsh"
+      },
+      "text": "Sorry I'm late, terrible traffic on the A406.",
+      "start_time": "2026-11-24T14:00:05Z",
+      "end_time": "2026-11-24T14:00:10Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Alex Example"
+      },
+      "text": "No problem at all, Imogen. Thanks for making the time. How is the showroom refresh going?",
+      "start_time": "2026-11-24T14:00:11Z",
+      "end_time": "2026-11-24T14:00:19Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Imogen Walsh"
+      },
+      "text": "Busy! We opened three more showrooms in November, so we're up to 41 now.",
+      "start_time": "2026-11-24T14:00:20Z",
+      "end_time": "2026-11-24T14:00:27Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Alex Example"
+      },
+      "text": "Congratulations, that's great for the cards too.",
+      "start_time": "2026-11-24T14:00:28Z",
+      "end_time": "2026-11-24T14:00:33Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Imogen Walsh"
+      },
+      "text": "The activation on the cards is running at 14 percent at the moment, which the sales team is thrilled about.",
+      "start_time": "2026-11-24T14:00:34Z",
+      "end_time": "2026-11-24T14:00:44Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Alex Example"
+      },
+      "text": "That's strong. And just to confirm, we've kept the card at 6 months of free Premium since 14 September.",
+      "start_time": "2026-11-24T14:00:45Z",
+      "end_time": "2026-11-24T14:00:54Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Imogen Walsh"
+      },
+      "text": "Yes, customers love it.",
+      "start_time": "2026-11-24T14:00:55Z",
+      "end_time": "2026-11-24T14:00:59Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Alex Example"
+      },
+      "text": "For the new year, we'd like to move the fee from £4 to £4.50 for each activated card, starting 1 January 2027, because the longer free period costs us more per card.",
+      "start_time": "2026-11-24T14:01:00Z",
+      "end_time": "2026-11-24T14:01:14Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Imogen Walsh"
+      },
+      "text": "I ran that past our finance director and she's fine with it. £4.50 from 1 January, agreed.",
+      "start_time": "2026-11-24T14:01:15Z",
+      "end_time": "2026-11-24T14:01:23Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Alex Example"
+      },
+      "text": "Brilliant, thank you. I'll put it in writing.",
+      "start_time": "2026-11-24T14:01:24Z",
+      "end_time": "2026-11-24T14:01:29Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Imogen Walsh"
+      },
+      "text": "I think the board could possibly approve a Loftrest branded sleep guide, but I wouldn't count on it yet.",
+      "start_time": "2026-11-24T14:01:30Z",
+      "end_time": "2026-11-24T14:01:39Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Alex Example"
+      },
+      "text": "Understood, keep me posted. Can you send the insert artwork spec by Wednesday?",
+      "start_time": "2026-11-24T14:01:40Z",
+      "end_time": "2026-11-24T14:01:48Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Imogen Walsh"
+      },
+      "text": "Actually you're sending it to us. Can you send the artwork spec by Wednesday?",
+      "start_time": "2026-11-24T14:01:49Z",
+      "end_time": "2026-11-24T14:01:57Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Alex Example"
+      },
+      "text": "Ah, yes, that's me. I'll send the insert artwork spec by Wednesday.",
+      "start_time": "2026-11-24T14:01:58Z",
+      "end_time": "2026-11-24T14:02:05Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Imogen Walsh"
+      },
+      "text": "Perfect. Speak in the new year then.",
+      "start_time": "2026-11-24T14:02:06Z",
+      "end_time": "2026-11-24T14:02:11Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me",
+        "name": "Alex Example"
+      },
+      "text": "Thanks Imogen, have a good week.",
+      "start_time": "2026-11-24T14:02:12Z",
+      "end_time": "2026-11-24T14:02:16Z"
+    }
+  ]
+}

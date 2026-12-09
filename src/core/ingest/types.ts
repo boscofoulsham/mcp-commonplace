@@ -1,0 +1,119 @@
+// Contracts for `ingest` (DESIGN 7.11): notes in, a reviewable change set out. Owner: lead.
+// Builders import these and must not edit this file; report needed changes instead.
+// Runtime-agnostic: no Node or Workers imports.
+import type { Provenance } from "../types.ts";
+
+/** Which parser read the file. */
+export type NoteFormat = "granola-api" | "granola-markdown" | "transcript" | "release-note" | "decision-note";
+
+/** Who said a thing, from the note owner's point of view. */
+export type Side = "me" | "them" | "unknown";
+
+export interface NoteSection {
+  /** Heading text as written ("Pilot scope"), or "" for text before any heading. */
+  heading: string;
+  /** One entry per bullet or paragraph, markdown markers and trailing note links removed. */
+  items: string[];
+}
+
+export interface TranscriptTurn {
+  side: Side;
+  /** Display name when the note gives one ("Fiona Marsh"); absent for a bare "Them". */
+  speaker?: string;
+  text: string;
+  /** ISO timestamp or "mm:ss" as written; absent when the format has none. */
+  time?: string;
+}
+
+/** Every input format is parsed into this one shape; extraction only ever sees a NoteDoc. */
+export interface NoteDoc {
+  format: NoteFormat;
+  /** Stable source id used in the `src:` metadata: "granola/<note id>" or "note/<slug of the file name>". */
+  sourceId: string;
+  title: string;
+  /** YYYY-MM-DD the note was written or the meeting happened. */
+  date: string;
+  /** YYYY-MM-DD a decision note says the decision was taken, when that differs from `date`. */
+  decidedAt?: string;
+  /** The note owner (the person whose memory this is, or who wrote the note). */
+  owner?: string;
+  attendees: string[];
+  /** AI summary or the note body, by heading. */
+  sections: NoteSection[];
+  /** The owner's own typed notes (Granola private notes), kept apart from the AI summary. */
+  privateNotes: NoteSection[];
+  transcript: TranscriptTurn[];
+}
+
+/** Where a candidate came from inside the note, so a reviewer can check it. */
+export interface CandidateOrigin {
+  part: "section" | "private" | "transcript";
+  /** Section heading or speaker. */
+  label: string;
+  /** The source text the fact was taken from, verbatim (trimmed). */
+  quote: string;
+}
+
+export interface Candidate {
+  /** Short fact, written as it would be stored (one line, no tag, no comment). */
+  text: string;
+  /** stated: the note owner's side said or decided it; observed: reported by or about the other party. */
+  provenance: Provenance;
+  /** "granola/<id>" or "note/<slug>", copied from NoteDoc.sourceId. */
+  source: string;
+  /** YYYY-MM-DD the fact was true from: the decision date, else the note date. */
+  asOf: string;
+  origin: CandidateOrigin;
+}
+
+/** Why a span of the note was not turned into a candidate. */
+export type SkipKind = "hedge" | "action-item" | "chit-chat" | "question" | "injection" | "privacy" | "too-short" | "duplicate-in-note";
+
+export interface Skipped {
+  text: string;
+  kind: SkipKind;
+}
+
+export type MatchClass = "duplicate" | "update" | "contradiction" | "new";
+
+export interface MemoryRef {
+  path: string;
+  line: number;
+  lineId: string;
+  text: string;
+  at?: string;
+  key?: string;
+}
+
+export interface Match {
+  candidate: Candidate;
+  class: MatchClass;
+  /** The memory line it duplicates, updates or contradicts; absent for "new". */
+  memory?: MemoryRef;
+  /** For "new": the file the fact should be appended to. */
+  targetPath?: string;
+  /** Plain-English reason, shown to the reviewer. */
+  reason: string;
+  /** 0..1, how sure the matcher is; low-confidence updates are downgraded to contradictions for a human. */
+  confidence: number;
+}
+
+/** One proposed edit; the only kinds ingest may make. Nothing is ever deleted or rewritten in place. */
+export type ProposedEdit =
+  | { kind: "append"; path: string; line: string; candidate: Candidate }
+  | { kind: "supersede"; path: string; oldLineId: string; line: string; candidate: Candidate };
+
+export interface ChangeSet {
+  note: Pick<NoteDoc, "format" | "sourceId" | "title" | "date">;
+  matches: Match[];
+  skipped: Skipped[];
+  edits: ProposedEdit[];
+  /** Contradictions and low-confidence findings: listed for a human, never edited. */
+  needsReview: Match[];
+}
+
+/** Turns a NoteDoc into candidates. The default is deterministic; a model-backed one runs only with model access. */
+export interface Extractor {
+  readonly name: string;
+  extract(note: NoteDoc): Promise<{ candidates: Candidate[]; skipped: Skipped[] }>;
+}

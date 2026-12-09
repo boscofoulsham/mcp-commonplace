@@ -88,6 +88,8 @@ export interface FactMeta {
   until?: string;
   supersedes?: string;
   superseded_by?: string;
+  /** Where the fact came from, e.g. "granola/not_1a2b3c4d5e6f7g" or "note/2026-11-21-sleep-coach-pricing" (v2.1, ingest). */
+  src?: string;
 }
 
 const DATE = "\\d{4}-\\d{2}-\\d{2}";
@@ -100,6 +102,7 @@ const META_PATTERNS: Record<keyof FactMeta, RegExp> = {
   until: new RegExp(`(?:^|\\s)until:\\s*(${DATE})(?![\\w-])`),
   supersedes: /(?:^|\s)supersedes:\s*(L[0-9a-z]{4,16}(?:-\d{1,4})?)(?![\w-])/,
   superseded_by: /(?:^|\s)superseded_by:\s*(L[0-9a-z]{4,16}(?:-\d{1,4})?)(?![\w-])/,
+  src: /(?:^|\s)src:\s*([a-z0-9][a-z0-9._/:-]{0,119})(?![\w-])/,
 };
 export const META_KEYS = Object.keys(META_PATTERNS) as (keyof FactMeta)[];
 
@@ -193,6 +196,7 @@ export function parseFactLine(raw: string, line: number, section?: string): Fact
   if (meta.until) fact.until = meta.until;
   if (meta.supersedes) fact.supersedes = meta.supersedes;
   if (meta.superseded_by) fact.supersededBy = meta.superseded_by;
+  if (meta.src) fact.source = meta.src;
   if (section) fact.section = section;
   return fact;
 }
@@ -311,6 +315,7 @@ export function normaliseNewFactLine(raw: string, meta: { by: string; at: string
     ...(fact.until ? { until: fact.until } : {}),
     ...(fact.supersedes ? { supersedes: fact.supersedes } : {}),
     ...(fact.supersededBy ? { superseded_by: fact.supersededBy } : {}),
+    ...(fact.source ? { src: fact.source } : {}),
   });
   if (out.length > LIMITS.maxLineChars) {
     throw new MemoryError("INVALID_FORMAT", `The fact line is longer than ${LIMITS.maxLineChars} characters.`, {
