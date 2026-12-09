@@ -177,9 +177,9 @@ review_after: 2027-03-05
 - [stated] Previously named Dozey (renamed September 2026).
 ```
 
-One fact per line, each tagged `[stated]`, `[inferred]` or `[observed]`. The server rejects untagged fact lines and adds the trailing `by:` and `at:` metadata when it is missing.
+One fact per line, each tagged `[stated]`, `[inferred]` or `[observed]`. The server rejects untagged fact lines, and `memory_append` adds the trailing `by:` and `at:` metadata when it is missing.
 
-v2 adds optional fields to the same comment, so a fact can say when it stopped being true. This is what `memory_supersede` leaves behind:
+v2 adds optional fields to the same comment, so a fact can say when it stopped being true. This is what `memory_supersede` leaves behind (text shortened; the ids are those of the full lines in `bench/corpus/projects/app-v2-launch/profile.md`):
 
 ```markdown
 - [stated] App v2 launches on 29 September 2026. <!-- by:claude-work at:2026-05-12 key:app-v2.launch-date from:2026-05-12 until:2026-10-27 superseded_by:L348c7fec -->
@@ -337,7 +337,7 @@ v2 serves both protocol eras from one server: 2025-era clients (`initialize`, up
 
 ## Upgrading from v1
 
-Nothing in your memory repo needs to change: v1 files parse as before, and v2 tools add optional inputs and fields. Some writes are stricter and lines dated after today are hidden until that date (see the upgrade guide). Deploying v2 without the optional bindings gives you BM25 search, `memory_supersede` and `as_of`; adding three bindings (Workers AI, a Vectorize index and a KV namespace for the index) turns on hybrid search. A machine that only deploys the Worker can skip the local models with `npm ci --omit=optional`; `npm run build:check` and the deploy still work, but `npm run check` then fails, because its type check and model tests need them. Step by step, with rollback: [docs/upgrade-v2.md](docs/upgrade-v2.md).
+Nothing in your memory repo needs to change: v1 files parse as before, with two exceptions (see the upgrade guide), and v2 tools add optional inputs and fields. Some writes are stricter and lines dated after today are hidden until that date (see the upgrade guide). Deploying v2 without the optional bindings gives you BM25 search, `memory_supersede` and `as_of`; adding three bindings (Workers AI, a Vectorize index and a KV namespace for the index) turns on hybrid search. A machine that only deploys the Worker can skip the local models with `npm ci --omit=optional`; `npm run build:check` and the deploy still work, but `npm run check` then fails, because its type check and model tests need them. Step by step, with rollback: [docs/upgrade-v2.md](docs/upgrade-v2.md).
 
 ## How I run my own work on this
 

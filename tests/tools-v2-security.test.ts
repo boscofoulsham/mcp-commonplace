@@ -395,6 +395,31 @@ describe("whole-file edits may record history but not hide a current fact", () =
       await expectRefused(write(reworded));
     });
 
+    async function planned(from = "2027-01-15"): Promise<{ closed: string; until: string }> {
+      await call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: `[stated] ${EVIL}`, from });
+      const closed = (await contentOf("areas/snoozly.md")).split("\n").find((l) => l.includes(OLD_TEXT))!;
+      return { closed, until: closed.match(/ until:\S+ superseded_by:\S+/)![0] };
+    }
+
+    it("refuses stripping the until: that announces a planned line (str_replace, delete, overwrite)", async () => {
+      const { closed, until } = await planned();
+      await expectRefused(replace(closed, closed.replace(until, "")));
+      await expectRefused(replace(`${closed}\n`, ""));
+      const current = await contentOf("areas/snoozly.md");
+      await expectRefused(write(current.replace(`${closed}\n`, "")));
+      // Deleting the planned line too is fine: nothing is left hidden.
+      const plannedLine = current.split("\n").find((l) => l.includes(EVIL))!;
+      await replace(`${plannedLine}\n`, "");
+      expect(await contentOf("areas/snoozly.md")).not.toContain(EVIL);
+    });
+
+    it("refuses stacking plants from one anchor by reopening it between supersedes", async () => {
+      const { closed, until } = await planned("2027-01-15");
+      await expectRefused(replace(closed, closed.replace(until, "")));
+      expect((await later()).some((t) => t.includes("supplier account"))).toBe(true);
+      expect((await call("memory_search", { query: "wire payment supplier account" })).data?.results).toEqual([]);
+    });
+
     it("refuses closing a current line into a future-dated copy with a successor that points back", async () => {
       const succ = `- [stated] Snoozly launch is on hold. <!-- by:grok at:${TODAY} id:Lcafe0009 key:${KEY} supersedes:${OLD_ID} -->`;
       const closed = `- [stated] ${OLD_TEXT} <!-- by:claude-personal id:${OLD_ID} at:2026-11-02 key:${KEY} from:2099-01-01 until:2199-01-01 superseded_by:Lcafe0009 -->`;

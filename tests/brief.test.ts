@@ -107,3 +107,20 @@ describe("brief budgets (lead additions)", () => {
     expect(buildBrief(snap, { maxChars: 800, now: new Date("2026-12-05"), includeContact: true })).toContain("alex@example.com");
   });
 });
+
+describe("buildBrief and v2 dates", () => {
+  it("leaves out superseded lines and lines that start after today", () => {
+    const profile = file(
+      "2026-12-05",
+      "- [stated] Snoozly launches on 3 March 2027. <!-- by:x at:2026-11-02 until:2026-12-01 superseded_by:Lb0000001 -->",
+      "- [stated] Snoozly launches on 14 April 2027. <!-- by:x at:2026-12-01 id:Lb0000001 supersedes:La0000001 -->",
+      "- [stated] Office moves to York. <!-- by:x at:2026-12-01 from:2027-01-01 -->",
+      "- [stated] Old desk note. <!-- by:x at:2026-01-01 superseded_by:Lmissing1 -->",
+    );
+    const brief = buildBrief(snap({ "profile.md": profile }), { now: NOW });
+    expect(brief).toContain("14 April 2027");
+    expect(brief).not.toContain("3 March 2027");
+    expect(brief).not.toContain("York");
+    expect(brief).not.toContain("Old desk note");
+  });
+});

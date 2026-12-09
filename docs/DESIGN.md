@@ -203,7 +203,7 @@ Status: v2 design, 9 Dec 2026. Four additions, each measured against v1 on a ben
 A fact line may carry, in its trailing comment and in this order: `by:`, `at:`, `id:`, `key:`, `from:`, `until:`, `supersedes:`, `superseded_by:`.
 
 ```
-- [stated] Snoozly launches on 3 March 2027. <!-- by:claude at:2026-11-02 id:L5c1e02aa key:snoozly.launch-date from:2026-11-02 until:2026-12-09 superseded_by:L0b7d93f1 -->
+- [stated] Snoozly launches on 3 March 2027. <!-- by:claude at:2026-11-02 id:L5c1e02aa key:snoozly.launch-date from:2026-11-02 until:2026-12-09 superseded_by:L6c1d2885 -->
 - [stated] Snoozly launches on 14 April 2027. <!-- by:claude at:2026-12-09 key:snoozly.launch-date from:2026-12-09 supersedes:L5c1e02aa -->
 ```
 
@@ -251,11 +251,11 @@ Gold labels name a file and a substring of the fact (`{ path, contains }`); the 
 
 ### 7.6 Consolidation (`src/core/consolidate/*`, `consolidate` CLI)
 
-A deterministic "sleep-time" pass over a clone of the memory repo. No model writes anything: without `--dense` nothing is embedded; with it the embedding model only scores how alike two lines are, and lines matched only that way are reported, never edited. `--apply` requires HEAD to be the tip of the base branch. It finds near-duplicate lines (lexical similarity, plus embedding similarity when an embedder is available), same-key conflicts, likely unrecorded updates and lines past review, writes a plain-English report and the proposed diff, and opens a pull request. It never writes to the default branch, and it only edits near-exact duplicates and same-file key conflicts; everything else is reported for a human. Thresholds were tuned on the benchmark's slice A labels (profile, preferences, people/, topics/) and are reported on the held-out slice B (areas/, projects/).
+A deterministic "sleep-time" pass over a clone of the memory repo. No model writes anything: without `--dense` nothing is embedded; with it the embedding model only scores how alike two lines are, and lines matched only that way are reported, never edited. `--apply` requires HEAD to be the tip of the base branch. It finds near-duplicate lines (lexical similarity, plus embedding similarity when an embedder is available), same-key conflicts, likely unrecorded updates and lines past review, writes a plain-English report and the proposed diff, and, with `--open-pr`, opens a pull request. It never writes to the default branch, and it only edits near-exact duplicates and same-file key conflicts; everything else is reported for a human. Thresholds were tuned on the benchmark's slice A labels (profile, preferences, people/, topics/) and are reported on the held-out slice B (areas/, projects/).
 
 ### 7.7 Honesty rules for numbers
 
-Every number in the README comes from `npm run bench` on the committed corpus, with the date, the embedder model and the commit. If hybrid loses somewhere, the README says so.
+Every benchmark number in the README comes from `npm run bench` on the committed corpus, with the date, the embedder model and the commit. Other figures (CPU, quotas, model sizes) name their source. If hybrid loses somewhere, the README says so.
 
 ### 7.8 Workers limits
 

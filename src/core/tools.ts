@@ -277,7 +277,17 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
     const start = line.from ?? line.at;
     if (!start || start <= asOf) continue;
     const prev = oldById.get(line.id);
-    if (prev && factKey(prev.text) === factKey(line.text) && (prev.from ?? prev.at) === start) continue;
+    if (prev && factKey(prev.text) === factKey(line.text) && (prev.from ?? prev.at) === start) {
+      // Carried over unchanged. A planned line written by memory_supersede must keep the until: that
+      // announces it on the line it supersedes; otherwise deleting or reopening that line would leave
+      // a hidden line that surfaces later with nothing visible pointing at it.
+      const pred = prev.supersedes ? byId.get(prev.supersedes) : undefined;
+      if (!prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start)) continue;
+      throw new MemoryError("INVALID_FORMAT", `${path}: line ${line.id} starts on ${start} and this edit would remove the until: that announces it on ${prev.supersedes}.`, {
+        hint: "Delete the planned line as well, or leave the line it supersedes closed with until and superseded_by.",
+        details: { path, line_id: line.id, line: line.line, supersedes: prev.supersedes },
+      });
+    }
     const field = line.from ? "from" : "at";
     const what = prev ? `line ${line.id} (line ${line.line}) would start on` : `new line ${line.id} (line ${line.line}) starts on`;
     throw new MemoryError("INVALID_FORMAT", `${path}: ${what} ${field}:${start}, after today (${asOf}).`, {
