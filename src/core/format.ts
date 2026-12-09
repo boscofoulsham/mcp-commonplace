@@ -248,9 +248,11 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
       used.add(f.id);
       continue;
     }
+    // Suffix the base id, so a repeated "L...-2" becomes "L...-3", never the out-of-grammar "L...-2-2".
+    const base = f.id.replace(/-\d{1,4}$/, "");
     let n = 2;
-    while (reserved.has(`${f.id}-${n}`) || used.has(`${f.id}-${n}`)) n++;
-    f.id = `${f.id}-${n}`;
+    while (reserved.has(`${base}-${n}`) || used.has(`${base}-${n}`)) n++;
+    f.id = `${base}-${n}`;
     used.add(f.id);
   }
   return { frontmatter, body, facts };

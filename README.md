@@ -12,7 +12,7 @@ Claude on a personal account, Claude on a work account, Claude Code and Grok eac
 
 ## v2 against v1, measured
 
-On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries, 474 fact lines plus one per file, written blind to the search code), 81 held-out queries an agent would really send. The queries split 30% dev and 70% test by a hash of their id; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
+On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries, 474 fact lines plus one per file, written blind to the search code), 117 queries an agent would really send, split by a hash of their id into 36 dev and 81 held-out test queries; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
 
 | Search (test split, 81 queries) | recall@5 | MRR | nDCG@10 |
 |---|---|---|---|
