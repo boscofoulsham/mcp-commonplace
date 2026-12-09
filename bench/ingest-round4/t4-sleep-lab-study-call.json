@@ -1,0 +1,174 @@
+{
+ "id": "not_Sl25Lb90Kt44Wn",
+ "object": "note",
+ "title": "Snoozly x Northfield University Sleep Lab: Sleep Coach study",
+ "owner": {
+  "name": "Priya Natarajan",
+  "email": "priya@snoozly.example"
+ },
+ "created_at": "2026-11-25T14:00:00Z",
+ "updated_at": "2026-11-25T14:50:00Z",
+ "deleted_at": null,
+ "web_url": "https://notes.granola.ai/d/sleeplab-example",
+ "calendar_event": {
+  "event_title": "Sleep Coach study scoping",
+  "invitees": [
+   {
+    "email": "h.brewer@northfield.example"
+   },
+   {
+    "email": "maya@snoozly.example"
+   }
+  ],
+  "organiser": "priya@snoozly.example",
+  "calendar_event_id": "cal_sl_1125",
+  "scheduled_start_time": "2026-11-25T14:00:00Z",
+  "scheduled_end_time": "2026-11-25T14:45:00Z"
+ },
+ "attendees": [
+  {
+   "name": "Priya Natarajan",
+   "email": "priya@snoozly.example"
+  },
+  {
+   "name": "Dr Hannah Brewer",
+   "email": "h.brewer@northfield.example"
+  },
+  {
+   "name": "Dr Maya Lindqvist",
+   "email": "maya@snoozly.example"
+  }
+ ],
+ "folder_membership": [],
+ "space_membership": [],
+ "summary_text": "Scoping call for a randomised study of Sleep Coach with the Northfield lab.",
+ "summary_markdown": "### Study design\n- Twelve week randomised study with 120 participants, Sleep Coach against a leaflet control\n\n### Costs\n- Lab fee is £18,500\n\n### Snoozly updates\n- Retainer for Dr Lindqvist is £1,500 per month, so protocol review is covered\n- Beta result: 61 percent of 214 users cut time to fall asleep by at least 15 minutes after four weeks\n- Sleep Coach waitlist has grown to 9,200 people\n\n### Open questions\n- Ethics approval timing, January or February\n- Hannah heard a Sleep Coach price second hand, to be checked against the listing\n\n### Next steps\n- Priya sends the draft protocol by 4 December",
+ "private_notes_text": null,
+ "private_notes_markdown": null,
+ "transcript": [
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "Hello Hannah, thanks for joining. Sorry, my camera is being difficult today.",
+   "start_time": "2026-11-25T14:00:03Z",
+   "end_time": "2026-11-25T14:00:12Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dr Hannah Brewer"
+   },
+   "text": "Not at all. Shall we start with the design?",
+   "start_time": "2026-11-25T14:00:17Z",
+   "end_time": "2026-11-25T14:00:26Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dr Hannah Brewer"
+   },
+   "text": "We would run a twelve week randomised study with 120 participants, comparing Sleep Coach against a sleep hygiene leaflet.",
+   "start_time": "2026-11-25T14:00:31Z",
+   "end_time": "2026-11-25T14:00:40Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dr Hannah Brewer"
+   },
+   "text": "Our fee for running it would be £18,500, which covers a research assistant and the participant incentives.",
+   "start_time": "2026-11-25T14:00:45Z",
+   "end_time": "2026-11-25T14:00:54Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "That sounds reasonable. Dr Lindqvist is on the call as our advisor, and her retainer of £1,500 per month means she can review the protocol without extra cost.",
+   "start_time": "2026-11-25T14:00:59Z",
+   "end_time": "2026-11-25T14:01:08Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dr Maya Lindqvist"
+   },
+   "text": "Happy to. I will read it over the weekend, though I'm at a conference in Lyon until Friday, so no promises.",
+   "start_time": "2026-11-25T14:01:13Z",
+   "end_time": "2026-11-25T14:01:22Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "On early data, in the beta 61 percent of 214 users cut the time they take to fall asleep by at least 15 minutes after four weeks.",
+   "start_time": "2026-11-25T14:01:27Z",
+   "end_time": "2026-11-25T14:01:36Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "And our Sleep Coach waitlist has grown to 9,200 people, so recruitment should not be a problem.",
+   "start_time": "2026-11-25T14:01:41Z",
+   "end_time": "2026-11-25T14:01:50Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dr Hannah Brewer"
+   },
+   "text": "Great. Ethics approval from the university committee is expected by 15 January 2027, though committees are slow, so maybe February.",
+   "start_time": "2026-11-25T14:01:55Z",
+   "end_time": "2026-11-25T14:02:04Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dr Hannah Brewer"
+   },
+   "text": "One more thing. I think someone told me Sleep Coach costs £7.99 a month? I may have misheard.",
+   "start_time": "2026-11-25T14:02:09Z",
+   "end_time": "2026-11-25T14:02:18Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "I would not rely on that. Let me send you the current listing.",
+   "start_time": "2026-11-25T14:02:23Z",
+   "end_time": "2026-11-25T14:02:32Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dr Hannah Brewer"
+   },
+   "text": "Thanks. My son is doing his GCSEs and has nine papers, so I am slightly distracted this week.",
+   "start_time": "2026-11-25T14:02:37Z",
+   "end_time": "2026-11-25T14:02:46Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "Understood. Action for me: I will send the draft protocol by 4 December.",
+   "start_time": "2026-11-25T14:02:51Z",
+   "end_time": "2026-11-25T14:03:00Z"
+  }
+ ]
+}

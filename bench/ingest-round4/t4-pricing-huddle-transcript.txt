@@ -1,0 +1,19 @@
+Pricing huddle
+27/11/2026
+
+Alex: Right, thanks for squeezing this in. I know it's the week before the board pre-read, so let's be quick.
+Priya: I have a hard stop at 11:20, sorry, I have a dentist appointment.
+Alex: Fine. First, Sleep Coach. The annual Sleep Coach plan will be £59.99 instead of £69.99. I want the monthly price to stay the anchor.
+Sam: Makes sense. Do we want to say anything about the trial?
+Alex: The free trial is 7 days and it stays that way, I'm not reopening that.
+Lena: Could we put the annual saving on the paywall, something like save 30 percent?
+Alex: Maybe. Lena, mock it up and we will look on Monday.
+Sam: Second thing. Premium monthly goes from £5.99 to £6.49 from 1 February 2027. Alex, you agreed that on Wednesday?
+Alex: Yes, agreed.
+Priya: Does that include annual subscribers?
+Alex: Annual plans are untouched.
+Sam: Third, students. We will offer a student discount of 25 percent on the Premium annual plan.
+Lena: Nice. I'd guess maybe 5 percent of users are students, but I haven't checked.
+Alex: Let's not size it yet. Action items: Lena paywall mock-up, Sam writes the student verification flow, Priya checks RevenueCat supports it.
+Sam: Lunch is on me if the mock-up is done by Thursday. It's about £12 a head at the place round the corner.
+Priya: Deal. Sorry again about the hard stop.
