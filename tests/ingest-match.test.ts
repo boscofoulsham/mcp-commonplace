@@ -108,10 +108,11 @@ describe("matchCandidates: duplicates", () => {
     };
     const same = await one(cand("Paid budget stays at £22,000 per month, no change for December", { asOf: "2026-11-23" }), snap);
     expect(same.class).toBe("duplicate");
-    // A negation of what memory says still counts.
+    // A negation of what memory says still counts as a disagreement, but one for a person: it gives no new value.
     const flipped = await one(cand("The paid acquisition budget is not split between search and social any more", { asOf: "2026-11-23" }), snap);
-    expect(flipped.class).toBe("update");
+    expect(flipped.class).toBe("contradiction");
     expect(flipped.reason).toContain("memory says it is so and the note says it is not");
+    expect(flipped.reason).toContain("only negates the memory line");
   });
 
   it("treats a partial date as the same date (14 September and 14 September 2026)", async () => {
@@ -165,9 +166,9 @@ describe("matchCandidates: updates and contradictions", () => {
     expect(m.reason).toContain("the match is uncertain");
   });
 
-  it("treats a flipped negation as a disagreement", async () => {
+  it("treats a flipped negation as a disagreement for a person, never a supersede", async () => {
     const m = await one(cand("Tom Reyes is on the support rota"));
-    expect(m.class).toBe("update");
+    expect(m.class).toBe("contradiction");
     expect(m.memory?.text).toBe("Tom Reyes is not on the support rota.");
     expect(m.reason).toContain("memory says it is not so and the note says it is");
   });

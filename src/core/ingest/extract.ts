@@ -14,16 +14,19 @@
 //     cleaned into candidates (a bullet gains its heading's subject when it does not name it, and a
 //     release note's item gains the release's name and version from the title, kept as `topic`).
 //     A fact that names a later start ("from 1 January 2027") gets it as `effectiveFrom`.
+//  7. Each candidate says how the note presents it (`basis`: record, conversation, prose or
+//     background) and whether it is second hand (hearsay, or the other party on a third company), so
+//     the plan can leave such facts to a person.
 //  When the note has a summary as well as a transcript, the summary is the record and the transcript
 //  only backs it up: a transcript sentence is kept only when it gives a lasting value (a number, an
 //  amount or a date) and shares none with the summary.
 // Runtime-agnostic: no Node or Workers imports.
 import { scanPrivacy } from "../privacy.ts";
 import type { Provenance } from "../types.ts";
-import type { Candidate, CandidateOrigin, Extractor, NoteDoc, NoteSection, Skipped, SkipKind, TranscriptTurn } from "./types.ts";
+import type { Candidate, CandidateBasis, CandidateOrigin, Extractor, NoteDoc, NoteSection, Skipped, SkipKind, TranscriptTurn } from "./types.ts";
 import { effectiveFrom } from "./extract-dates.ts";
-import { credentialLabels, hasLastingValue, headingKind, injectionLabels, statementReason, substanceReason } from "./extract-rules.ts";
-import { buildSides, sectionProvenance, turnProvenance, type Sides } from "./extract-sides.ts";
+import { credentialLabels, hasLastingValue, headingKind, injectionLabels, isHearsay, statementReason, substanceReason } from "./extract-rules.ts";
+import { aboutThirdParty, buildSides, sectionProvenance, turnProvenance, type Sides } from "./extract-sides.ts";
 import {
   cleanFactText,
   collectProperNouns,
@@ -93,6 +96,29 @@ interface SpanSource {
   /** Heading whose subject is added to a bullet that does not name it (sections only). */
   heading?: string;
   provenance: (sig: Signature) => Provenance;
+  basis: CandidateBasis;
+}
+
+/**
+ * Headings under which a decision note explains rather than decides: the facts there are background,
+ * which a person may want to see but ingest never writes by itself.
+ */
+const BACKGROUND_HEADING = /^(?:\d+[.)]\s*)?(?:context|background|history|why|rationale|reasons?|reasoning|problem|motivation|situation|drivers?)\b/i;
+
+/** Sentences in an item from which it is read as running prose rather than a list entry. */
+const PROSE_SENTENCES = 3;
+
+/**
+ * How the note presents a section item (see Candidate.basis): a decision note's context is background;
+ * a paragraph of three or more sentences, or a release note's untitled opening text, is prose; the rest
+ * (bullets, short paragraphs, decisions, typed notes) is a record.
+ */
+function sectionBasis(note: NoteDoc, heading: string, item: string, part: "section" | "private"): CandidateBasis {
+  if (part === "private") return "record";
+  if (note.format === "decision-note" && BACKGROUND_HEADING.test(heading.trim())) return "background";
+  if (splitSentences(item).length >= PROSE_SENTENCES) return "prose";
+  if (note.format === "release-note" && heading === "") return "prose";
+  return "record";
 }
 
 /**
@@ -136,16 +162,21 @@ function addSpan(ctx: Context, span: string, src: SpanSource): void {
   const asOf = ctx.note.decidedAt ?? ctx.note.date;
   const starts = effectiveFrom(text, asOf);
   const { full, topic } = topical(ctx, text, src.heading);
+  const provenance = src.provenance(sig);
+  // Hearsay is second hand whoever passes it on; the other party talking about a third company is too.
+  const secondHand = isHearsay(span) || (provenance === "observed" && aboutThirdParty(span, ctx.sides, ctx.properNouns, ctx.note.title));
   ctx.kept.push({
     sig,
     candidate: {
       text: full,
-      provenance: src.provenance(sig),
+      provenance: secondHand ? "observed" : provenance,
       source: ctx.note.sourceId,
       asOf,
       ...(starts ? { effectiveFrom: starts } : {}),
       ...(topic ? { topic } : {}),
       origin: { ...src.origin, quote: src.quote },
+      basis: src.basis,
+      ...(secondHand ? { secondHand: true } : {}),
     },
   });
 }
@@ -172,19 +203,33 @@ function addSections(ctx: Context, sections: readonly NoteSection[], part: "sect
         ctx.skipped.push({ kind: byHeading, text: item.trim() });
         return;
       }
-      for (const sentence of joinPointingBack(splitSentences(item), (s) => isStatement(ctx, s))) {
+      const basis = sectionBasis(ctx.note, section.heading, item, part);
+      for (const sentence of joinPointingBack(splitSentences(item).flatMap((s) => answerAfterQuestion(ctx, s)), (s) => isStatement(ctx, s))) {
         for (const clause of splitClauses(sentence)) {
           addSpan(ctx, clause, {
             origin: { part, label: section.heading },
             quote: sentence,
             signal: "none",
             ...(part === "section" ? { heading: section.heading } : {}),
-            provenance: (sig) => (part === "private" ? "stated" : sectionProvenance(clause, sig, ctx.turns, ctx.sides)),
+            provenance: (sig) => (part === "private" ? "stated" : sectionProvenance(clause, sig, ctx.turns, ctx.sides, ctx.note.author)),
+            basis,
           });
         }
       }
     });
   }
+}
+
+/**
+ * "Wren asked whether hosts can say X; Alex said no, we cannot say it": a reported question and its
+ * answer in one sentence. The question is skipped like any question, and the answer is read on its own.
+ */
+function answerAfterQuestion(ctx: Context, sentence: string): string[] {
+  const at = sentence.indexOf("; ");
+  if (at < 0) return [sentence];
+  const [question, answer] = [sentence.slice(0, at), sentence.slice(at + 2)];
+  if (statementReason(withoutVersion(ctx, question)) !== "question" || statementReason(withoutVersion(ctx, answer)) === "question") return [sentence];
+  return [question, answer];
 }
 
 function speakerLabel(turn: TranscriptTurn, note: NoteDoc): string {
@@ -209,6 +254,7 @@ function addTranscript(ctx: Context): void {
           quote: sentence,
           signal: ctx.summaryValues ? "new-value" : "durable",
           provenance: () => provenance,
+          basis: "conversation",
         });
       }
     }

@@ -112,6 +112,13 @@ function privateSections(note: GranolaNote): NoteSection[] {
     .map((b) => ({ heading: b.heading, items: b.items.map((i) => i.text) }));
 }
 
+/** "Fiona Marsh <fiona@wellway.example>", or the bare address when there is no name. */
+function withAddress(name: string | null | undefined, email: string): string {
+  const n = cleanInline(name ?? "");
+  const e = cleanInline(email);
+  return n ? `${n} <${e}>` : e;
+}
+
 /** A Granola API note (already JSON-parsed) as a NoteDoc. */
 export function parseGranolaNote(json: unknown): NoteDoc {
   const parsed = GranolaNote.safeParse(singleNote(json));
@@ -144,6 +151,7 @@ export function parseGranolaNote(json: unknown): NoteDoc {
   }
   const owner = cleanInline(note.owner?.name ?? note.owner?.email ?? "");
   const attendees = (note.attendees ?? []).map((a) => cleanInline(a.name ?? a.email ?? "")).filter((a) => a !== "");
+  const people = [note.owner, ...(note.attendees ?? [])].flatMap((p) => (p?.email ? [withAddress(p.name, p.email)] : []));
   return {
     format: "granola-api",
     sourceId: granolaSourceId(note.id),
@@ -151,6 +159,7 @@ export function parseGranolaNote(json: unknown): NoteDoc {
     date,
     ...(owner ? { owner } : {}),
     attendees: [...new Set(attendees)],
+    ...(people.length > 0 ? { people } : {}),
     sections,
     privateNotes,
     transcript,

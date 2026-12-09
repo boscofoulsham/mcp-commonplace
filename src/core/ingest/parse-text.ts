@@ -118,6 +118,11 @@ const MONTH_DAY = new RegExp(`\\b${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:]
 // Day first, as written in the UK; a US-style note with the day under 13 would be misread, so the
 // hint on a bad date says which order is expected.
 const SLASH_DATE = /(?<![\d/])(\d{1,2})\/(\d{1,2})\/(\d{4})(?![\d/])/;
+// Day first with dots, as many European calendars write it ("24.11.2026"); four-digit year only, so a
+// version number ("2.3.1") is never a date.
+const DOT_DATE = /(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d|\.\d)/;
+// Year first with slashes ("2026/11/24"), as some exports write it.
+const YMD_SLASH = /(?<![\d/])(\d{4})\/(\d{1,2})\/(\d{1,2})(?![\d/])/;
 
 export interface DateMatch {
   day: number;
@@ -138,6 +143,10 @@ export function matchDate(s: string): DateMatch | null {
   if (md) found.push({ month: monthNumber(md[1]!), day: Number(md[2]), year: optionalNumber(md[3]), index: md.index, length: md[0].length });
   const sl = SLASH_DATE.exec(s);
   if (sl) found.push({ day: Number(sl[1]), month: Number(sl[2]), year: Number(sl[3]), index: sl.index, length: sl[0].length });
+  const dot = DOT_DATE.exec(s);
+  if (dot) found.push({ day: Number(dot[1]), month: Number(dot[2]), year: Number(dot[3]), index: dot.index, length: dot[0].length });
+  const ymd = YMD_SLASH.exec(s);
+  if (ymd) found.push({ year: Number(ymd[1]), month: Number(ymd[2]), day: Number(ymd[3]), index: ymd.index, length: ymd[0].length });
   found.sort((a, b) => a.index - b.index);
   return found[0] ?? null;
 }
@@ -195,11 +204,11 @@ export function parseDateIn(s: string, fileName: string): string | null {
 const WEEKDAY = /\b(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b\.?/gi;
 const CLOCK = /\b\d{1,2}(?:[:.]\d{2}){1,2}\s*(?:am|pm)?\b|\b\d{1,2}\s*(?:am|pm)\b/gi;
 const ZONE = /\b(?:gmt|bst|utc|cet|cest|est|edt|pst|pdt)(?:\s*[+-]\s*\d{1,2}(?::?\d{2})?)?\b/gi;
-const DATE_LINE_WORDS = /\b(?:date|meeting|released?|published|shipped|on|at|from|to|until|and)\b/gi;
+const DATE_LINE_WORDS = /\b(?:date|meeting|released?|published|shipped|on|at|from|to|until|and|the)\b/gi;
 
 /**
  * True when a line is only a date (with weekday, times, time zone and joining words such as
- * "Mon, 23 Nov 2026 · 09:30 to 10:00" or "Released on 3 December 2026"), so it can be read as the
+ * "Mon, 23 Nov 2026 \u00B7 09:30 to 10:00" or "Released on 3 December 2026"), so it can be read as the
  * note's date line rather than a statement that mentions a date.
  */
 export function isDateLine(line: string): boolean {
@@ -211,6 +220,43 @@ export function isDateLine(line: string): boolean {
     .replace(ZONE, " ")
     .replace(DATE_LINE_WORDS, " ");
   return !/[\p{L}\p{N}]/u.test(rest);
+}
+
+/** What may follow a note's date on its header line: a separator, a time or a list of who was there. */
+const AFTER_HEADER_DATE = /^(?:\s*$|\s*[,;|\u00B7\u2022(\u2013\u2014-]|\s+(?:at|from|with|by)\b|\s+\d{1,2}[:.]\d{2})/i;
+
+/**
+ * The date a header line opens with, and what follows it: "27 Nov 2026, Alex Example and Jonah Pike",
+ * "Tuesday 24 November 2026 at 15:00 with Fiona", "On 3 Dec 2026 - notes". Only a weekday or joining
+ * words may come before the date, and a separator, a time or "with"/"by" after it, so a sentence that
+ * starts with a date ("1 January 2027 is when the price rises") is not a header. Null otherwise.
+ */
+export function leadingDate(line: string): { match: DateMatch; rest: string } | null {
+  const m = matchDate(line);
+  if (!m) return null;
+  const before = line.slice(0, m.index).replace(WEEKDAY, " ").replace(DATE_LINE_WORDS, " ");
+  if (/[\p{L}\p{N}]/u.test(before)) return null;
+  const after = line.slice(m.index + m.length);
+  if (!AFTER_HEADER_DATE.test(after)) return null;
+  return { match: m, rest: after.replace(/^[\s,;|\u00B7\u2022\u2013\u2014-]+/, "").trim() };
+}
+
+/**
+ * The date of a header-like line (a date line, or a line that opens with a date as leadingDate reads
+ * it) as YYYY-MM-DD, or null when the line is not one or its date cannot be read in full (no year here
+ * or in the file name, or an impossible date): a header guess must never fail a note that may still
+ * have its date somewhere else.
+ */
+export function headerDate(line: string, fileName: string): { date: string; rest: string } | null {
+  const lead = leadingDate(line);
+  const m = lead?.match ?? (isDateLine(line) ? matchDate(line) : null);
+  if (!m) return null;
+  try {
+    return { date: resolveDate(m, fileName, line.slice(m.index, m.index + m.length)), rest: lead?.rest ?? "" };
+  } catch (e) {
+    if (e instanceof MemoryError) return null;
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -232,6 +278,39 @@ export function splitNames(value: string): string[] {
     .map((n) => n.trim())
     .filter((n) => n.length > 0);
   return [...new Set(names)];
+}
+
+/** A note after a name that marks the note's owner: "Alex Example (Me)", "Hana (host)". */
+const OWNER_MARK = /^(?:me|myself|you|owner|note owner|host|organiser|organizer|note taker|notes)$/i;
+
+/**
+ * An attendee list as names, with a bracketed note after a name read rather than kept: "Alex Example
+ * (Me), Fiona Marsh (Wellway)" gives the names "Alex Example" and "Fiona Marsh", and "Alex Example" as
+ * the owner because "(Me)" marks him. Email addresses are removed as splitNames does.
+ */
+export function readAttendees(value: string): { names: string[]; owner?: string } {
+  let owner: string | undefined;
+  const names: string[] = [];
+  for (const raw of splitNames(value)) {
+    const m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(raw);
+    const name = (m ? m[1]! : raw).trim();
+    if (name === "") continue;
+    if (m && OWNER_MARK.test(m[2]!.trim())) owner ??= name;
+    names.push(name);
+  }
+  return { names: [...new Set(names)], ...(owner ? { owner } : {}) };
+}
+
+/**
+ * True when every entry of a list reads as a person's name (one to four capitalised words, a bracketed
+ * note or address after it allowed): "Alex Example and Jonah Pike" is a list of people, "notes from
+ * Alex's catch-up" is not.
+ */
+export function isNameList(value: string): boolean {
+  const names = readAttendees(value).names;
+  const word = String.raw`\p{Lu}[\p{L}\p{M}'’.-]*`;
+  const person = new RegExp(String.raw`^${word}(?:\s+${word}){0,3}$`, "u");
+  return names.length > 0 && names.every((n) => person.test(n));
 }
 
 // ---------------------------------------------------------------------------

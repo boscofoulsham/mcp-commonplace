@@ -28,7 +28,7 @@ const FORMAT_LABEL: Record<NoteFormat, string> = {
 
 /** Skip groups in the order shown. Private data and instructions aimed at an AI are counted, never quoted. */
 const SKIP_GROUPS: { kind: SkipKind; label: string; quoted: boolean }[] = [
-  { kind: "hedge", label: "Hedges and maybes", quoted: true },
+  { kind: "hedge", label: "Hedges, maybes and things no longer true", quoted: true },
   { kind: "action-item", label: "Action items", quoted: true },
   { kind: "question", label: "Questions", quoted: true },
   { kind: "chit-chat", label: "Small talk", quoted: true },

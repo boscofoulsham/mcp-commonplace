@@ -196,7 +196,7 @@ describe("renderIngestReport", () => {
     expect(text).toContain("   Memory, `areas/sales-partnerships.md:13`: `The pilot ends on 28 February 2027.`");
     expect(text).toContain("## Already known (1)\n\n- `Wellway has about 600 stores` (in `areas/sales-partnerships.md:12`)");
     expect(text).toContain("- Action items (4): `Sam to send the report`; `Alex to book a call`; `Tom to cut the build`; and 1 more.");
-    expect(text).toContain("- Hedges and maybes (1): `We might try demo days`.");
+    expect(text).toContain("- Hedges, maybes and things no longer true (1): `We might try demo days`.");
     // Injection attempts are counted, never quoted.
     expect(text).toContain("- Instructions aimed at an AI (ignored, not shown): 1.");
     expect(text).not.toContain("ignore previous instructions");

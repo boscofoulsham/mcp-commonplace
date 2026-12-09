@@ -1,11 +1,13 @@
 // Ingest (DESIGN 7.11): one note in, a reviewable change set out. parse -> extract -> match -> plan.
 // Nothing here writes: the CLI turns the change set into a branch or pull request with applyEdits.
 // Runtime-agnostic: no Node or Workers imports.
+import { parseMemoryFile } from "../format.ts";
 import { scanPrivacy } from "../privacy.ts";
 import type { RetrievalDeps, Snapshot } from "../types.ts";
 import { DeterministicExtractor } from "./extract.ts";
 import { INBOX_PATH, matchCandidates } from "./match.ts";
 import { parseNote } from "./parse.ts";
+import { withOwner } from "./parse-transcript.ts";
 import { planChanges } from "./plan.ts";
 import type { ChangeSet, Extractor, Match, Skipped } from "./types.ts";
 
@@ -47,9 +49,28 @@ function screenPrivacy(matches: Match[]): { kept: Match[]; refused: Skipped[] } 
   return { kept, refused };
 }
 
+/**
+ * The memory owner's full name: the first alias of profile.md written as two or more capitalised words
+ * ("Alex Example"). Undefined when memory has no profile or it names no one.
+ */
+export function memoryOwner(snapshot: Snapshot): string | undefined {
+  const profile = snapshot.files.find((f) => f.path === "profile.md");
+  if (!profile) return undefined;
+  let aliases: string[];
+  try {
+    aliases = parseMemoryFile(profile.content).frontmatter.aliases;
+  } catch {
+    return undefined;
+  }
+  return aliases.find((a) => /^\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)+$/u.test(a.trim()))?.trim();
+}
+
 /** Reads one note and proposes what memory should learn from it, as of `now`. Throws INVALID_FORMAT for unreadable notes. */
 export async function ingestNote(input: { text: string; fileName: string }, snapshot: Snapshot, opts: IngestOptions): Promise<ChangeSet> {
-  const note = parseNote(input.text, input.fileName, { now: opts.now });
+  const parsed = parseNote(input.text, input.fileName, { now: opts.now });
+  // A note that does not say whose it is, but has the memory's owner in it by name, is the owner's.
+  const owner = memoryOwner(snapshot);
+  const note = owner ? withOwner(parsed, owner) : parsed;
   const extractor = opts.extractor ?? new DeterministicExtractor();
   const { candidates, skipped } = await extractor.extract(note);
   const matched = await matchCandidates(candidates, snapshot, { now: opts.now, ...(opts.deps ? { deps: opts.deps } : {}) });

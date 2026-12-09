@@ -91,7 +91,7 @@ describe("skipped passages", () => {
     const text = renderIngestReport(changeSet({ skipped }), { mode: "pull-request" });
     expect(text).not.toMatch(/depression|anxiety|demo days|send the report/);
     expect(text).toContain("- Said twice in the note: 1.");
-    expect(text).toContain("- Hedges and maybes: 1.");
+    expect(text).toContain("- Hedges, maybes and things no longer true: 1.");
     expect(text).toContain("- Action items: 1.");
   });
 
@@ -99,7 +99,7 @@ describe("skipped passages", () => {
     const text = renderIngestReport(changeSet({ skipped }), { mode: "dry-run" });
     expect(text).not.toMatch(/depression|anxiety/);
     expect(text).toContain("- Said twice in the note (1): 1 not shown.");
-    expect(text).toContain("- Hedges and maybes (1): `We might try demo days`.");
+    expect(text).toContain("- Hedges, maybes and things no longer true (1): `We might try demo days`.");
     expect(text).toContain("- Action items (1): `Sam to send the report`.");
   });
 
@@ -109,6 +109,6 @@ describe("skipped passages", () => {
       ...["One thing", "Two things", "Three things", "Four things"].map((text) => ({ text, kind: "hedge" as const })),
     ];
     const text = renderIngestReport(changeSet({ skipped: many }), { mode: "dry-run" });
-    expect(text).toContain("- Hedges and maybes (5): `One thing`; `Two things`; `Three things`; and 1 more, 1 not shown.");
+    expect(text).toContain("- Hedges, maybes and things no longer true (5): `One thing`; `Two things`; `Three things`; and 1 more, 1 not shown.");
   });
 });

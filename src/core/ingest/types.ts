@@ -37,6 +37,16 @@ export interface NoteDoc {
   decidedAt?: string;
   /** The note owner (the person whose memory this is, or who wrote the note). */
   owner?: string;
+  /**
+   * Who wrote the note's text, when the note says so and it may not be the owner: an email's sender
+   * ("Fiona Marsh <fiona@wellway.example>"). What the author writes takes the author's side.
+   */
+  author?: string;
+  /**
+   * Everyone the note gives an email address for, as "Name <email>", the owner first when known. Used
+   * only to tell the owner's side from the other party's by domain; `attendees` keeps the plain names.
+   */
+  people?: string[];
   attendees: string[];
   /** AI summary or the note body, by heading. */
   sections: NoteSection[];
@@ -74,7 +84,21 @@ export interface Candidate {
    */
   topic?: string;
   origin: CandidateOrigin;
+  /**
+   * How the note presents the fact, which decides how much the plan may do with it by itself:
+   * "record" (a summary bullet, a decision, a release item, the owner's typed notes), "conversation"
+   * (a transcript sentence), "prose" (running text such as a release announcement's paragraphs) or
+   * "background" (a decision note's context or reasons, history). Absent is read as "record".
+   */
+  basis?: CandidateBasis;
+  /**
+   * Set when the note passes the fact on second hand ("her contact told her", "apparently", the other
+   * party talking about a third company): it is observed and can never replace a memory line.
+   */
+  secondHand?: boolean;
 }
+
+export type CandidateBasis = "record" | "conversation" | "prose" | "background";
 
 /** Why a span of the note was not turned into a candidate. */
 export type SkipKind = "hedge" | "action-item" | "chit-chat" | "question" | "injection" | "privacy" | "too-short" | "duplicate-in-note";
@@ -102,6 +126,12 @@ export interface Match {
   memory?: MemoryRef;
   /** For "new": the file the fact should be appended to. */
   targetPath?: string;
+  /**
+   * For "new": what chose targetPath. "name": the fact names the file's subject (a person, project or
+   * alias); "entity": memory's lines in that file name the same people or things; "nearby": the
+   * closest memory lines are there; "word": a one-word common alias such as "hiring"; "none": no file fits.
+   */
+  targetBy?: "name" | "entity" | "nearby" | "word" | "none";
   /** Plain-English reason, shown to the reviewer. */
   reason: string;
   /** 0..1, how sure the matcher is; low-confidence updates are downgraded to contradictions for a human. */

@@ -69,6 +69,7 @@ describe("DeterministicExtractor basics", () => {
         source: "granola/not_Test0000000001",
         asOf: "2026-11-27",
         origin: { part: "section", label: "Recap", quote: "Wellway has about 600 stores across the UK" },
+        basis: "record",
       },
     ]);
   });

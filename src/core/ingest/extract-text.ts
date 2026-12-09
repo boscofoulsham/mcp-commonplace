@@ -256,9 +256,14 @@ const VERSION = /(?<![\w.])v?\d+(?:\.\d+)+(?![\w.])|(?<![\w.])v\d+(?![\w.])/i;
  * there is nothing that ties an item to one release.
  */
 export function releaseTopic(title: string): { topic: string; version: string } | undefined {
-  const topic = title.replace(RELEASE_TITLE_TAIL, "").trim();
-  const version = VERSION.exec(topic)?.[0];
-  return version ? { topic, version } : undefined;
+  const named = title.replace(RELEASE_TITLE_TAIL, "").trim();
+  const version = VERSION.exec(named)?.[0];
+  if (!version) return undefined;
+  // A tagline after a colon or an announcement ("Snoozly 1.9 is here: softer evenings") is not the
+  // release's name; it is cut when the part before it still names the version.
+  const head = named.split(/:\s|\s+(?:is here|is out|out now|has landed)\b/i)[0]!.trim();
+  const topic = head.includes(version) ? head.replace(/^what['’]s new in\s+/i, "") : named;
+  return { topic, version };
 }
 
 /** Words at the end of a heading that name the kind of section, not its subject ("App v2 status"). */

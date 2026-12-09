@@ -17,7 +17,7 @@ import {
 import { normalisePath } from "../paths.ts";
 import { isoDay } from "../temporal.ts";
 import { LIMITS, MemoryError, type FactLine, type ParsedMemoryFile, type Snapshot } from "../types.ts";
-import { hasDurableSignal, isOpinion } from "./extract-rules.ts";
+import { hasDurableSignal, hasLastingValue, isOpinion } from "./extract-rules.ts";
 import { INBOX_PATH } from "./match.ts";
 import type { Candidate, ChangeSet, Match, ProposedEdit } from "./types.ts";
 
@@ -115,6 +115,32 @@ function protectedReason(m: Match, path: string, old?: FactLine): string | undef
   return undefined;
 }
 
+/**
+ * Why a fact should not be edited in by itself because of where the note says it, or undefined. A
+ * decision note's background explains a decision rather than making one; a second-hand report is for
+ * a person to check. Both may be true and are listed, but ingest does not write them.
+ */
+function basisReason(c: Candidate): string | undefined {
+  if (c.basis === "background") return "It comes from the note's background, not its decision, so it is left for you.";
+  if (c.secondHand) return "The note passes it on second hand, so a person should check it before it is filed.";
+  return undefined;
+}
+
+/**
+ * Why a new fact may not be appended to the file the matcher chose, or undefined. The file must be
+ * chosen by more than a common word ("hiring"); a sentence from a conversation or from running prose
+ * must also give a lasting value (a number, an amount or a date), since talk and prose carry much
+ * passing detail that a summary bullet would have left out.
+ */
+function appendReason(m: Match, path: string): string | undefined {
+  if (m.targetBy === "word") return `It was matched to ${path} only by a common word, so a person should choose the file.`;
+  const loose = m.candidate.basis === "conversation" || m.candidate.basis === "prose";
+  if (loose && !hasLastingValue(ownWords(m.candidate))) {
+    return `It comes from ${m.candidate.basis === "conversation" ? "the conversation" : "running text"} and gives no number, amount or date, so add it to ${path} by hand if it is worth keeping.`;
+  }
+  return undefined;
+}
+
 /** The candidate's own words, without a heading or release name the extractor put in front. */
 function ownWords(c: Candidate): string {
   return c.topic && c.text.startsWith(`${c.topic}: `) ? c.text.slice(c.topic.length + 2) : c.text;
@@ -183,6 +209,11 @@ export function planChanges(matches: Match[], snapshot: Snapshot, opts: PlanOpti
       continue;
     }
     if (written.has(factKey(text))) continue;
+    const basis = basisReason(c);
+    if (basis) {
+      needsReview.push(withReason(m, basis));
+      continue;
+    }
 
     if (m.class === "update") {
       const ref = m.memory;
@@ -253,6 +284,11 @@ export function planChanges(matches: Match[], snapshot: Snapshot, opts: PlanOpti
     // A new line needs a lasting value, date or decision; "The onboarding screens were rebuilt again" may be passing detail.
     if (!hasDurableSignal(ownWords(c))) {
       needsReview.push(withReason(m, `It gives no number, date or decision, so it may be passing detail; add it to ${path} by hand if it is worth keeping.`));
+      continue;
+    }
+    const weak = appendReason(m, path);
+    if (weak) {
+      needsReview.push(withReason(m, weak));
       continue;
     }
     const line = buildLine(text, c, newLineMeta(c, opts.actor, today));

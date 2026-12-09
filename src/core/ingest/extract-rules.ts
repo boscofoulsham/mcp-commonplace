@@ -70,17 +70,22 @@ export function headingKind(heading: string, item: string): SkipKind | undefined
 const QUESTION =
   /\?|^(?:did|do|does|can|could|would|should|shall|is|are|whether|who|why|how|which)\b|\b(?:asked (?:whether|if)|wondered (?:whether|if)|open question|unresolved|unanswered|to be confirmed)\b/i;
 
-const SMALL_TALK =
-  /^(?:sorry|apologies)\b|\b(?:weekend|weather|rain(?:ing|y)?|sunny|snow(?:ing)?|traffic|commute|train home|mulled wine|mince pies?|christmas market|coffee|lunch|birthday|football|lol|haha|moan(?:ing)?|nightmare|errands?|dry cleaning|how are you|how was|happy (?:friday|monday|new year)|sorry (?:i['’]m|we['’]re|for|if|about)|thanks? (?:you )?for (?:making|having|joining|your time)|nice to (?:meet|see)|good to (?:see|hear)|have a (?:good|great|nice|lovely)|speak soon|talk soon|congratulations|congrats|survived?|(?:have|need|got) to (?:run|go|dash|jump))\b/i;
+/** Openers and closers of a conversation: they decide on their own, whatever else the span says. */
+const SMALL_TALK_OPENERS =
+  /^(?:sorry|apologies)\b|\b(?:apologi[sz](?:ed|es|ing)|lol|haha|how are you|how was|happy (?:friday|monday|new year)|sorry (?:i['’]m|we['’]re|for|if|about)|thanks? (?:you )?for (?:making|having|joining|your time)|nice to (?:meet|see)|good to (?:see|hear)|have a (?:good|great|nice|lovely)|speak soon|talk soon|congratulations|congrats|(?:have|need|got) to (?:run|go|dash|jump))\b/i;
+
+/** Everyday topics of small talk; they decide only when the span has no fact at its core (see FACT_CORE). */
+const SMALL_TALK_TOPICS =
+  /\b(?:weekend|weather|rain(?:ing|y)?|sunny|snow(?:ing)?|traffic|commute|train home|mulled wine|mince pies?|christmas market|coffee|lunch|birthday|football|moan(?:ing)?|nightmare|errands?|dry cleaning|survived?)\b/i;
 
 /**
  * Personal small talk that can carry numbers ("my knee is wrecked after a five a side tournament",
- * "her train sat outside Clapham for twenty minutes"): sport, someone's health, getting to the
- * meeting, the call's own connection and office housekeeping. None of it is a lasting fact about
- * the business, and someone's health does not belong in shared memory anyway.
+ * "I've got my 10k on Sunday", "I'm on holiday from the 14th"): sport, holidays, someone's health,
+ * getting to the meeting, the call's own connection and office housekeeping. None of it is a lasting
+ * fact about the business, and someone's health does not belong in shared memory anyway.
  */
 const PERSONAL_TALK =
-  /\b(?:tournament|five[- ]a[- ]side|park ?run|marathon|half marathon|knee|ankle|hamstring|sprain(?:ed)?|injur(?:y|ed)|hangover|hung ?over|off sick|called in sick|feeling (?:ill|sick|unwell|rough)|(?:a|the) (?:cold|flu)|(?:my|his|her|their|the) (?:train|bus|tube|flight) (?:was |got |sat |is )?(?:late|delayed|cancell?ed|stuck|sat)|running late|wi-?fi|dial(?:l)?ed in|dropped off the call|on mute|bad line|can you hear me|office plants?|watering|kettle|dishwasher|biscuits)\b/i;
+  /\b(?:tournament|five[- ]a[- ]side|park ?run|marathon|half marathon|(?:my|his|her|their|a) \d+\s?k\b|\d+\s?k (?:run|race|relay)|relay team|long run|training for|panick(?:ing|ed)|joked|on holiday|holiday from|annual leave|half term|knee|ankle|hamstring|sprain(?:ed)?|injur(?:y|ed)|hangover|hung ?over|off sick|called in sick|feeling (?:ill|sick|unwell|rough)|(?:a|the) (?:cold|flu)|(?:my|his|her|their|the) (?:train|bus|tube|flight) (?:was |got |sat |is )?(?:late|delayed|cancell?ed|stuck|sat)|running late|wi-?fi|dial(?:l)?ed in|dropped off the call|on mute|bad line|can you hear me|office plants?|watering|kettle|dishwasher|biscuits)\b/i;
 
 /**
  * A line about the note itself rather than the world: who wrote it and when ("Written: 28 November
@@ -98,7 +103,7 @@ const META_TALK =
 
 /** Marketing and enthusiasm; only skipped when nothing hard (a number or date) comes with it. */
 const HYPE =
-  /!|\b(?:best (?:ever|yet)|game[- ]?chang\w*|revolutionary|amazing|incredible|awesome|thrilled|delighted|excited|loves?|loving|world[- ]class|magical|stunning|epic)\b/i;
+  /!|\b(?:say hello to|most (?:loved|exciting|requested|anticipated)|(?:update|release|version) yet|best (?:ever|yet)|game[- ]?chang\w*|revolutionary|amazing|incredible|awesome|thrilled|delighted|excited|loves?|loving|world[- ]class|magical|stunning|epic)\b/i;
 
 const TASK_VERBS =
   "send|resend|share|email|call|ring|chase|check|ask|follow up|book|schedule|set up|draft|write up|review|circulate|prepare|look into|find out|remind|ping|loop in|get|add|put|confirm|sort out|reach out|forward|introduce|organise|arrange|update";
@@ -133,7 +138,7 @@ const HEDGE_RULES: readonly RegExp[] = [
   /\b(?:undecided|tbc|tbd|unconfirmed|tentative(?:ly)?|provisional(?:ly)?)\b/i,
   /\bno (?:commitment|promises?|decision)\b/i,
   /\b(?:not to be counted on|(?:wouldn['’]t|don['’]t|can['’]t|not) count on it)\b/i,
-  /\b(?:hop(?:e|es|ing) to|considering|exploring|thinking about)\b/i,
+  /\b(?:hop(?:e|es|ing) to|(?:we|i) hope|considering|exploring|thinking about)\b/i,
   // The speaker says the figure was not checked: "I have not recounted", "nobody has verified it".
   /\b(?:have not|haven['’]t|has not|hasn['’]t|nobody has|no one has|not been)\s+(?:re)?(?:counted|recounted|checked|verified|refreshed|confirmed)\b/i,
 ];
@@ -203,9 +208,40 @@ export function isQuestion(text: string): boolean {
   return QUESTION.test(t) || PROMPT.test(t);
 }
 
+/**
+ * Runs of capitalised words ("Rain & Kettle Studios") and capitalised words after the first ("Wi-Fi")
+ * are names: a small-talk word inside a name is the name, not small talk, so names are blanked before
+ * the topic lists are read.
+ */
+function withoutNames(text: string): string {
+  return text
+    .replace(/\p{Lu}[\p{L}\p{N}'’-]*(?:\s+(?:&\s+|and\s+)?\p{Lu}[\p{L}\p{N}'’-]*)+/gu, "Name")
+    .replace(/(?<=\S\s+)\p{Lu}[\p{L}\p{N}'’-]*/gu, "Name");
+}
+
+/**
+ * The core of a fact: an amount or a share, or a statement that something now is or does something
+ * ("the soundscapes now work offline", "is now on by default"). Such a span is not small talk because
+ * a small-talk word sits in a clause beside it ("because Wi-Fi in the spare room has a mind of its own").
+ */
+const FACT_CORE = /[£$€]\s?\d|\d\s?(?:%|per\s?cent\b|percent\b)|\bnow\s+(?:[a-z]+\s+)?(?:works?|arrives?|is|are|has|have|shows?|supports?|lets?|runs?|costs?|starts?|opens?)\b|\b(?:is|are) now\b|\bby default\b/i;
+
 export function isSmallTalk(text: string): boolean {
   const t = text.trim();
-  return SMALL_TALK.test(t) || PERSONAL_TALK.test(t) || NOTE_METADATA.test(t) || META_TALK.test(t) || (HYPE.test(t) && !hasHardSignal(t));
+  if (SMALL_TALK_OPENERS.test(t) || NOTE_METADATA.test(t) || META_TALK.test(t) || (HYPE.test(t) && !hasHardSignal(t))) return true;
+  const named = withoutNames(t);
+  return (SMALL_TALK_TOPICS.test(named) || PERSONAL_TALK.test(named)) && !FACT_CORE.test(t);
+}
+
+/**
+ * A state that no longer holds or an option not taken ("App v2 was first planned for 16 June 2026",
+ * "Option B, launch on 16 February 2027, was rejected"): memory should learn what is true now.
+ */
+const NOT_CURRENT =
+  /\b(?:was|were) (?:first|originally|initially) (?:planned|set|due|scheduled|meant|expected)\b|\b(?:originally|initially|at first|previously|used to be)\b|\b(?:was|were|is|are|been) (?:rejected|ruled out|turned down|not chosen|dropped as an option)\b|[:,]\s*rejected\b/i;
+
+export function isNotCurrent(text: string): boolean {
+  return NOT_CURRENT.test(text);
 }
 
 /**
@@ -226,8 +262,23 @@ export function statementReason(text: string): SkipKind | undefined {
   if (isQuestion(text)) return "question";
   if (isSmallTalk(text)) return "chit-chat";
   if (isActionItem(text)) return "action-item";
-  if (isHedge(text)) return "hedge";
+  if (isHedge(text) || isNotCurrent(text)) return "hedge";
   return undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Second-hand reports
+// ---------------------------------------------------------------------------
+
+/**
+ * Hearsay: the note passes on what an unnamed or indirect source said ("I heard", "her regional contact
+ * told her", "someone told me", "apparently", "word is"). The fact is observed and never replaces memory.
+ */
+const HEARSAY =
+  /\b(?:i|we|she|he|they)(?:['’]ve| have| had)? heard\b(?! back\b)|\bheard (?:that|from|it|on the)\b|\b(?:someone|somebody|people|word|a (?:contact|friend|source|colleague)|(?:my|our|his|her|their|a) (?:\w+ )?(?:contact|friend|source|mate|colleague)s?)\b[^.;]{0,40}?\b(?:told|tells|says|said|say|reckons?|mentioned)\b|\b(?:apparently|reportedly|allegedly|supposedly|rumou?red|rumou?rs?|grapevine|second[- ]hand)\b|\bi['’]m told\b|\bword is\b/i;
+
+export function isHearsay(text: string): boolean {
+  return HEARSAY.test(text);
 }
 
 /**

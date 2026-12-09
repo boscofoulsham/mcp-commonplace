@@ -3,7 +3,7 @@
 // Runtime-agnostic: no Node or Workers imports.
 import { MemoryError } from "../types.ts";
 import type { NoteDoc, Side, TranscriptTurn } from "./types.ts";
-import { baseName, cleanInline, dateFromFileName, isDateLine, matchDate, parseDateIn, parseField, sanitiseBody, slugify, splitNames } from "./parse-text.ts";
+import { baseName, cleanInline, dateFromFileName, headerDate, isDateLine, isNameList, matchDate, parseDateIn, parseField, readAttendees, sanitiseBody, slugify } from "./parse-text.ts";
 
 const TIME = String.raw`(?:\[(\d{1,2}:\d{2}(?::\d{2})?)\]|\((\d{1,2}:\d{2}(?::\d{2})?)\)|(\d{1,2}:\d{2}(?::\d{2})?))`;
 // "Me", "Them", or a name of up to five words: capitalised words, name particles, or a number ("Speaker 2")
@@ -60,7 +60,8 @@ export function matchTurn(line: string): TurnStart | null {
   return null;
 }
 
-function sameName(a: string, b: string): boolean {
+/** True when two names are the same person: equal, or a first name alone against the full name. */
+export function sameName(a: string, b: string): boolean {
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
   const x = norm(a);
   const y = norm(b);
@@ -77,6 +78,23 @@ export function sideOf(label: string, owner: string | undefined): Side {
   if (l === "them") return "them";
   if (!owner) return "unknown";
   return sameName(label, owner) ? "me" : "them";
+}
+
+/**
+ * The note with `owner` as its owner when it names none but one of its speakers or attendees is that
+ * person by name ("Alex:" in a transcript whose memory belongs to Alex Example): turns whose side was
+ * unknown are then decided against the owner, as a "Me = Alex" header would have done. Unchanged otherwise.
+ */
+export function withOwner(note: NoteDoc, owner: string): NoteDoc {
+  if (note.owner) return note;
+  const present = [...note.attendees, ...note.transcript.flatMap((t) => (t.speaker ? [t.speaker] : []))];
+  const label = present.find((n) => sameName(n.replace(/\s*<[^>]*>\s*$/, ""), owner));
+  if (!label) return note;
+  return {
+    ...note,
+    owner,
+    transcript: note.transcript.map((t) => (t.side === "unknown" && t.speaker ? { ...t, side: sideOf(t.speaker, owner) } : t)),
+  };
 }
 
 /**
@@ -128,7 +146,24 @@ interface Header {
   title?: string;
   date?: string;
   owner?: string;
+  /** An owner marked in the attendee list ("Alex Example (Me)"); an Owner field wins over it. */
+  markedOwner?: string;
   attendees: string[];
+}
+
+const DATE_KEYS = new Set(["date", "meeting date", "call date", "when", "dated", "date and time"]);
+
+/** A header line that opens with the date ("24/11/2026, Alex and Fiona"): its date, and the names after it. */
+function readHeaderLine(line: string, header: Header, fileName: string): boolean {
+  const found = headerDate(line, fileName);
+  if (!found) return false;
+  header.date = found.date;
+  if (found.rest !== "" && isNameList(found.rest)) {
+    const { names, owner } = readAttendees(found.rest);
+    header.attendees.push(...names);
+    header.markedOwner ??= owner;
+  }
+  return true;
 }
 
 /** Title, date, owner and attendees from the lines before the first turn. */
@@ -145,10 +180,14 @@ function readHeader(lines: string[], fileName: string): Header {
     }
     const field = parseField(line);
     if (field && OWNER_KEYS.has(field.key)) header.owner = field.value;
-    else if (field && ATTENDEE_KEYS.has(field.key)) header.attendees = splitNames(field.value);
-    else if (field && field.key === "title") header.title = field.value;
-    else if (field && field.key === "date") header.date = parseDateIn(field.value, fileName) ?? header.date;
+    else if (field && ATTENDEE_KEYS.has(field.key)) {
+      const { names, owner } = readAttendees(field.value);
+      header.attendees = names;
+      header.markedOwner ??= owner;
+    } else if (field && field.key === "title") header.title = field.value;
+    else if (field && DATE_KEYS.has(field.key)) header.date = parseDateIn(field.value, fileName) ?? header.date;
     else if (header.date === undefined && isDateLine(line)) header.date = parseDateIn(line, fileName)!;
+    else if (header.date === undefined && readHeaderLine(line, header, fileName)) continue;
     else if (header.title === undefined) {
       header.title = line;
       header.date ??= dateInTitle(line, fileName);
@@ -162,6 +201,7 @@ export function parseTranscriptNote(text: string, fileName: string): NoteDoc {
   const lines = sanitiseBody(text).split("\n");
   const first = lines.findIndex((l) => matchTurn(cleanInline(l)) !== null);
   const header = readHeader(first < 0 ? lines : lines.slice(0, first), fileName);
+  header.owner ??= header.markedOwner;
   const transcript = parseTurns(first < 0 ? [] : lines.slice(first), header.owner);
   if (transcript.length === 0) {
     throw new MemoryError("INVALID_FORMAT", "The transcript has no speaker turns.", {

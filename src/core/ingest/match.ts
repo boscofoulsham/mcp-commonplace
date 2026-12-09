@@ -996,6 +996,15 @@ function classify(c: Candidate, ctx: CandidateContext, comparisons: Comparison[]
     if (!target.doc.tag) {
       return { ...base, class: "contradiction", reason: `${diff} The memory line has no provenance tag, so it cannot be superseded automatically.` };
     }
+    // A note that only says "not" against a line, with no value of its own ("the receipts are not all in
+    // Dext yet" against "receipts go through Dext"), gives nothing to replace the line with.
+    if (target.values.relation !== "conflict") {
+      return { ...base, class: "contradiction", reason: `${diff} The note only negates the memory line and gives no new value, so a person should decide.` };
+    }
+    // Something passed on second hand ("her contact told her") is worth a look, never a replacement.
+    if (c.secondHand) {
+      return { ...base, class: "contradiction", reason: `${diff} The note passes this on second hand, so it cannot replace what memory says; a person should check it.` };
+    }
     // An opinion or preference (a goal, a "wants") on either side is not a value that simply changed.
     if (opinion || target.opinion) {
       return { ...base, class: "contradiction", reason: `${diff} It is an opinion, preference or goal rather than a plain value, so a person should decide.` };
@@ -1047,7 +1056,7 @@ function classify(c: Candidate, ctx: CandidateContext, comparisons: Comparison[]
 
   const fit = chooseTarget(c, comparisons, index, entitiesOf(c.text, index.known));
   const closest = comparisons.reduce((m, x) => Math.max(m, x.lexical, x.subject), 0);
-  return { candidate: c, class: "new", targetPath: fit.path, reason: `Nothing in memory says this. ${fit.why}`, confidence: round(1 - closest) };
+  return { candidate: c, class: "new", targetPath: fit.path, targetBy: fit.by, reason: `Nothing in memory says this. ${fit.why}`, confidence: round(1 - closest) };
 }
 
 /**
@@ -1064,8 +1073,10 @@ function classify(c: Candidate, ctx: CandidateContext, comparisons: Comparison[]
  *    such words appear in ordinary sentences, so they count only when nothing better fits.
  * 5. Else topics/inbox.md, for a person to file.
  */
-function chooseTarget(c: Candidate, comparisons: Comparison[], index: MemoryIndex, names: Set<string>): { path: string; why: string } {
-  const byName = (strong: boolean): { path: string; why: string } | undefined => {
+type TargetBy = NonNullable<Match["targetBy"]>;
+
+function chooseTarget(c: Candidate, comparisons: Comparison[], index: MemoryIndex, names: Set<string>): { path: string; why: string; by: TargetBy } {
+  const byName = (strong: boolean): { path: string; why: string; by: TargetBy } | undefined => {
     const named: { path: string; labels: string[] }[] = [];
     for (const info of index.files.values()) {
       const labels = info.names.filter((n) => n.strong === strong && n.re.test(c.text)).map((n) => n.label);
@@ -1082,7 +1093,7 @@ function chooseTarget(c: Candidate, comparisons: Comparison[], index: MemoryInde
         longest(b.labels) - longest(a.labels) ||
         a.path.localeCompare(b.path),
     )[0];
-    return top && { path: top.path, why: `Proposed for ${top.path} because it mentions ${top.labels.map((l) => `"${l}"`).join(" and ")}.` };
+    return top && { path: top.path, by: strong ? "name" : "word", why: `Proposed for ${top.path} because it mentions ${top.labels.map((l) => `"${l}"`).join(" and ")}.` };
   };
   const strong = byName(true);
   if (strong) return strong;
@@ -1093,13 +1104,13 @@ function chooseTarget(c: Candidate, comparisons: Comparison[], index: MemoryInde
     for (const [path, n] of byPath) votes.set(path, (votes.get(path) ?? 0) + n);
   }
   const voted = [...votes].sort((a, b) => b[1] - a[1] || depth(b[0]) - depth(a[0]) || a[0].localeCompare(b[0]))[0];
-  if (voted) return { path: voted[0], why: `Proposed for ${voted[0]}, where memory already talks about the people or things it names.` };
+  if (voted) return { path: voted[0], by: "entity", why: `Proposed for ${voted[0]}, where memory already talks about the people or things it names.` };
   const near = comparisons
     .map((x, rank) => ({ x, rank }))
     .filter(({ x }) => x.shared >= TARGET_MIN_SHARED || (x.sharedEntity && x.shared >= 1))
     .sort((a, b) => Number(b.x.sharedEntity) - Number(a.x.sharedEntity) || b.x.shared - a.x.shared || a.rank - b.rank)[0];
-  if (near) return { path: near.x.doc.path, why: `Proposed for ${near.x.doc.path}, where the closest memory lines are.` };
-  return byName(false) ?? { path: INBOX_PATH, why: `No file fits it; ${INBOX_PATH} is suggested.` };
+  if (near) return { path: near.x.doc.path, by: "nearby", why: `Proposed for ${near.x.doc.path}, where the closest memory lines are.` };
+  return byName(false) ?? { path: INBOX_PATH, by: "none", why: `No file fits it; ${INBOX_PATH} is suggested.` };
 }
 
 /**

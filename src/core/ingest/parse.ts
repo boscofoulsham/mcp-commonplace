@@ -5,8 +5,9 @@ import { MemoryError } from "../types.ts";
 import type { NoteDoc, NoteFormat } from "./types.ts";
 import { looksLikeGranola, parseGranolaNote } from "./parse-granola.ts";
 import { parseMarkdownNote } from "./parse-markdown.ts";
-import { classifyLine, cleanInline, normaliseText, parseField, sanitiseBody } from "./parse-text.ts";
+import { classifyLine, cleanInline, headerDate, normaliseText, parseField, sanitiseBody } from "./parse-text.ts";
 import { matchTurn, parseTranscriptNote } from "./parse-transcript.ts";
+import { readEmailHeader } from "./parse-email.ts";
 
 /** Largest note accepted, in UTF-8 bytes (1 MiB). A meeting transcript of several hours is well under this. */
 export const MAX_NOTE_BYTES = 1024 * 1024;
@@ -14,6 +15,13 @@ export const MAX_NOTE_BYTES = 1024 * 1024;
 const RELEASE_TITLE = /\brelease notes?\b|\bchangelog\b|\bwhat['\u2019]?s new\b/i;
 const RELEASE_HEADINGS = new Set(["what's new", "what\u2019s new", "new", "new features", "fixed", "fixes", "bug fixes", "improved", "improvements", "changes"]);
 const VERSION_LINE = /\bversion\s*:?\s*v?\d+(?:\.\d+)+\b|^v\d+(?:\.\d+)+\b/i;
+/**
+ * A title that announces a release of a named product: a capitalised name, a version, and a release
+ * word ("Snoozly 1.9 is here", "Snoozly 2.4 update", "What's new in Snoozly 3.0"). "Planning the 2.4
+ * release" names no product before its version, so it stays a meeting note.
+ */
+const PRODUCT_VERSION = /\p{Lu}[\p{L}\p{N}]*\s+v?\d+(?:\.\d+)+\b/u;
+const RELEASE_WORDS = /\b(?:is here|is out|out now|(?:now )?available(?: now)?|update|released?|launch(?:es|ed)?|new in)\b/i;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -88,8 +96,20 @@ function isDecisionNote(s: Shape): boolean {
 }
 
 function isReleaseNote(s: Shape): boolean {
-  if (RELEASE_TITLE.test(s.title ?? "")) return true;
+  const title = s.title ?? "";
+  if (RELEASE_TITLE.test(title) || (PRODUCT_VERSION.test(title) && RELEASE_WORDS.test(title))) return true;
   return s.version && [...s.headingKeys].some((k) => RELEASE_HEADINGS.has(k));
+}
+
+/**
+ * Plain paragraphs under a date header ("27 Nov 2026, Alex and Jonah" then the notes): a note typed
+ * without markdown. The date must be written in full in the first lines, so a stray sentence is not
+ * taken for a note.
+ */
+function datedProse(text: string, shape: Shape): boolean {
+  if (shape.content < 2) return false;
+  const top = sanitiseBody(text).split("\n").map((l) => cleanInline(l)).filter((l) => l !== "").slice(0, 3);
+  return top.some((l) => headerDate(l, "") !== null);
 }
 
 /** The format plus, for JSON, the parsed value, so parseNote does not parse twice. */
@@ -120,11 +140,14 @@ function classify(text: string): { format: NoteFormat; json?: unknown } {
     }
   }
 
-  const shape = shapeOf(sanitiseBody(trimmed));
+  // A saved email is read by the markdown reader whatever its body looks like, so its headers are kept.
+  const email = readEmailHeader(trimmed);
+  const shape = shapeOf(sanitiseBody(email ? email.body.join("\n") : trimmed));
+  if (email) return { format: isDecisionNote(shape) ? "decision-note" : isReleaseNote(shape) ? "release-note" : "granola-markdown" };
   if (isTranscript(shape)) return { format: "transcript" };
   if (isDecisionNote(shape)) return { format: "decision-note" };
   if (isReleaseNote(shape)) return { format: "release-note" };
-  if (shape.headings > 0 || shape.bullets > 0) return { format: "granola-markdown" };
+  if (shape.headings > 0 || shape.bullets > 0 || datedProse(trimmed, shape)) return { format: "granola-markdown" };
   throw invalid(
     "Could not tell what kind of note this is.",
     'Use a Granola note (JSON or copied Markdown with headings and bullets), a transcript with "Me:"/"Them:" or name labels, a release note or a decision note.',

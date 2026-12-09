@@ -12,8 +12,11 @@
 //     side, so an AI summary of what the other party said stays observed.
 //  5. A bullet whose subject is a person or organisation known to be on the other side (a "them"
 //     speaker, or an attendee whose email domain differs from the owner's) is observed.
-//  6. Everything else is stated: summaries, release notes and decision notes are written by the
-//     owner's side, and an internal meeting has no other party.
+//  6. A note someone else wrote (an email from the other party) is observed; everything else is
+//     stated: summaries, release notes and decision notes are written by the owner's side, and an
+//     internal meeting has no other party.
+// Separately, aboutThirdParty marks what the other party says about a company that is neither theirs
+// nor ours as second hand (see Candidate.secondHand).
 // Runtime-agnostic: no Node or Workers imports.
 import type { Provenance } from "../types.ts";
 import type { NoteDoc, TranscriptTurn } from "./types.ts";
@@ -27,6 +30,9 @@ export interface Sides {
   other: Set<string>;
   /** Display names of everyone in the note, for label and tail stripping. */
   names: Set<string>;
+  /** Organisations by email domain ("wellway"), on the owner's side and on the other side. */
+  ownerOrgs: Set<string>;
+  otherOrgs: Set<string>;
 }
 
 /** Free-mail domains say nothing about an organisation. */
@@ -45,6 +51,13 @@ export function parsePerson(raw: string): Person {
   return { ...(name ? { name } : {}), ...(domain ? { domain } : {}) };
 }
 
+/** The owner with the domain of their address in `people` when the owner field gives only a name. */
+function withDomain(me: Person, people: readonly string[] | undefined): Person {
+  if (me.domain || !me.name) return me;
+  const match = (people ?? []).map(parsePerson).find((p) => p.name?.toLowerCase() === me.name!.toLowerCase());
+  return match?.domain ? { ...me, domain: match.domain } : me;
+}
+
 function addName(set: Set<string>, name: string | undefined): void {
   if (!name) return;
   const full = name.trim().toLowerCase();
@@ -58,18 +71,26 @@ export function buildSides(note: NoteDoc): Sides {
   const owner = new Set<string>();
   const other = new Set<string>();
   const names = new Set<string>();
-  const me = note.owner ? parsePerson(note.owner) : {};
+  const ownerOrgs = new Set<string>();
+  const otherOrgs = new Set<string>();
+  const me = note.owner ? withDomain(parsePerson(note.owner), [...note.attendees, ...(note.people ?? [])]) : {};
   addName(owner, me.name);
   addName(names, me.name);
   const ownerDomain = me.domain && !PERSONAL_DOMAINS.has(me.domain) ? me.domain : undefined;
-  if (ownerDomain) owner.add(ownerDomain);
-  for (const raw of note.attendees) {
+  if (ownerDomain) {
+    owner.add(ownerDomain);
+    ownerOrgs.add(ownerDomain);
+  }
+  for (const raw of [...note.attendees, ...(note.people ?? []), ...(note.author ? [note.author] : [])]) {
     const p = parsePerson(raw);
     addName(names, p.name);
     if (!p.domain || !ownerDomain) continue;
     const side = p.domain === ownerDomain ? owner : other;
     addName(side, p.name);
-    if (side === other && !PERSONAL_DOMAINS.has(p.domain)) other.add(p.domain);
+    if (side === other && !PERSONAL_DOMAINS.has(p.domain)) {
+      other.add(p.domain);
+      otherOrgs.add(p.domain);
+    }
   }
   for (const turn of note.transcript) {
     addName(names, turn.speaker);
@@ -83,7 +104,7 @@ export function buildSides(note: NoteDoc): Sides {
       other.delete(n);
     }
   }
-  return { owner, other, names };
+  return { owner, other, names, ownerOrgs, otherOrgs };
 }
 
 export function partyOf(name: string, sides: Sides): Party {
@@ -145,7 +166,8 @@ export function sectionProvenance(
   text: string,
   sig: Signature,
   turns: readonly { turn: TranscriptTurn; sig: Signature }[],
-  sides: Sides
+  sides: Sides,
+  author?: string
 ): Provenance {
   const attributed = attributedProvenance(text, sides);
   if (attributed) return attributed;
@@ -160,5 +182,48 @@ export function sectionProvenance(
     }
   }
   if (best) return turnProvenance(best, sides);
-  return subjectProvenance(text, sides) ?? "stated";
+  return subjectProvenance(text, sides) ?? authorProvenance(sides, author) ?? "stated";
+}
+
+/**
+ * Rule 6 for a note someone else wrote (an email from the other party): their text is observed. The
+ * author is on the other side by name or domain, or, once the owner is known, simply by not being the owner.
+ */
+function authorProvenance(sides: Sides, author: string | undefined): Provenance | undefined {
+  if (!author) return undefined;
+  const p = parsePerson(author);
+  const party = p.name ? partyOf(p.name, sides) : "unknown";
+  if (party !== "unknown") return partyProvenance(party);
+  if (p.domain && sides.otherOrgs.has(p.domain)) return "observed";
+  return sides.owner.size > 0 ? "observed" : undefined;
+}
+
+/** Lower-case letters and digits only: "Crumb & Kettle" and "crumbkettle" compare equal. */
+function squash(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** "Wren said (that) " and similar openers, so the subject of what was reported can be read. */
+const REPORTED_LEAD = new RegExp(`^(?:[Tt]he )?${NAME}(?: team)? ${REPORT_VERB}(?: that)?\\s+`);
+/** A run of capitalised words, joined by "&" or "and": "Nodlo", "Crumb & Kettle", "Late Lamp Audio". */
+const LEADING_NAME = /^(\p{Lu}[\p{L}\p{N}'’-]*(?:\s+(?:&\s+|and\s+)?\p{Lu}[\p{L}\p{N}'’-]*)*)/u;
+
+/**
+ * True when an observed span is about a company that is neither the other party's nor ours: "Wren said
+ * Nodlo's Plus plan is £5.99" on a call with Late Lamp Audio. The speaker is passing it on, so it is
+ * second hand. Decided only when the other party's organisation is known (an email domain), and only
+ * for a subject that is a proper noun of the note and not a person in it or a word of its title.
+ */
+export function aboutThirdParty(text: string, sides: Sides, properNouns: ReadonlySet<string>, title: string): boolean {
+  if (sides.otherOrgs.size === 0) return false;
+  const rest = text.replace(REPORTED_LEAD, "");
+  const name = LEADING_NAME.exec(rest)?.[1]?.replace(/['’]s$/, "");
+  if (!name) return false;
+  const words = name.split(/\s+/).filter((w) => w !== "&" && w !== "and");
+  if (!words.every((w) => properNouns.has(w.toLowerCase().replace(/['’]s$/, "")))) return false;
+  if (words.some((w) => partyOf(w, sides) !== "unknown")) return false;
+  const key = squash(name);
+  if (key.length < 3 || squash(title).includes(key)) return false;
+  const known = [...sides.ownerOrgs, ...sides.otherOrgs];
+  return !known.some((org) => org.startsWith(key) || key.startsWith(org));
 }
