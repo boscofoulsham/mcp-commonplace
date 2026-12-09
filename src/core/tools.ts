@@ -286,7 +286,18 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
       const announced = !prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start);
       // A planned line replaces a value of one key: it must carry the same key as the line it supersedes.
       const sameKey = line.key === (prev.supersedes ? pred?.key : prev.key);
-      if (unchanged && announced && sameKey) continue;
+      if (unchanged && announced && sameKey) {
+        if (line.key && line.key !== prev.key) {
+          const clash = next.find((f) => f.key === line.key && f.id !== line.id && f.id !== prev.supersedes && isLiveAt(f, asOf));
+          if (clash) {
+            throw new MemoryError("INVALID_FORMAT", `${path}: renaming this planned change to key ${line.key} would clash with ${clash.id}, which already holds it.`, {
+              hint: "Pick a key no other current line holds, or supersede that line instead.",
+              details: { path, line_id: line.id, key: line.key, clash: clash.id },
+            });
+          }
+        }
+        continue;
+      }
       if (unchanged && announced) {
         throw new MemoryError("INVALID_FORMAT", `${path}: ${line.id} is planned to replace ${prev.supersedes} and must keep the same key (${pred?.key ?? "none"}).`, {
           hint: "Change the key on both lines in the same edit, or leave both as they are.",
@@ -308,7 +319,9 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
     const field = line.from ? "from" : "at";
     const what = prev ? `line ${line.id} (line ${line.line}) would start on` : `new line ${line.id} (line ${line.line}) starts on`;
     throw new MemoryError("INVALID_FORMAT", `${path}: ${what} ${field}:${start}, after today (${asOf}).`, {
-      hint: "A new line records a fact that is true now. For a planned change to a fact, use memory_supersede with from.",
+      hint: prev?.supersedes
+        ? `To change a planned line, in one memory_str_replace delete it and remove until: and superseded_by: from ${prev.supersedes}, then supersede that line again.`
+        : "A new line records a fact that is true now. For a planned change to a fact, use memory_supersede with from.",
       details: { path, line_id: line.id, line: line.line, [field]: start, today: asOf },
     });
   }
@@ -330,7 +343,7 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
       factKey(prev.text) === factKey(line.text) &&
       prev.until === line.until &&
       prev.supersededBy === line.supersededBy &&
-      (!line.supersededBy || (succ !== undefined && prevSucc !== undefined && succ.key === prevSucc.key && succ.until === prevSucc.until && succ.supersededBy === prevSucc.supersededBy && succ.supersedes === prevSucc.supersedes));
+      (!line.supersededBy || (succ !== undefined && prevSucc !== undefined && succ.key === prevSucc.key && (succ.from ?? succ.at) === (prevSucc.from ?? prevSucc.at) && succ.until === prevSucc.until && succ.supersededBy === prevSucc.supersededBy && succ.supersedes === prevSucc.supersedes));
     if (carried) continue;
     const planned =
       succ !== undefined &&
@@ -1074,7 +1087,7 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
   }
   if (matches.length > 1) {
     throw new MemoryError("NOT_UNIQUE", `${path} has ${matches.length} current lines with key ${key}.`, {
-      hint: "Pass line_id to choose the line to replace; the other current lines with this key conflict and should be superseded too.",
+      hint: "Pass line_id to choose the line to replace. The other current lines with this key conflict: delete them, or remove their key:, with memory_str_replace.",
       details: { path, key, count: matches.length, line_ids: matches.map((f) => f.id) },
     });
   }
