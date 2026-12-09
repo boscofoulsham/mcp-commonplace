@@ -259,13 +259,14 @@ function suppressionReason(line: FactLine, asOf: string): string {
  */
 function assertNoSuppression(path: string, before: string, after: string, asOf: string): void {
   const old = parseMemoryFile(before).facts;
-  const oldIds = new Set(old.map((f) => f.id));
+  const oldTextById = new Map(old.map((f) => [f.id, factKey(f.text)]));
   const next = parseMemoryFile(after).facts;
   const byId = new Map(next.map((f) => [f.id, f]));
-  // Lines with ids the file did not have before, by text: indexed once so the check stays linear.
+  // Lines whose id the file did not have before, or whose id now carries other text (a claimed id: must not
+  // let a current line pass as deleted), by text: indexed once so the check stays linear.
   const newByText = new Map<string, FactLine[]>();
   for (const f of next) {
-    if (oldIds.has(f.id)) continue;
+    if (oldTextById.get(f.id) === factKey(f.text)) continue;
     const k = factKey(f.text);
     const list = newByText.get(k);
     if (list) list.push(f);
@@ -283,7 +284,27 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
       // a hidden line that surfaces later with nothing visible pointing at it.
       const pred = prev.supersedes ? byId.get(prev.supersedes) : undefined;
       const unchanged = line.until === prev.until && line.supersededBy === prev.supersededBy;
-      if (unchanged && (!prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start))) continue;
+      const announced = !prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start);
+      // A planned line replaces a value of one key: it must carry the same key as the line it supersedes.
+      const sameKey = line.key === (prev.supersedes ? pred?.key : prev.key);
+      if (unchanged && announced && sameKey) {
+        if (line.key && line.key !== prev.key) {
+          const clash = next.find((f) => f.key === line.key && f.id !== line.id && f.id !== prev.supersedes && isLiveAt(f, asOf));
+          if (clash) {
+            throw new MemoryError("INVALID_FORMAT", `${path}: renaming this planned change to key ${line.key} would clash with ${clash.id}, which already holds it.`, {
+              hint: "Pick a key no other current line holds, or supersede that line instead.",
+              details: { path, line_id: line.id, key: line.key, clash: clash.id },
+            });
+          }
+        }
+        continue;
+      }
+      if (unchanged && announced) {
+        throw new MemoryError("INVALID_FORMAT", `${path}: ${line.id} is planned to replace ${prev.supersedes} and must keep the same key (${pred?.key ?? "none"}).`, {
+          hint: "Change the key on both lines in the same edit, or leave both as they are.",
+          details: { path, line_id: line.id, supersedes: prev.supersedes, key: line.key ?? null, expected_key: pred?.key ?? null },
+        });
+      }
       const reworded = next.find((f) => f.supersededBy === line.id && f.until === start);
       if (!pred && reworded) {
         throw new MemoryError("INVALID_FORMAT", `${path}: rewording ${prev.supersedes} changes its id to ${reworded.id}, so the planned line ${line.id} would no longer be announced.`, {
@@ -299,7 +320,9 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
     const field = line.from ? "from" : "at";
     const what = prev ? `line ${line.id} (line ${line.line}) would start on` : `new line ${line.id} (line ${line.line}) starts on`;
     throw new MemoryError("INVALID_FORMAT", `${path}: ${what} ${field}:${start}, after today (${asOf}).`, {
-      hint: "A new line records a fact that is true now. For a planned change to a fact, use memory_supersede with from.",
+      hint: prev?.supersedes
+        ? `To change a planned line, in one memory_str_replace delete it and remove until: and superseded_by: from ${prev.supersedes}, then supersede that line again.`
+        : "A new line records a fact that is true now. For a planned change to a fact, use memory_supersede with from.",
       details: { path, line_id: line.id, line: line.line, [field]: start, today: asOf },
     });
   }
@@ -317,9 +340,11 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
     const prevSucc = prev?.supersededBy ? oldById.get(prev.supersededBy) : undefined;
     const carried =
       prev !== undefined &&
+      prev.key === line.key &&
+      factKey(prev.text) === factKey(line.text) &&
       prev.until === line.until &&
       prev.supersededBy === line.supersededBy &&
-      (!line.supersededBy || (succ !== undefined && prevSucc !== undefined && succ.until === prevSucc.until && succ.supersededBy === prevSucc.supersededBy && succ.supersedes === prevSucc.supersedes));
+      (!line.supersededBy || (succ !== undefined && prevSucc !== undefined && succ.key === prevSucc.key && (succ.from ?? succ.at) === (prevSucc.from ?? prevSucc.at) && succ.until === prevSucc.until && succ.supersededBy === prevSucc.supersededBy && succ.supersedes === prevSucc.supersedes));
     if (carried) continue;
     const planned =
       succ !== undefined &&
@@ -327,7 +352,7 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
       (succ.from ?? succ.at) === line.until &&
       !succ.supersededBy &&
       (!succ.until || succ.until > line.until) &&
-      (!line.key || !succ.key || line.key === succ.key);
+      line.key === succ.key;
     if (planned) continue;
     throw new MemoryError("INVALID_FORMAT", `${path}: ${line.id} is current today and this edit would end it on ${line.until} with no line that replaces it then.`, {
       hint: FUTURE_END_HINT,
@@ -796,21 +821,28 @@ interface SupersedeHint {
   key: string;
   current_line_id: string;
   current_text: string;
+  /** The planned line already set to replace the current one, when there is one. */
+  planned_line_id?: string;
 }
 
 function supersedeHintText(h: SupersedeHint): string {
-  return (
-    `Line ${h.index} was not written: ${h.key} already has a current value (${h.current_line_id}). ` +
-    `Call memory_supersede with line_id ${h.current_line_id} to replace it.`
-  );
+  const head = `Line ${h.index} was not written: ${h.key} already has a current value (${h.current_line_id}). `;
+  if (h.planned_line_id) {
+    return (
+      head +
+      `It already has a planned change (${h.planned_line_id}); to change that, in one memory_str_replace delete ${h.planned_line_id} ` +
+      `and remove until: and superseded_by: from ${h.current_line_id}, then call memory_supersede with line_id ${h.current_line_id}.`
+    );
+  }
+  return head + `Call memory_supersede with line_id ${h.current_line_id} to replace it.`;
 }
 
 /** First current line per key on asOf, as the value a new line with that key would clash with. */
-function currentValues(facts: FactLine[], asOf: string): Map<string, { id: string; text: string }> {
-  const out = new Map<string, { id: string; text: string }>();
+function currentValues(facts: FactLine[], asOf: string): Map<string, { id: string; text: string; supersededBy?: string }> {
+  const out = new Map<string, { id: string; text: string; supersededBy?: string }>();
   for (const [key, list] of currentByKey(facts, asOf)) {
     const first = list[0];
-    if (first) out.set(key, { id: first.id, text: first.text });
+    if (first) out.set(key, { id: first.id, text: first.text, ...(first.supersededBy ? { supersededBy: first.supersededBy } : {}) });
   }
   return out;
 }
@@ -933,7 +965,13 @@ const memoryAppend = defineTool({
         const key = fact.key;
         const holder = key ? current.get(key) : undefined;
         if (key && holder) {
-          needsSupersede.push({ index, key, current_line_id: holder.id, current_text: holder.text });
+          needsSupersede.push({
+            index,
+            key,
+            current_line_id: holder.id,
+            current_text: holder.text,
+            ...(holder.supersededBy ? { planned_line_id: holder.supersededBy } : {}),
+          });
           return;
         }
         seen.add(factKey(fact.text));
@@ -1038,7 +1076,7 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
         details: { path, line_id: lineId },
       });
     }
-    assertOpen(fact, path, asOf);
+    assertOpen(fact, path, asOf, facts);
     return fact;
   }
   const matches = (key ? currentByKey(facts, asOf).get(key) : undefined) ?? [];
@@ -1050,13 +1088,13 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
   }
   if (matches.length > 1) {
     throw new MemoryError("NOT_UNIQUE", `${path} has ${matches.length} current lines with key ${key}.`, {
-      hint: "Pass line_id to choose the line to replace; the other current lines with this key conflict and should be superseded too.",
+      hint: "Pass line_id to choose the line to replace. The other current lines with this key conflict: delete them, or remove their key:, with memory_str_replace.",
       details: { path, key, count: matches.length, line_ids: matches.map((f) => f.id) },
     });
   }
   // A line closed by a planned change is still current until that change starts: refuse it here
   // too, or a second supersede would rewrite its until: and orphan the planned line.
-  assertOpen(matches[0] as FactLine, path, asOf);
+  assertOpen(matches[0] as FactLine, path, asOf, facts);
   return matches[0] as FactLine;
 }
 
@@ -1065,7 +1103,7 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
  * A planned line cannot be superseded by another planned line: the second would be announced only
  * by a line that is itself hidden today.
  */
-function assertOpen(fact: FactLine, path: string, asOf: string): void {
+function assertOpen(fact: FactLine, path: string, asOf: string, facts: FactLine[]): void {
   const start = fact.from ?? fact.at;
   if (start && start > asOf) {
     throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} is a planned line that starts on ${start}, so it cannot be superseded yet.`, {
@@ -1074,8 +1112,12 @@ function assertOpen(fact: FactLine, path: string, asOf: string): void {
     });
   }
   if (fact.supersededBy) {
+    const succ = facts.find((f) => f.id === fact.supersededBy);
+    const planned = succ !== undefined && (succ.from ?? succ.at ?? "") > asOf;
     throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} was already superseded by ${fact.supersededBy}.`, {
-      hint: `To change a planned update: in one memory_str_replace, delete the planned line ${fact.supersededBy} and remove until: and superseded_by: from ${fact.id}, then supersede ${fact.id} again.`,
+      hint: planned
+        ? `To change a planned update: in one memory_str_replace, delete the planned line ${fact.supersededBy} and remove until: and superseded_by: from ${fact.id}, then supersede ${fact.id} again.`
+        : `${fact.supersededBy} is the current value; call memory_supersede with line_id ${fact.supersededBy} instead.`,
       details: { path, line_id: fact.id, superseded_by: fact.supersededBy },
     });
   }
@@ -1167,6 +1209,15 @@ const memorySupersede = defineTool({
         });
       }
       const newKey = old.key ?? key ?? next.key;
+      if (!old.key && newKey) {
+        const holders = (currentByKey(parsed.facts, at).get(newKey) ?? []).filter((f) => f.id !== old.id);
+        if (holders.length > 0) {
+          throw new MemoryError("INVALID_FORMAT", `${path} already has a current value for key ${newKey} (${holders.map((f) => f.id).join(", ")}).`, {
+            hint: `Supersede ${holders[0]?.id} instead, or leave key: out of new_line.`,
+            details: { path, key: newKey, line_ids: holders.map((f) => f.id) },
+          });
+        }
+      }
       const newId = computeLineId(next.text, at);
       if (parsed.facts.some((f) => f.id === newId || f.id.startsWith(`${newId}-`))) {
         throw new MemoryError("INVALID_FORMAT", `${path} already has this fact, written today (${newId}).`, {

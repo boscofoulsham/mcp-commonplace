@@ -8,3 +8,4 @@ import-report*.md
 wrangler.local.toml
 .cache/
 .markscheme/
+scripts/live-check/wrangler.toml

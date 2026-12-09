@@ -171,7 +171,7 @@ export function renderMarkdown(report: BenchReport): string {
     `- Reranker: ${m.reranker ?? "none (hybrid+rerank did not run)"}`,
     `- Node: ${m.node}`,
     `- Clock: ${m.clock}`,
-    `- Corpus: ${m.corpus.files} files, ${m.corpus.docs} searchable lines`,
+    `- Corpus: ${m.corpus.files} files, ${m.corpus.docs} searchable entries (fact lines plus one per file)`,
     `- Split: ${DEV_PERCENT}% dev, ${100 - DEV_PERCENT}% test, by a stable hash of the query id (never chosen by hand). Reported: ${m.splits.join(", ")}.`,
     "",
   ];

@@ -4,8 +4,8 @@
 // fictional benchmark ones. Usage:
 //   LIVE_CHECK_URL=https://<test-worker-host> LIVE_CHECK_TOKEN=<token> node scripts/live-check/run.ts [--write-only]
 // Writes bench/results/live-check.json and prints a summary. --write-only reruns only the last step (a write
-// through the production onWrite hook, then searching until Vectorize serves it) and updates that field only,
-// stamping it with its own date. What it does not cover: the code runs in Node, not
+// through the production onWrite hook, then searching until Vectorize serves it) and updates that field,
+// stamped with its own date, and the note. What it does not cover: the code runs in Node, not
 // in workerd, so Workers CPU time and the platform's own subrequest limit are not measured; each binding call is
 // one HTTP request to the test Worker, and reconcile's own meter counts subrequests as the Worker would.
 import { readFile, writeFile } from "node:fs/promises";
@@ -74,6 +74,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const log = (s: string) => process.stderr.write(`${s}\n`);
 
 const WRITE_ONLY = process.argv.includes("--write-only");
+const NOTE =
+  "Production adapters and search code run in Node against real Workers AI, Vectorize and KV through a test Worker; Workers CPU time and the platform subrequest limit are not measured here.";
 const OUT = join(REPO_ROOT, "bench", "results", "live-check.json");
 const bench = await loadBench(BENCH_ROOT, BENCH_NOW);
 const store = new InMemoryStore();
@@ -247,7 +249,7 @@ while (Date.now() - writeStart < 600_000) {
 const report = {
   date: new Date().toISOString(),
   ...earlier,
-  note: "Production adapters and search code run in Node against real Workers AI, Vectorize and KV through a test Worker; Workers CPU time and the platform subrequest limit are not measured here.",
+  note: WRITE_ONLY ? `${NOTE} The top-level date is the full run; writeThenSearch.date is a --write-only rerun of the last step.` : NOTE,
   writeThenSearch: {
     foundAfterMs,
     timeoutMs: 600_000,

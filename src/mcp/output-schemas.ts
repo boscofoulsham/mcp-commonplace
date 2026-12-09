@@ -83,6 +83,7 @@ const supersedeHint = z.looseObject({
   key: z.string(),
   current_line_id: z.string(),
   current_text: z.string(),
+  planned_line_id: z.string().optional(),
 });
 
 const evalLogResult = {

@@ -71,6 +71,17 @@ describe("parseFactLine v2 metadata", () => {
 });
 
 describe("parseMemoryFile ids", () => {
+  it("never gives two lines the same id, even when a claimed id collides with a suffixed one", () => {
+    const body = [
+      "- [stated] Office is in Leeds. <!-- by:a at:2026-11-02 -->",
+      `- [stated] Team is five people. <!-- by:a at:2026-11-02 id:${computeLineId("Office is in Leeds.", "2026-11-02")}-2 -->`,
+      `- [stated] The old office was in York. <!-- by:a at:2026-01-01 until:2026-06-01 id:${computeLineId("Office is in Leeds.", "2026-11-02")} -->`,
+    ].join("\n");
+    const ids = parseMemoryFile(`${body}\n`).facts.map((f) => f.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids[2]).toBe(`${computeLineId("Office is in Leeds.", "2026-11-02")}-3`);
+  });
+
   it("makes repeated ids unique within a file", () => {
     const p = parseMemoryFile("---\nname: x\n---\n- [stated] same\n- [stated] same\n- [stated] same\n");
     const base = computeLineId("same");

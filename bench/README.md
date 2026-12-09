@@ -90,6 +90,7 @@ It prints exactly that one line on stdout (progress and errors go to stderr, err
 
 - The corpus is fictional and small (tens of files). It shows relative differences between systems, not how any system does on your own memory.
 - One writer pair produced the queries; paraphrases reflect their phrasing.
+- The live check's write step was rerun on its own (`--write-only`) because the first, uncommitted version of the script waited only 2 minutes, less than Vectorize took; the script now waits up to 10 minutes.
 - `hybrid+rerank` is measured with the local int8 copy of the reranker. Workers AI's unquantised model was measured once, on the test split only, by the live check (bench/results/live-check.json); the dev split, where the decision to leave rerank off was made, was not run live.
 - Consolidation has no dev/test split of its own; its thresholds were tuned on slice A and the held-out columns report slice B.
 - The privacy cases are synthetic. A high recall here does not mean every real secret is caught.
