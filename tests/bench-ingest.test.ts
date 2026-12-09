@@ -434,3 +434,20 @@ describe("ingestSplitOf", () => {
     expect(ingestSplitOf("01-wellway-pilot-call-2026-11-20.json")).toBe("dev");
   });
 });
+
+describe("runIngestVariant with an unreadable note", () => {
+  it("scores the note as nothing found and reports why, without stopping the others", async () => {
+    const { runIngestVariant } = await import("../bench/suites/ingest.ts");
+    const fixture = { file: "t2-broken.md", split: "test" as const, text: "x", gold: [], negatives: [], traps: [] };
+    const fns = {
+      ingest: async () => {
+        throw new Error("The note has no date.");
+      },
+      apply: () => [],
+    };
+    const snapshot = { head: "h", files: [] };
+    const out = await runIngestVariant({ fixtures: [fixture] } as never, snapshot, NOW, fns as never, ["test"]);
+    expect(out.test?.unreadable).toEqual(["t2-broken.md: The note has no date."]);
+    expect(out.test?.candidates).toBe(0);
+  });
+});

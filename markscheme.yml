@@ -1,19 +1,19 @@
 # markscheme suite for the mcp-commonplace v2 benchmark (markscheme v1 format).
-# One case per check in bench/thresholds.json: 19 floors (regression guards) and 10 targets (where we
+# One case per check in bench/thresholds.json: 21 floors (regression guards) and 12 targets (where we
 # want to be). Each case runs `node bench/markscheme-case.ts`, which reads bench/results/latest.json
 # (written first by `npm run bench -- --split test`) and prints PASS or FAIL for a floor, MET, MISSED
 # or NOT RUN for a target. Every case has the same two assertions, so each case weighs the same.
 #
-# The badge percentage is the share of these 29 cases that pass: floors held plus targets met. It
-# moves as the system improves or regresses. `threshold` is floors / (floors + targets) = 19 / 29 =
-# 0.655, rounded down to 0.65, so CI passes when every floor holds even if every target is missed,
-# and fails as soon as one floor does (18 / 29 = 0.620). If you add or remove a check, recompute it;
+# The badge percentage is the share of these 33 cases that pass: floors held plus targets met. It
+# moves as the system improves or regresses. `threshold` is floors / (floors + targets) = 21 / 33 =
+# 0.636, rounded down to 0.63, so CI passes when every floor holds even if every target is missed,
+# and fails as soon as one floor does (20 / 33 = 0.606). If you add or remove a check, recompute it;
 # tests/bench-thresholds.test.ts checks it.
 # To change a number, edit bench/thresholds.json only. When markscheme v2 is tagged, the retrieval
 # cases switch to `type: retrieval` (see bench/README.md).
 version: 1
 name: mcp-commonplace-bench
-threshold: 0.65
+threshold: 0.63
 run:
   command: node bench/markscheme-case.ts
   timeout_ms: 30000
@@ -133,6 +133,18 @@ cases:
       - { type: contains, value: "PASS ingest-invariant-violations:" }
       - { type: exit-code, value: 0 }
 
+  - id: ingest-traps-sprung
+    input: ingest-traps-sprung
+    assert:
+      - { type: contains, value: "PASS ingest-traps-sprung:" }
+      - { type: exit-code, value: 0 }
+
+  - id: ingest-wrong-supersedes
+    input: ingest-wrong-supersedes
+    assert:
+      - { type: contains, value: "PASS ingest-wrong-supersedes:" }
+      - { type: exit-code, value: 0 }
+
   - id: target-hybrid-recall5
     input: target-hybrid-recall5
     assert:
@@ -191,4 +203,16 @@ cases:
     input: target-ingest-classification-accuracy
     assert:
       - { type: contains, value: "MET target-ingest-classification-accuracy:" }
+      - { type: exit-code, value: 0 }
+
+  - id: target-ingest-wrong-supersedes
+    input: target-ingest-wrong-supersedes
+    assert:
+      - { type: contains, value: "MET target-ingest-wrong-supersedes:" }
+      - { type: exit-code, value: 0 }
+
+  - id: target-ingest-recall
+    input: target-ingest-recall
+    assert:
+      - { type: contains, value: "MET target-ingest-recall:" }
       - { type: exit-code, value: 0 }

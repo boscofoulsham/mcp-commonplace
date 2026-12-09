@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-09T14:10:07.853Z
-- Commit: 9a6611fd2cedac8b87373770bbc90fecf6b6d334
+- Date: 2026-12-09T14:58:03.348Z
+- Commit: c9e52c1c8fb418527dd4f77e30b53ebf0072a10d
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.23.5
@@ -179,55 +179,73 @@ Gold: 21 duplicate pairs and 8 same-key conflicts. The duplicate thresholds were
 
 ## Suite 5: ingest
 
-Each fictional note is run through `ingestNote` against the corpus at the bench clock. A gold fact is found when a candidate holds all its key words. A candidate that matches no gold fact, or that is made from a span labelled as not a fact, is a false positive. Classification and provenance are scored over found facts. The invariant counts edits that delete a line or change a fact other than by superseding it. Round 1 notes (`01` to `10`) were measured once as dev and test by a hash of the file name, then used to improve the rules, so they are all dev now; round 2 notes (`t2-`) were written afterwards, blind to the code and to round 1, and are the held-out test set.
+Each fictional note is run through `ingestNote` against the corpus at the bench clock. A gold fact is found when a candidate holds all its key words. A candidate that matches no gold fact, or that is made from a span labelled as not a fact, is a false positive. Classification and provenance are scored over found facts. Wrong supersedes are proposed supersedes that close a line other than the gold line of a gold update fact their candidate matches. Junk appends are proposed appends that match no gold fact. Traps sprung counts memory lines the note must not close that a proposed supersede did close. Effective-from accuracy is the share of found gold facts with an effective date whose proposed line carries that `from:` date. Overwrite violations count edits that delete a line or change a fact other than by superseding it. The held-out test notes are the ones whose file name starts with the prefix in `bench/ingest/splits.json` (`t2-` if the file is absent); every other note is dev.
 
-| Variant | Split | Notes | Gold facts | Precision | Recall | Negatives leaked | Class. accuracy | Provenance accuracy | Invariant violations |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| lexical | dev | 10 | 45 | 0.824 | 0.956 | 0/31 | 0.907 | 0.930 | 0 |
-| lexical | test | 6 | 28 | 0.565 | 0.929 | 2/23 | 0.654 | 0.885 | 0 |
-| hybrid | dev | 10 | 45 | 0.824 | 0.956 | 0/31 | 0.907 | 0.930 | 0 |
-| hybrid | test | 6 | 28 | 0.565 | 0.929 | 2/23 | 0.654 | 0.885 | 0 |
+| Variant | Split | Notes | Gold facts | Precision | Recall | Negatives leaked | Class. accuracy | Provenance accuracy | Wrong supersedes | Junk appends | Traps sprung | Effective-from accuracy | Overwrite violations |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| lexical | dev | 16 | 73 | 0.791 | 0.945 | 0/54 | 0.855 | 0.913 | 0/13 | 2/21 | 0/0 | n/a | 0 |
+| lexical | test | 7 | 30 | 0.412 | 0.467 | 5/30 | 0.643 | 1.000 | 1/4 | 8/11 | 0/7 | n/a | 0 |
+| hybrid | dev | 16 | 73 | 0.791 | 0.945 | 0/54 | 0.841 | 0.913 | 1/14 | 2/20 | 0/0 | n/a | 0 |
+| hybrid | test | 7 | 30 | 0.412 | 0.467 | 5/30 | 0.643 | 1.000 | 1/4 | 8/11 | 0/7 | n/a | 0 |
 
 lexical dev, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 12 | 11 | 10 |
-| update | 12 | 12 | 12 |
-| contradiction | 6 | 6 | 4 |
-| new | 15 | 14 | 13 |
+| duplicate | 18 | 16 | 15 |
+| update | 19 | 19 | 18 |
+| contradiction | 10 | 9 | 5 |
+| new | 26 | 25 | 21 |
 
-Missed (lexical dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android.
+Missed (lexical dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android; t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update..
+
+Junk appends (lexical dev): 09-decision-sleep-coach-pricing.md: Sleep Coach needs prices for the store listing before the v2 build is submitted; t2-decision-wellway-extension.md: Exclusivity costs us little, because no other pharmacy has asked for codes.
 
 lexical test, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 6 | 5 | 4 |
-| update | 7 | 7 | 5 |
-| contradiction | 4 | 3 | 1 |
-| new | 11 | 11 | 7 |
+| duplicate | 7 | 2 | 2 |
+| update | 8 | 5 | 3 |
+| contradiction | 4 | 2 | 0 |
+| new | 11 | 5 | 4 |
 
-Missed (lexical test): t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update..
+Could not read (lexical test): t3-finance-weekly.md: The note has no date.; t3-retainers-from-january.md: The note has no date..
+
+Missed (lexical test): t3-bakery-call.json: Snoozly for Teams is £2 per seat per month; t3-bakery-call.json: Snoozly is rated 18 plus with no child accounts; t3-bakery-call.json: Crumb & Kettle has 34 shops and about 410 staff; t3-bakery-call.json: Snoozly proposed an in-shop code scheme at £3.00 per activated code for Crumb & Kettle; t3-finance-weekly.md: Monthly net burn is now about £151,000; t3-finance-weekly.md: Runway is now 9 months at the current burn without the extension; t3-finance-weekly.md: Payroll covers 25 people including the two founders; t3-finance-weekly.md: Jonah thinks the R&D tax credit claim was about £68,000 (to be checked); t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year; t3-podcast-call.json: Copy must not say Snoozly treats or cures insomnia; t3-release-note.md: Wind-down soundscapes now work offline once downloaded; t3-retainers-from-january.md: Dr Maya Lindqvist's retainer rises to £1,800 per month from 1 January 2027; t3-retainers-from-january.md: Ines Bartholomew becomes employment law adviser on £1,500 per month from 1 January 2027; t3-retainers-from-january.md: Marlow and Pine stays retained at £4,000 per month; t3-wellway-call.txt: No extension to the Wellway pilot has been agreed yet; t3-wellway-call.txt: Snoozly will agree a 90 day exclusivity window for Wellway.
+
+Wrong supersedes (lexical test): t3-bakery-call.json: Dani said her regional contact told her the Wellway pilot is live in 40 stores closed projects/wellway-pilot/profile.md: The Wellway pilot is live in 85 stores..
+
+Junk appends (lexical test): t3-decision-v2-freeze.md: Decided by: Alex Example and Priya Natarajan; t3-decision-v2-freeze.md: App v2 was first planned for 16 June 2026. It then slipped because the Apple Watch app needed a longer HealthKit review; t3-decision-v2-freeze.md: The date was later moved again to line up with the Sleep Coach clinical sign-off and the onboarding rebuild; t3-decision-v2-freeze.md: Option B, launch on 16 February 2027, was rejected; t3-podcast-call.json: Wren Calloway leads partnerships at Late Lamp Audio, a podcast network; t3-podcast-call.json: Wren mentioned her 5k relay team on Saturday; t3-release-note.md: Say hello to Snoozly 1.9, our most loved update yet; t3-wellway-call.txt: I'm on holiday from the 14th until the 4th, so this is my last proper call this year.
 
 hybrid dev, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 12 | 11 | 10 |
-| update | 12 | 12 | 12 |
-| contradiction | 6 | 6 | 4 |
-| new | 15 | 14 | 13 |
+| duplicate | 18 | 16 | 15 |
+| update | 19 | 19 | 17 |
+| contradiction | 10 | 9 | 5 |
+| new | 26 | 25 | 21 |
 
-Missed (hybrid dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android.
+Missed (hybrid dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android; t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update..
+
+Wrong supersedes (hybrid dev): t2-granola-hollow-reed-licence.json: Dr Maya Lindqvist reviews content; her retainer goes up to £2,000 per month from 1 January closed projects/sleep-coach/profile.md: Dr Maya Lindqvist reviews all coach content and signed off the protocol on 18 May 2026..
+
+Junk appends (hybrid dev): 09-decision-sleep-coach-pricing.md: Sleep Coach needs prices for the store listing before the v2 build is submitted; t2-decision-wellway-extension.md: Exclusivity costs us little, because no other pharmacy has asked for codes.
 
 hybrid test, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 6 | 5 | 4 |
-| update | 7 | 7 | 5 |
-| contradiction | 4 | 3 | 1 |
-| new | 11 | 11 | 7 |
+| duplicate | 7 | 2 | 2 |
+| update | 8 | 5 | 3 |
+| contradiction | 4 | 2 | 0 |
+| new | 11 | 5 | 4 |
 
-Missed (hybrid test): t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update..
+Could not read (hybrid test): t3-finance-weekly.md: The note has no date.; t3-retainers-from-january.md: The note has no date..
+
+Missed (hybrid test): t3-bakery-call.json: Snoozly for Teams is £2 per seat per month; t3-bakery-call.json: Snoozly is rated 18 plus with no child accounts; t3-bakery-call.json: Crumb & Kettle has 34 shops and about 410 staff; t3-bakery-call.json: Snoozly proposed an in-shop code scheme at £3.00 per activated code for Crumb & Kettle; t3-finance-weekly.md: Monthly net burn is now about £151,000; t3-finance-weekly.md: Runway is now 9 months at the current burn without the extension; t3-finance-weekly.md: Payroll covers 25 people including the two founders; t3-finance-weekly.md: Jonah thinks the R&D tax credit claim was about £68,000 (to be checked); t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year; t3-podcast-call.json: Copy must not say Snoozly treats or cures insomnia; t3-release-note.md: Wind-down soundscapes now work offline once downloaded; t3-retainers-from-january.md: Dr Maya Lindqvist's retainer rises to £1,800 per month from 1 January 2027; t3-retainers-from-january.md: Ines Bartholomew becomes employment law adviser on £1,500 per month from 1 January 2027; t3-retainers-from-january.md: Marlow and Pine stays retained at £4,000 per month; t3-wellway-call.txt: No extension to the Wellway pilot has been agreed yet; t3-wellway-call.txt: Snoozly will agree a 90 day exclusivity window for Wellway.
+
+Wrong supersedes (hybrid test): t3-bakery-call.json: Dani said her regional contact told her the Wellway pilot is live in 40 stores closed projects/wellway-pilot/profile.md: The Wellway pilot is live in 85 stores..
+
+Junk appends (hybrid test): t3-decision-v2-freeze.md: Decided by: Alex Example and Priya Natarajan; t3-decision-v2-freeze.md: App v2 was first planned for 16 June 2026. It then slipped because the Apple Watch app needed a longer HealthKit review; t3-decision-v2-freeze.md: The date was later moved again to line up with the Sleep Coach clinical sign-off and the onboarding rebuild; t3-decision-v2-freeze.md: Option B, launch on 16 February 2027, was rejected; t3-podcast-call.json: Wren Calloway leads partnerships at Late Lamp Audio, a podcast network; t3-podcast-call.json: Wren mentioned her 5k relay team on Saturday; t3-release-note.md: Say hello to Snoozly 1.9, our most loved update yet; t3-wellway-call.txt: I'm on holiday from the 14th until the 4th, so this is my last proper call this year.

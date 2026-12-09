@@ -177,6 +177,7 @@ function ingestSection(r: IngestResult, splits: Split[]): string {
         ),
         "",
       );
+      if (s.unreadable && s.unreadable.length > 0) out.push(`Could not read (${v.variant} ${sp}): ${s.unreadable.join("; ")}.`, "");
       if (s.missed.length > 0) out.push(`Missed (${v.variant} ${sp}): ${s.missed.join("; ")}.`, "");
       if (s.invariant.violations.length > 0) out.push(`Overwrite violations (${v.variant} ${sp}): ${s.invariant.violations.join("; ")}.`, "");
       if (s.wrongSupersedes.details.length > 0) out.push(`Wrong supersedes (${v.variant} ${sp}): ${s.wrongSupersedes.details.join("; ")}.`, "");

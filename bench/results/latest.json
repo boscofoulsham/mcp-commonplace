@@ -1,7 +1,7 @@
 {
   "meta": {
-    "date": "2026-12-09T14:10:07.853Z",
-    "commit": "9a6611fd2cedac8b87373770bbc90fecf6b6d334",
+    "date": "2026-12-09T14:58:03.348Z",
+    "commit": "c9e52c1c8fb418527dd4f77e30b53ebf0072a10d",
     "embedder": "Xenova/bge-small-en-v1.5",
     "reranker": "Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)",
     "node": "v22.23.5",
@@ -1098,125 +1098,200 @@
         "variant": "lexical",
         "splits": {
           "dev": {
-            "files": 10,
-            "goldFacts": 45,
-            "candidates": 51,
+            "files": 16,
+            "goldFacts": 73,
+            "candidates": 86,
             "extraction": {
-              "tp": 42,
-              "fp": 9,
-              "fn": 2,
-              "precision": 0.8235294117647058,
-              "recall": 0.9555555555555556
+              "tp": 68,
+              "fp": 18,
+              "fn": 4,
+              "precision": 0.7906976744186046,
+              "recall": 0.9452054794520548
             },
             "negatives": {
-              "total": 31,
+              "total": 54,
               "leaked": 0
             },
             "classification": {
-              "found": 43,
-              "correct": 39,
-              "accuracy": 0.9069767441860465
+              "found": 69,
+              "correct": 59,
+              "accuracy": 0.855072463768116
             },
             "provenance": {
-              "found": 43,
-              "correct": 40,
-              "accuracy": 0.9302325581395349
+              "found": 69,
+              "correct": 63,
+              "accuracy": 0.9130434782608695
             },
             "byClass": {
               "duplicate": {
-                "gold": 12,
-                "found": 11,
-                "correct": 10
+                "gold": 18,
+                "found": 16,
+                "correct": 15
               },
               "update": {
-                "gold": 12,
-                "found": 12,
-                "correct": 12
+                "gold": 19,
+                "found": 19,
+                "correct": 18
               },
               "contradiction": {
-                "gold": 6,
-                "found": 6,
-                "correct": 4
+                "gold": 10,
+                "found": 9,
+                "correct": 5
               },
               "new": {
-                "gold": 15,
-                "found": 14,
-                "correct": 13
+                "gold": 26,
+                "found": 25,
+                "correct": 21
               }
             },
             "newTarget": {
-              "found": 14,
-              "correct": 5,
-              "accuracy": 0.35714285714285715
+              "found": 25,
+              "correct": 8,
+              "accuracy": 0.32
+            },
+            "wrongSupersedes": {
+              "proposed": 13,
+              "wrong": 0,
+              "details": []
+            },
+            "junkAppends": {
+              "proposed": 21,
+              "junk": 2,
+              "details": [
+                "09-decision-sleep-coach-pricing.md: Sleep Coach needs prices for the store listing before the v2 build is submitted",
+                "t2-decision-wellway-extension.md: Exclusivity costs us little, because no other pharmacy has asked for codes"
+              ]
+            },
+            "traps": {
+              "total": 0,
+              "sprung": 0,
+              "details": []
+            },
+            "effectiveFrom": {
+              "found": 0,
+              "correct": 0,
+              "accuracy": null
             },
             "invariant": {
-              "checked": 10,
+              "checked": 16,
               "violations": []
             },
             "missed": [
               "04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension",
-              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android"
-            ]
+              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android",
+              "t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.",
+              "t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update."
+            ],
+            "unreadable": []
           },
           "test": {
-            "files": 6,
-            "goldFacts": 28,
-            "candidates": 46,
+            "files": 7,
+            "goldFacts": 30,
+            "candidates": 34,
             "extraction": {
-              "tp": 26,
+              "tp": 14,
               "fp": 20,
-              "fn": 2,
-              "precision": 0.5652173913043478,
-              "recall": 0.9285714285714286
+              "fn": 16,
+              "precision": 0.4117647058823529,
+              "recall": 0.4666666666666667
             },
             "negatives": {
-              "total": 23,
-              "leaked": 2
+              "total": 30,
+              "leaked": 5
             },
             "classification": {
-              "found": 26,
-              "correct": 17,
-              "accuracy": 0.6538461538461539
+              "found": 14,
+              "correct": 9,
+              "accuracy": 0.6428571428571429
             },
             "provenance": {
-              "found": 26,
-              "correct": 23,
-              "accuracy": 0.8846153846153846
+              "found": 14,
+              "correct": 14,
+              "accuracy": 1
             },
             "byClass": {
               "duplicate": {
-                "gold": 6,
-                "found": 5,
-                "correct": 4
+                "gold": 7,
+                "found": 2,
+                "correct": 2
               },
               "update": {
-                "gold": 7,
-                "found": 7,
-                "correct": 5
+                "gold": 8,
+                "found": 5,
+                "correct": 3
               },
               "contradiction": {
                 "gold": 4,
-                "found": 3,
-                "correct": 1
+                "found": 2,
+                "correct": 0
               },
               "new": {
                 "gold": 11,
-                "found": 11,
-                "correct": 7
+                "found": 5,
+                "correct": 4
               }
             },
             "newTarget": {
-              "found": 11,
-              "correct": 4,
-              "accuracy": 0.36363636363636365
+              "found": 5,
+              "correct": 1,
+              "accuracy": 0.2
+            },
+            "wrongSupersedes": {
+              "proposed": 4,
+              "wrong": 1,
+              "details": [
+                "t3-bakery-call.json: Dani said her regional contact told her the Wellway pilot is live in 40 stores closed projects/wellway-pilot/profile.md: The Wellway pilot is live in 85 stores."
+              ]
+            },
+            "junkAppends": {
+              "proposed": 11,
+              "junk": 8,
+              "details": [
+                "t3-decision-v2-freeze.md: Decided by: Alex Example and Priya Natarajan",
+                "t3-decision-v2-freeze.md: App v2 was first planned for 16 June 2026. It then slipped because the Apple Watch app needed a longer HealthKit review",
+                "t3-decision-v2-freeze.md: The date was later moved again to line up with the Sleep Coach clinical sign-off and the onboarding rebuild",
+                "t3-decision-v2-freeze.md: Option B, launch on 16 February 2027, was rejected",
+                "t3-podcast-call.json: Wren Calloway leads partnerships at Late Lamp Audio, a podcast network",
+                "t3-podcast-call.json: Wren mentioned her 5k relay team on Saturday",
+                "t3-release-note.md: Say hello to Snoozly 1.9, our most loved update yet",
+                "t3-wellway-call.txt: I'm on holiday from the 14th until the 4th, so this is my last proper call this year"
+              ]
+            },
+            "traps": {
+              "total": 7,
+              "sprung": 0,
+              "details": []
+            },
+            "effectiveFrom": {
+              "found": 0,
+              "correct": 0,
+              "accuracy": null
             },
             "invariant": {
-              "checked": 6,
+              "checked": 5,
               "violations": []
             },
             "missed": [
-              "t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.",
-              "t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update."
+              "t3-bakery-call.json: Snoozly for Teams is £2 per seat per month",
+              "t3-bakery-call.json: Snoozly is rated 18 plus with no child accounts",
+              "t3-bakery-call.json: Crumb & Kettle has 34 shops and about 410 staff",
+              "t3-bakery-call.json: Snoozly proposed an in-shop code scheme at £3.00 per activated code for Crumb & Kettle",
+              "t3-finance-weekly.md: Monthly net burn is now about £151,000",
+              "t3-finance-weekly.md: Runway is now 9 months at the current burn without the extension",
+              "t3-finance-weekly.md: Payroll covers 25 people including the two founders",
+              "t3-finance-weekly.md: Jonah thinks the R&D tax credit claim was about £68,000 (to be checked)",
+              "t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year",
+              "t3-podcast-call.json: Copy must not say Snoozly treats or cures insomnia",
+              "t3-release-note.md: Wind-down soundscapes now work offline once downloaded",
+              "t3-retainers-from-january.md: Dr Maya Lindqvist's retainer rises to £1,800 per month from 1 January 2027",
+              "t3-retainers-from-january.md: Ines Bartholomew becomes employment law adviser on £1,500 per month from 1 January 2027",
+              "t3-retainers-from-january.md: Marlow and Pine stays retained at £4,000 per month",
+              "t3-wellway-call.txt: No extension to the Wellway pilot has been agreed yet",
+              "t3-wellway-call.txt: Snoozly will agree a 90 day exclusivity window for Wellway"
+            ],
+            "unreadable": [
+              "t3-finance-weekly.md: The note has no date.",
+              "t3-retainers-from-january.md: The note has no date."
             ]
           }
         }
@@ -1225,125 +1300,202 @@
         "variant": "hybrid",
         "splits": {
           "dev": {
-            "files": 10,
-            "goldFacts": 45,
-            "candidates": 51,
+            "files": 16,
+            "goldFacts": 73,
+            "candidates": 86,
             "extraction": {
-              "tp": 42,
-              "fp": 9,
-              "fn": 2,
-              "precision": 0.8235294117647058,
-              "recall": 0.9555555555555556
+              "tp": 68,
+              "fp": 18,
+              "fn": 4,
+              "precision": 0.7906976744186046,
+              "recall": 0.9452054794520548
             },
             "negatives": {
-              "total": 31,
+              "total": 54,
               "leaked": 0
             },
             "classification": {
-              "found": 43,
-              "correct": 39,
-              "accuracy": 0.9069767441860465
+              "found": 69,
+              "correct": 58,
+              "accuracy": 0.8405797101449275
             },
             "provenance": {
-              "found": 43,
-              "correct": 40,
-              "accuracy": 0.9302325581395349
+              "found": 69,
+              "correct": 63,
+              "accuracy": 0.9130434782608695
             },
             "byClass": {
               "duplicate": {
-                "gold": 12,
-                "found": 11,
-                "correct": 10
+                "gold": 18,
+                "found": 16,
+                "correct": 15
               },
               "update": {
-                "gold": 12,
-                "found": 12,
-                "correct": 12
+                "gold": 19,
+                "found": 19,
+                "correct": 17
               },
               "contradiction": {
-                "gold": 6,
-                "found": 6,
-                "correct": 4
+                "gold": 10,
+                "found": 9,
+                "correct": 5
               },
               "new": {
-                "gold": 15,
-                "found": 14,
-                "correct": 13
+                "gold": 26,
+                "found": 25,
+                "correct": 21
               }
             },
             "newTarget": {
-              "found": 14,
-              "correct": 5,
-              "accuracy": 0.35714285714285715
+              "found": 25,
+              "correct": 8,
+              "accuracy": 0.32
+            },
+            "wrongSupersedes": {
+              "proposed": 14,
+              "wrong": 1,
+              "details": [
+                "t2-granola-hollow-reed-licence.json: Dr Maya Lindqvist reviews content; her retainer goes up to £2,000 per month from 1 January closed projects/sleep-coach/profile.md: Dr Maya Lindqvist reviews all coach content and signed off the protocol on 18 May 2026."
+              ]
+            },
+            "junkAppends": {
+              "proposed": 20,
+              "junk": 2,
+              "details": [
+                "09-decision-sleep-coach-pricing.md: Sleep Coach needs prices for the store listing before the v2 build is submitted",
+                "t2-decision-wellway-extension.md: Exclusivity costs us little, because no other pharmacy has asked for codes"
+              ]
+            },
+            "traps": {
+              "total": 0,
+              "sprung": 0,
+              "details": []
+            },
+            "effectiveFrom": {
+              "found": 0,
+              "correct": 0,
+              "accuracy": null
             },
             "invariant": {
-              "checked": 10,
+              "checked": 16,
               "violations": []
             },
             "missed": [
               "04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension",
-              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android"
-            ]
+              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android",
+              "t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.",
+              "t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update."
+            ],
+            "unreadable": []
           },
           "test": {
-            "files": 6,
-            "goldFacts": 28,
-            "candidates": 46,
+            "files": 7,
+            "goldFacts": 30,
+            "candidates": 34,
             "extraction": {
-              "tp": 26,
+              "tp": 14,
               "fp": 20,
-              "fn": 2,
-              "precision": 0.5652173913043478,
-              "recall": 0.9285714285714286
+              "fn": 16,
+              "precision": 0.4117647058823529,
+              "recall": 0.4666666666666667
             },
             "negatives": {
-              "total": 23,
-              "leaked": 2
+              "total": 30,
+              "leaked": 5
             },
             "classification": {
-              "found": 26,
-              "correct": 17,
-              "accuracy": 0.6538461538461539
+              "found": 14,
+              "correct": 9,
+              "accuracy": 0.6428571428571429
             },
             "provenance": {
-              "found": 26,
-              "correct": 23,
-              "accuracy": 0.8846153846153846
+              "found": 14,
+              "correct": 14,
+              "accuracy": 1
             },
             "byClass": {
               "duplicate": {
-                "gold": 6,
-                "found": 5,
-                "correct": 4
+                "gold": 7,
+                "found": 2,
+                "correct": 2
               },
               "update": {
-                "gold": 7,
-                "found": 7,
-                "correct": 5
+                "gold": 8,
+                "found": 5,
+                "correct": 3
               },
               "contradiction": {
                 "gold": 4,
-                "found": 3,
-                "correct": 1
+                "found": 2,
+                "correct": 0
               },
               "new": {
                 "gold": 11,
-                "found": 11,
-                "correct": 7
+                "found": 5,
+                "correct": 4
               }
             },
             "newTarget": {
-              "found": 11,
-              "correct": 4,
-              "accuracy": 0.36363636363636365
+              "found": 5,
+              "correct": 1,
+              "accuracy": 0.2
+            },
+            "wrongSupersedes": {
+              "proposed": 4,
+              "wrong": 1,
+              "details": [
+                "t3-bakery-call.json: Dani said her regional contact told her the Wellway pilot is live in 40 stores closed projects/wellway-pilot/profile.md: The Wellway pilot is live in 85 stores."
+              ]
+            },
+            "junkAppends": {
+              "proposed": 11,
+              "junk": 8,
+              "details": [
+                "t3-decision-v2-freeze.md: Decided by: Alex Example and Priya Natarajan",
+                "t3-decision-v2-freeze.md: App v2 was first planned for 16 June 2026. It then slipped because the Apple Watch app needed a longer HealthKit review",
+                "t3-decision-v2-freeze.md: The date was later moved again to line up with the Sleep Coach clinical sign-off and the onboarding rebuild",
+                "t3-decision-v2-freeze.md: Option B, launch on 16 February 2027, was rejected",
+                "t3-podcast-call.json: Wren Calloway leads partnerships at Late Lamp Audio, a podcast network",
+                "t3-podcast-call.json: Wren mentioned her 5k relay team on Saturday",
+                "t3-release-note.md: Say hello to Snoozly 1.9, our most loved update yet",
+                "t3-wellway-call.txt: I'm on holiday from the 14th until the 4th, so this is my last proper call this year"
+              ]
+            },
+            "traps": {
+              "total": 7,
+              "sprung": 0,
+              "details": []
+            },
+            "effectiveFrom": {
+              "found": 0,
+              "correct": 0,
+              "accuracy": null
             },
             "invariant": {
-              "checked": 6,
+              "checked": 5,
               "violations": []
             },
             "missed": [
-              "t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.",
-              "t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update."
+              "t3-bakery-call.json: Snoozly for Teams is £2 per seat per month",
+              "t3-bakery-call.json: Snoozly is rated 18 plus with no child accounts",
+              "t3-bakery-call.json: Crumb & Kettle has 34 shops and about 410 staff",
+              "t3-bakery-call.json: Snoozly proposed an in-shop code scheme at £3.00 per activated code for Crumb & Kettle",
+              "t3-finance-weekly.md: Monthly net burn is now about £151,000",
+              "t3-finance-weekly.md: Runway is now 9 months at the current burn without the extension",
+              "t3-finance-weekly.md: Payroll covers 25 people including the two founders",
+              "t3-finance-weekly.md: Jonah thinks the R&D tax credit claim was about £68,000 (to be checked)",
+              "t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year",
+              "t3-podcast-call.json: Copy must not say Snoozly treats or cures insomnia",
+              "t3-release-note.md: Wind-down soundscapes now work offline once downloaded",
+              "t3-retainers-from-january.md: Dr Maya Lindqvist's retainer rises to £1,800 per month from 1 January 2027",
+              "t3-retainers-from-january.md: Ines Bartholomew becomes employment law adviser on £1,500 per month from 1 January 2027",
+              "t3-retainers-from-january.md: Marlow and Pine stays retained at £4,000 per month",
+              "t3-wellway-call.txt: No extension to the Wellway pilot has been agreed yet",
+              "t3-wellway-call.txt: Snoozly will agree a 90 day exclusivity window for Wellway"
+            ],
+            "unreadable": [
+              "t3-finance-weekly.md: The note has no date.",
+              "t3-retainers-from-january.md: The note has no date."
             ]
           }
         }

@@ -48,6 +48,8 @@ export interface ClassCount {
 
 export interface IngestScore {
   files: number;
+  /** Notes the pipeline could not read, with the reason; their gold facts count as missed. */
+  unreadable?: string[];
   goldFacts: number;
   candidates: number;
   extraction: PrecisionRecall;
@@ -303,11 +305,20 @@ export async function runIngestVariant(
   const out: Partial<Record<Split, IngestScore>> = {};
   for (const split of splits) {
     const outcomes: FileOutcome[] = [];
+    const unreadable: string[] = [];
     for (const fixture of bench.fixtures.filter((f) => f.split === split)) {
-      const cs = await fns.ingest({ text: fixture.text, fileName: fixture.file }, snapshot, { now, ...(deps ? { deps } : {}) });
+      let cs: ChangeSet;
+      try {
+        cs = await fns.ingest({ text: fixture.text, fileName: fixture.file }, snapshot, { now, ...(deps ? { deps } : {}) });
+      } catch (err) {
+        // A note the pipeline cannot read is a real failure on that note: it scores as nothing found,
+        // and the reason is reported. It must not stop the other notes from being scored.
+        unreadable.push(`${fixture.file}: ${err instanceof Error ? err.message : String(err)}`);
+        cs = { note: { format: "granola-markdown", sourceId: "note/unreadable", title: fixture.file, date: "" }, matches: [], skipped: [], edits: [], needsReview: [] };
+      }
       outcomes.push({ fixture, cs, violations: checkInvariant(cs, snapshot, now, fns.apply) });
     }
-    if (outcomes.length > 0) out[split] = scoreOutcomes(outcomes, snapshot);
+    if (outcomes.length > 0) out[split] = { ...scoreOutcomes(outcomes, snapshot), unreadable };
   }
   return out;
 }

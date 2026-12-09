@@ -101,14 +101,21 @@ To run your own server, see the [Quick start](#quick-start-about-15-minutes) bel
 
 (Real output on the fictional note `bench/ingest/t2-granola-ironvale-call.json`, trimmed.) A dry run writes nothing. `--apply` puts the change on a new branch, `--open-pr` opens a pull request, and the only edits it can make are appends and supersedes, so nothing is ever deleted or silently overwritten; contradictions and uncertain matches are listed for you and never edited. Extraction and matching are deterministic. A model-backed extractor would slot into the same interface, but it is not built, because there was no model access to build or measure it with.
 
-Measured on fictional notes for Snoozly's partner and internal calls (suite 5 in [bench/results/latest.md](bench/results/latest.md)):
+Measured on fictional notes for Snoozly's partner and internal calls (suite 5 in [bench/results/latest.md](bench/results/latest.md)). Each round of notes was written by an agent that saw neither the code nor the earlier rounds, measured once as held-out, and only then used to improve the rules; round 3 was committed before the changes it measures. The same round-3 notes were also run through the code from before those changes, so the last two rows compare like with like:
 
-| Ingest, lexical | Notes | Facts | Precision | Recall | Classification | Provenance | Bad edits |
-|---|---|---|---|---|---|---|---|
-| Round 1 held-out (first version) | 7 | 32 | 0.560 | 0.844 | 0.519 | 0.926 | 0 |
-| Round 2 held-out (after one improvement round) | 6 | 28 | 0.565 | 0.929 | 0.654 | 0.885 | 0 |
+| Ingest, lexical, held-out notes | Notes | Facts | Precision | Recall | Classification | Wrong supersedes | Junk appends | Traps sprung |
+|---|---|---|---|---|---|---|---|---|
+| Round 1, first version | 7 | 32 | 0.560 | 0.844 | 0.519 | not measured | not measured | none set |
+| Round 2, after one improvement round | 6 | 28 | 0.565 | 0.929 | 0.654 | 2 of 7 | 19 of 29 | none set |
+| Round 3, code before the safety fixes | 7 | 30 | 0.417 | 0.500 | 0.667 | 2 of 4 | 19 of 26 | 0 of 7 |
+| Round 3, current code | 7 | 30 | 0.412 | 0.467 | 0.643 | 1 of 4 | 8 of 11 | 0 of 7 |
 
-Round 1's notes were measured once, then used to improve the rules; round 2's notes were written afterwards by a writer who saw neither the code nor round 1. Recall and classification improved on unseen notes; precision did not: about four in ten proposed facts are still noise, mostly small talk from transcripts ("my knee is wrecked"). That is tolerable only because everything is a proposal you review, and it is the main thing to fix next. "Bad edits" counts any proposed edit that would delete a line or hide a current fact; it has been zero on every run.
+What that says:
+
+- **It is not good enough to trust unattended.** On unseen notes it finds about half the facts, and most of what it proposes to append is still noise. Two of the seven round-3 notes could not be read at all (a date line written as "27 Nov 2026, Alex Example and Jonah Pike"), which is most of the recall drop.
+- **The improvement rounds did not improve extraction on unseen notes.** Rounds 1 and 2 show it: each round of rules fitted the notes it was built on and did no better on the next set.
+- **The safety work did generalise.** Junk appends fell from 19 to 8, and wrong supersedes from 2 to 1, on notes the rules never saw. No near-miss trap (one adviser's retainer next to another's, two products at the same price) was sprung. The one remaining wrong supersede is hearsay: "her regional contact told her the Wellway pilot is live in 40 stores" closed the line saying 85.
+- **Nothing is ever overwritten.** Every edit is an append or a supersede that keeps the old line, contradictions and uncertain matches go to review, `preferences.md` is never edited, and instructions aimed at agents are refused. The worst case is a noisy proposal you reject, not lost memory.
 
 ## Why
 
