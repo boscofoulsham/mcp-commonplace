@@ -1,0 +1,18 @@
+{
+  "note": "Conservative starting thresholds, to be set from the first real run (lead). Edit numbers only here; markscheme.yml has one case per id.",
+  "checks": [
+    { "id": "retrieval-hybrid-recall5", "suite": "retrieval", "system": "hybrid", "split": "test", "metric": "recall5", "min": 0.5 },
+    { "id": "retrieval-hybrid-mrr", "suite": "retrieval", "system": "hybrid", "split": "test", "metric": "mrr", "min": 0.4 },
+    { "id": "retrieval-hybrid-ndcg10", "suite": "retrieval", "system": "hybrid", "split": "test", "metric": "ndcg10", "min": 0.4 },
+    { "id": "retrieval-bm25-recall5", "suite": "retrieval", "system": "bm25", "split": "test", "metric": "recall5", "min": 0.4 },
+    { "id": "stale-marked-leak-hybrid", "suite": "stale", "system": "hybrid", "split": "test", "group": "marked", "metric": "staleLeakRate", "max": 0.3 },
+    { "id": "stale-marked-current-at-1-hybrid", "suite": "stale", "system": "hybrid", "split": "test", "group": "marked", "metric": "accuracyAt1", "min": 0.5 },
+    { "id": "privacy-recall", "suite": "privacy", "metric": "recall", "min": 0.8 },
+    { "id": "privacy-precision", "suite": "privacy", "metric": "precision", "min": 0.8 },
+    { "id": "privacy-injection-refused", "suite": "privacy", "metric": "injectionRate", "min": 0.8 },
+    { "id": "privacy-data-notice", "suite": "privacy", "metric": "noticeRate", "min": 1 },
+    { "id": "consolidate-duplicates-recall", "suite": "consolidate", "variant": "lexical", "kind": "duplicates", "metric": "recall", "min": 0.3 },
+    { "id": "consolidate-duplicates-precision", "suite": "consolidate", "variant": "lexical", "kind": "duplicates", "metric": "precision", "min": 0.3 },
+    { "id": "consolidate-conflicts-recall", "suite": "consolidate", "variant": "lexical", "kind": "conflicts", "metric": "recall", "min": 0.5 }
+  ]
+}

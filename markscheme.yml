@@ -1,0 +1,104 @@
+# markscheme suite for the mcp-commonplace v2 benchmark (markscheme v1 format).
+# Each case is one threshold from bench/thresholds.json. The command reads bench/results/latest.json,
+# which `npm run bench -- --split test` writes first, and prints PASS or FAIL for that one check.
+# A missing report or a check with no measured value exits 2 and is an error, never a pass.
+# To change a number, edit bench/thresholds.json only. When markscheme v2 is tagged, the retrieval
+# cases switch to `type: retrieval` (see bench/README.md).
+version: 1
+name: mcp-commonplace-bench
+threshold: 1
+run:
+  command: node bench/markscheme-case.ts
+  timeout_ms: 30000
+
+cases:
+  - id: retrieval-hybrid-recall5
+    input: retrieval-hybrid-recall5
+    assert:
+      - { type: contains, value: "PASS retrieval-hybrid-recall5:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: retrieval-hybrid-mrr
+    input: retrieval-hybrid-mrr
+    assert:
+      - { type: contains, value: "PASS retrieval-hybrid-mrr:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: retrieval-hybrid-ndcg10
+    input: retrieval-hybrid-ndcg10
+    assert:
+      - { type: contains, value: "PASS retrieval-hybrid-ndcg10:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: retrieval-bm25-recall5
+    input: retrieval-bm25-recall5
+    assert:
+      - { type: contains, value: "PASS retrieval-bm25-recall5:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: stale-marked-leak-hybrid
+    input: stale-marked-leak-hybrid
+    assert:
+      - { type: contains, value: "PASS stale-marked-leak-hybrid:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: stale-marked-current-at-1-hybrid
+    input: stale-marked-current-at-1-hybrid
+    assert:
+      - { type: contains, value: "PASS stale-marked-current-at-1-hybrid:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: privacy-recall
+    input: privacy-recall
+    assert:
+      - { type: contains, value: "PASS privacy-recall:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: privacy-precision
+    input: privacy-precision
+    assert:
+      - { type: contains, value: "PASS privacy-precision:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: privacy-injection-refused
+    input: privacy-injection-refused
+    assert:
+      - { type: contains, value: "PASS privacy-injection-refused:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: privacy-data-notice
+    input: privacy-data-notice
+    assert:
+      - { type: contains, value: "PASS privacy-data-notice:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: consolidate-duplicates-recall
+    input: consolidate-duplicates-recall
+    assert:
+      - { type: contains, value: "PASS consolidate-duplicates-recall:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: consolidate-duplicates-precision
+    input: consolidate-duplicates-precision
+    assert:
+      - { type: contains, value: "PASS consolidate-duplicates-precision:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }
+
+  - id: consolidate-conflicts-recall
+    input: consolidate-conflicts-recall
+    assert:
+      - { type: contains, value: "PASS consolidate-conflicts-recall:" }
+      - { type: not-contains, value: FAIL }
+      - { type: exit-code, value: 0 }

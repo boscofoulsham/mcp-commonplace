@@ -1,0 +1,166 @@
+// The v2 search pipeline (DESIGN 7.4):
+//   corpus -> prefix and temporal filter -> lexical and dense channels -> RRF -> optional rerank
+//   -> ranking features -> limit.
+// Optional parts degrade to lexical search with a plain-English reason; they never throw.
+import { LIMITS, type ChannelName, type RetrievalDeps, type RetrievalQuery, type ScoredDoc, type Snapshot } from "../types.ts";
+import { Bm25Retriever, type Bm25Options } from "./bm25.ts";
+import { buildCorpus, compareDocs, passageText } from "./corpus.ts";
+import { DenseRetriever } from "./dense.ts";
+import { applyRankingFeatures, type RankingConfig } from "./features.ts";
+import { filterCorpus } from "./filter.ts";
+import { rrf, RRF_K, type ChannelList } from "./fusion.ts";
+
+export type SearchMode = "lexical" | "dense" | "hybrid";
+
+export interface SearchOutcome {
+  results: ScoredDoc[];
+  /** The mode that actually ran: "lexical" after any fallback. */
+  mode: SearchMode;
+  /** Channels that produced the results, in pipeline order. */
+  channels: ChannelName[];
+  /** Why the search ran with less than was asked for, in plain English. Absent when nothing degraded. */
+  degraded?: string;
+}
+
+export interface SearchMemoryOptions {
+  mode?: SearchMode;
+  /** RRF constant k (default 60). */
+  rrfK?: number;
+  /** How many fused results the reranker rescores (default 20). 0 skips rerank. */
+  rerankTopN?: number;
+  /** Candidates per channel (default 50, raised to the query limit when that is larger). */
+  candidateK?: number;
+  /** Tuning hooks for the benchmark's dev split; production uses the defaults. */
+  ranking?: RankingConfig;
+  bm25?: Omit<Bm25Options, "minRelativeScore">;
+}
+
+export const DEFAULT_CANDIDATE_K = 50;
+export const DEFAULT_RERANK_TOP_N = 20;
+
+const NO_DENSE = "needs an embedder and a vector index, and none is configured here, so these are lexical (BM25) results.";
+const DENSE_FAILED = "Semantic search failed (the embedder or the vector index returned an error), so these are lexical (BM25) results.";
+const RERANK_FAILED = "The reranker failed, so results keep their fused order.";
+
+/**
+ * Ranked memory search over one snapshot. Default mode: hybrid when deps has both an embedder and a
+ * vector index, else lexical. Asking for hybrid or dense without them gives lexical results and a
+ * `degraded` reason, as does a dense channel or reranker that throws at run time.
+ *
+ * query.limit is clamped to 1..LIMITS.maxSearchResults (a non-finite limit means the default).
+ * Only an invalid query.asOf throws (INVALID_FORMAT, from filterCorpus).
+ */
+export async function searchMemory(
+  snapshot: Snapshot,
+  query: RetrievalQuery,
+  deps: RetrievalDeps | undefined,
+  opts: SearchMemoryOptions = {},
+): Promise<SearchOutcome> {
+  const reasons: string[] = [];
+  const embedder = deps?.embedder;
+  const vectorIndex = deps?.index;
+  let mode: SearchMode = opts.mode ?? (embedder && vectorIndex ? "hybrid" : "lexical");
+  if (mode !== "lexical" && !(embedder && vectorIndex)) {
+    reasons.push(`${mode === "dense" ? "Dense" : "Hybrid"} search ${NO_DENSE}`);
+    mode = "lexical";
+  }
+
+  const corpus = filterCorpus(buildCorpus(snapshot, query.now), query);
+  const limit = clampLimit(query.limit);
+  const done = (results: ScoredDoc[], channels: ChannelName[]): SearchOutcome => ({
+    results,
+    mode,
+    channels,
+    ...(reasons.length > 0 ? { degraded: reasons.join(" ") } : {}),
+  });
+  if (query.text.trim().length === 0 || corpus.length === 0) return done([], []);
+
+  const candidateK = Math.max(opts.candidateK ?? DEFAULT_CANDIDATE_K, limit);
+  const lists: ChannelList[] = [];
+
+  if (mode !== "lexical" && embedder && vectorIndex) {
+    try {
+      const dense = new DenseRetriever(embedder, vectorIndex, query.prefix ? { pathPrefix: query.prefix } : {});
+      lists.push({ name: "dense", items: await dense.retrieve(query.text, corpus, candidateK) });
+    } catch {
+      reasons.push(DENSE_FAILED);
+      mode = "lexical";
+    }
+  }
+  if (mode !== "dense") {
+    // Weak-match pruning only when lexical is the only channel: in hybrid, fusion should see every
+    // lexical candidate, since a partial word match plus a strong semantic match is a good result.
+    const lexical = new Bm25Retriever({ ...opts.bm25, minRelativeScore: lists.length === 0 ? undefined : 0 });
+    lists.unshift({ name: "lexical", items: lexical.search(query.text, corpus, candidateK) });
+  }
+
+  let results = rrf(lists, opts.rrfK ?? RRF_K);
+  const channels: ChannelName[] = lists.map((l) => l.name);
+
+  const topN = opts.rerankTopN ?? DEFAULT_RERANK_TOP_N;
+  if (deps?.reranker && topN > 0 && results.length > 0) {
+    try {
+      results = await rerank(deps.reranker, query.text, results, topN);
+      channels.push("rerank");
+    } catch {
+      reasons.push(RERANK_FAILED);
+    }
+  }
+
+  results = applyRankingFeatures(results, { now: query.now, ...(query.asOf ? { asOf: query.asOf } : {}), ...(opts.ranking ? { ranking: opts.ranking } : {}) });
+  return done(results.slice(0, limit), channels);
+}
+
+function clampLimit(limit: number): number {
+  const n = Number.isFinite(limit) ? Math.floor(limit) : LIMITS.defaultSearchResults;
+  return Math.max(1, Math.min(n, LIMITS.maxSearchResults));
+}
+
+/**
+ * Rescores the first `topN` fused results with the cross-encoder and puts them in rerank order
+ * (fused score breaks ties). Their score becomes 1 + the rerank score scaled to 0..1 within the
+ * head (0.5 when all are equal), which keeps every reranked result above the untouched tail (fused
+ * RRF scores are far below 1) and gives the ranking features a positive, relative scale to act on.
+ * Throws when the reranker fails or returns the wrong number of finite scores.
+ */
+async function rerank(
+  reranker: NonNullable<RetrievalDeps["reranker"]>,
+  query: string,
+  fused: ScoredDoc[],
+  topN: number,
+): Promise<ScoredDoc[]> {
+  const head = fused.slice(0, topN);
+  const scores = await reranker.rerank(query, head.map((r) => passageText(r.doc)));
+  if (!Array.isArray(scores) || scores.length !== head.length || !scores.every((s) => Number.isFinite(s))) {
+    throw new Error("The reranker returned the wrong number of scores.");
+  }
+  const min = Math.min(...scores);
+  const span = Math.max(...scores) - min;
+  const ordered = head
+    .map((r, i) => ({ r, s: scores[i]! }))
+    .sort((a, b) => b.s - a.s || (b.r.fused ?? 0) - (a.r.fused ?? 0) || compareDocs(a.r.doc, b.r.doc));
+  const reranked = ordered.map(({ r, s }, i) => ({
+    ...r,
+    channels: { ...r.channels, rerank: { rank: i + 1, score: s } },
+    score: 1 + (span > 0 ? (s - min) / span : 0.5),
+  }));
+  return [...reranked, ...fused.slice(topN)];
+}
+
+const CHANNEL_ORDER: ChannelName[] = ["lexical", "dense", "rerank"];
+
+/** One plain-English line on why a result ranked where it did, e.g. "lexical #2, dense #1, rrf 0.0325, stated". */
+export function explain(result: ScoredDoc): string {
+  const parts: string[] = [];
+  for (const c of CHANNEL_ORDER) {
+    const ch = result.channels[c];
+    if (ch) parts.push(`${c} #${ch.rank}`);
+  }
+  if (parts.length === 0) parts.push("no channel");
+  parts.push(`rrf ${(result.fused ?? result.score).toFixed(4)}`);
+  const doc = result.doc;
+  parts.push(doc.fileLevel ? "file entry" : (doc.tag ?? "untagged"));
+  if (doc.stale) parts.push("stale");
+  if (doc.supersededBy || doc.until) parts.push(doc.supersededBy ? "superseded" : `until ${doc.until}`);
+  return parts.join(", ");
+}

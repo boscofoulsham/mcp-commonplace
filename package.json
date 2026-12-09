@@ -1,6 +1,6 @@
 {
   "name": "mcp-commonplace",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "One shared memory for all your AI agents: a remote MCP server on Cloudflare Workers, with GitHub OAuth and a private GitHub repo as the store.",
   "license": "MIT",
   "author": "Bosco Foulsham",

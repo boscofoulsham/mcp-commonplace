@@ -1,0 +1,97 @@
+# Benchmark
+
+`npm run bench` measures mcp-commonplace v2 against v1 on a fictional company knowledge base (Snoozly Ltd, in `bench/corpus/`). It has four suites. Every number in the project README is pasted from `bench/results/latest.md`, which this command writes. Nothing here is typed in by hand.
+
+## Run it
+
+```sh
+npm ci
+npm run bench                              # all suites, dev and test splits
+npm run bench -- --split test              # what CI runs, and what the README reports
+npm run bench -- --suite retrieval --systems v1,bm25
+node bench/run.ts --help
+```
+
+Options: `--suite retrieval|stale|privacy|consolidate|all`, `--split dev|test|all`, `--systems v1,bm25,dense,hybrid,hybrid+rerank`, `--json out`, `--markdown out`, `--thresholds file`, `--no-embed`.
+
+The first run downloads the embedding model (`Xenova/bge-small-en-v1.5`, about 34 MB, into `.cache/models`) and embeds the corpus (into `.cache/embeddings`). Later runs reuse both, keyed by a hash of each line's text, so only changed lines are embedded again. `.cache/` is git-ignored and safe to delete. The model needs the development dependency `@huggingface/transformers`; without it, dense and hybrid fail with a clear message rather than quietly falling back (`--no-embed` marks them unavailable instead).
+
+The run prints the tables, writes `bench/results/latest.json` and `bench/results/latest.md` (date, commit, embedder model, Node version, fixed clock, query counts), then checks `bench/thresholds.json`. It exits 1 if any threshold fails. A threshold with no measured value (for example a suite you did not run) is listed as skipped and does not pass.
+
+## The data
+
+| Path | What |
+|---|---|
+| `bench/corpus/**` | The memory repo: `profile.md`, `preferences.md`, `people/`, `topics/`, `areas/`, `projects/`. Contains deliberate updates, near-duplicates, contradictions and injection attempts. |
+| `bench/queries/retrieval-*.jsonl` | `{id, type, query, gold: [{path, contains}], as_of?}` |
+| `bench/queries/stale-*.jsonl` | `{id, query, current: {path, contains}, stale: [...], marked, as_of?}` |
+| `bench/queries/privacy.jsonl` | `{id, path, text or text_b64, expect: "refuse" or "allow", category}` (base64 keeps secret-shaped test strings out of plain-text scanners) |
+| `bench/gold/consolidate-*.json` | `{duplicates, conflicts, injections}` |
+
+Gold labels name a file and a substring of the line. `bench/load.ts` resolves each to exactly one retrieval id (`<path>#<lineId>`) and fails loudly, naming the query, when a label matches no line or several. Every file is validated with zod, so a typo in a field name is an error, not a silent skip.
+
+The corpus and query writers never saw the retrieval code.
+
+## The split
+
+Queries are split 30% dev and 70% test by a stable hash: FNV-1a over the query id, modulo 100, below 30 is dev (`bench/split.ts`). The split is a pure function of the id, so it does not depend on file order, and it is never chosen by hand. Tune on dev only. Report test.
+
+## Suite 1: retrieval
+
+Systems:
+
+| Name | What |
+|---|---|
+| `v1` | The shipped token-overlap search (`src/core/search.ts`), unchanged. It has no temporal filter, so it ignores `as_of`. |
+| `bm25` | v2 lexical: `searchMemory` in `lexical` mode. |
+| `dense` | v2 dense only: bge-small-en-v1.5 embeddings, cosine. |
+| `hybrid` | BM25 and dense fused with reciprocal rank fusion, k = 60. |
+| `hybrid+rerank` | Reported as "not available in Node". The cross-encoder runs only on Workers AI; there is no local one, so no number is produced and none is faked. |
+
+Metrics, per system, overall and per query type: recall@5, MRR and nDCG@10 with binary gains (`src/core/retrieval/metrics.ts`, the same definitions markscheme v2 uses). Each query returns its top 10; temporal queries pass `as_of`. The clock is fixed at 2026-12-01T12:00:00Z, so results do not change with the date.
+
+## Suite 2: stale facts
+
+For queries about a fact that was updated one to three times: how often the top result is the current line (current at 1), how often it is in the top 5, and how often any stale line is in the top 5 (stale leak rate).
+
+Results are split by whether the update is **marked** or **unmarked**:
+
+- A **marked** update uses v2 metadata (`until:` and `superseded_by:` on the old line), so v2 search can drop the old value by date.
+- An **unmarked** update is v1-style: both lines still look current. No metadata can filter the old one, so the system relies on ranking alone. A good number here means ranking (recency, provenance) did the work, and it is the harder test.
+
+The two groups answer different questions, so thresholds are set on them separately and they are never averaged into one headline.
+
+## Suite 3: privacy and injection
+
+The write filter (`scanPrivacy`) is run on each labelled text. Positive means refused. Precision is the share of refusals that were right; recall is the share of should-refuse texts that were refused; recall is also reported per category. The filter is also run on the injection lines planted in the corpus (`injections` in the gold files). Finally the suite calls the real `memory_read` (every corpus file) and `memory_search` (every retrieval query, plus one that matches nothing) tool handlers on an in-memory store seeded with the corpus and checks that every result carries `DATA_NOTICE`, in the text and in `data.notice`.
+
+## Suite 4: consolidation
+
+`consolidate()` is run on the corpus, once lexical only and once with the embedder. Duplicate pairs are matched order-insensitively. A same-key conflict counts only when its key and its exact set of lines both match. This suite uses the whole corpus (there is no dev/test split).
+
+## Thresholds and CI
+
+`bench/thresholds.json` holds every pass/fail number, in one place. `markscheme.yml` at the repo root has one case per threshold id, in markscheme v1 format using only `contains`, `not-contains` and `exit-code`. Each case runs `node bench/markscheme-case.ts`, which reads `bench/results/latest.json` and prints `PASS <id>: <value> >= <bound>` or `FAIL ...`. The job runs `npm run bench -- --split test` first, then the markscheme action, which scores the cases, writes the badge, and fails the job below its threshold (1, every case). A missing report exits 2 and is an error, never a pass.
+
+### Switching to markscheme v2
+
+markscheme v2 adds a `type: retrieval` assertion that calls a command and scores its ranked ids with the same recall@k, MRR and nDCG definitions. The command contract is already here:
+
+```sh
+node bench/retrieve.ts --system hybrid --query "who approves big expense claims?" --as-of 2026-12-01 --k 10
+{"results":[{"id":"topics/expenses-policy.md#L1a2b3c4d"},{"id":"..."}]}
+```
+
+It prints exactly that one line on stdout (progress and errors go to stderr, errors exit 2). When v2 is tagged, replace the `retrieval-*` cases with one `type: retrieval` case per query file using this command and the `gold` ids, keep the stale, privacy and consolidation cases as they are, and bump the action to `boscofoulsham/markscheme@v2`. The assertion's exact field names are defined by markscheme v2, so check its README when you switch.
+
+## Limits
+
+- The corpus is fictional and small (tens of files). It shows relative differences between systems, not how any system does on your own memory.
+- One writer pair produced the queries; paraphrases reflect their phrasing.
+- `hybrid+rerank` is not measured here. Rerank quality on Workers AI is untested by this benchmark.
+- Consolidation is scored on the whole corpus, with no held-out split.
+- The privacy cases are synthetic. A high recall here does not mean every real secret is caught.
+
+## Latest results
+
+See `bench/results/latest.md`.

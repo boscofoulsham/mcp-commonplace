@@ -1,0 +1,3 @@
+{"id":"r-001","type":"exact","query":"press embargo time","gold":[{"path":"topics/launch.md","contains":"press embargo lifts"}]}
+{"id":"r-002","type":"temporal","query":"launch date","gold":[{"path":"topics/launch.md","contains":"14 April 2027"}],"as_of":"2026-12-01"}
+{"id":"r-003","type":"paraphrase","query":"where does Ada work on Fridays","gold":[{"path":"people/ada-example.md","contains":"Bristol office"}]}
