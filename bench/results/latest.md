@@ -1,12 +1,12 @@
 # Benchmark results
 
-- Date: 2026-12-09T21:04:59.788Z
-- Commit: 604e53c6c308ac38e9d5f50564b5848113015964
+- Date: 2026-12-09T21:16:54.750Z
+- Commit: 9325221ff656102b642331cad4af7d9a4314a1cd
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.23.5
 - Clock: 2026-12-01T12:00:00.000Z
-- Corpus: 41 files, 515 searchable lines
+- Corpus: 41 files, 515 searchable entries (fact lines plus one per file)
 - Split: 30% dev, 70% test, by a stable hash of the query id (never chosen by hand). Reported: dev, test.
 
 ## Suite 1: retrieval
