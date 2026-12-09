@@ -165,9 +165,9 @@ Only where a finding changed or confirmed a decision in DESIGN section 7.
 
 - **MERIT's submission date.** The abstract page states 26 July 2026 while the identifier implies September 2026. We cite the id and title only.
 - **The general claim "update-on-write beats embedding-only retrieval".** Not supported as stated. See section 1 for what is.
-- **Whether Workers AI serves bge-small at full precision.** The local embedder loads the 34 MB quantised weights (`q8`), so local and Worker vectors may differ slightly. We found no Cloudflare page stating the precision it serves, and the benchmark has not measured the gap.
+- **Whether Workers AI serves bge-small at full precision.** The local embedder loads the 34 MB quantised weights (`q8`), so local and Worker vectors may differ slightly. We found no Cloudflare page stating the precision it serves. Resolved on 9 December 2026 by the live check: on 60 lines the two agree to a cosine similarity of 0.993 or more.
 - **What Workers AI does with text beyond 512 tokens.** The page states the limit but not whether longer input is truncated or rejected. Memory lines are capped at 2,000 characters, which can approach the limit.
-- **Reranker response field names.** The page says results refer to contexts by index and carry a score, but does not list the per-entry fields. The Worker code assumes `id` and `score`; this should be checked against a real response before relying on reranking.
+- **Reranker response field names.** The page says results refer to contexts by index and carry a score, but does not list the per-entry fields. The Worker code assumes `id` and `score`. Resolved on 9 December 2026: the live check scored every query through the real Workers AI reranker with these fields.
 - **Vectorize queried-dimension accounting.** We did not find how queried dimensions are counted per query, so we make no estimate of monthly query cost beyond the stored-vector figure.
 - **The AI Search limits and pricing page.** Not opened; the overview gives no numbers, and we quote none.
 - **Whether `workers-oauth-provider` 1.4.0 returns the RFC 9207 `iss` parameter.** The specification says authorisation servers should; we did not inspect the library for it.

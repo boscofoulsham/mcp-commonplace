@@ -46,7 +46,7 @@ Systems:
 | `bm25` | v2 lexical: `searchMemory` in `lexical` mode. |
 | `dense` | v2 dense only: bge-small-en-v1.5 embeddings, cosine. |
 | `hybrid` | BM25 and dense fused with reciprocal rank fusion, k = 60. |
-| `hybrid+rerank` | `hybrid`, then the top 20 rescored by a cross-encoder: a local int8-quantised copy of `bge-reranker-base` (`src/store/index/local-rerank.ts`). Workers AI runs the same model unquantised, which this benchmark does not measure. If the reranker cannot load, the row says why and no number is produced. |
+| `hybrid+rerank` | `hybrid`, then the top 20 rescored by a cross-encoder: a local int8-quantised copy of `bge-reranker-base` (`src/store/index/local-rerank.ts`). Workers AI runs the same model unquantised; the live check (`scripts/live-check/run.ts`) measured it on the test split at the same recall@5 (0.802) and MRR 0.711. If the reranker cannot load, the row says why and no number is produced. |
 
 Metrics, per system, overall and per query type: recall@5, MRR and nDCG@10 with binary gains (`src/core/retrieval/metrics.ts`, the same definitions markscheme v2 uses). Each query returns its top 10; temporal queries pass `as_of`. The clock is fixed at 2026-12-01T12:00:00Z, so results do not change with the date.
 
@@ -90,7 +90,7 @@ It prints exactly that one line on stdout (progress and errors go to stderr, err
 
 - The corpus is fictional and small (tens of files). It shows relative differences between systems, not how any system does on your own memory.
 - One writer pair produced the queries; paraphrases reflect their phrasing.
-- `hybrid+rerank` is measured with the local int8 copy of the reranker. Workers AI's unquantised model is not measured here.
+- `hybrid+rerank` is measured with the local int8 copy of the reranker. Workers AI's unquantised model was measured once, on the test split only, by the live check (bench/results/live-check.json); the dev split, where the decision to leave rerank off was made, was not run live.
 - Consolidation has no dev/test split of its own; its thresholds were tuned on slice A and the held-out columns report slice B.
 - The privacy cases are synthetic. A high recall here does not mean every real secret is caught.
 

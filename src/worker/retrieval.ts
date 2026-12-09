@@ -4,8 +4,8 @@
 // and memory_search stays lexical (BM25), with no calls beyond GitHub.
 // With all three:
 // - embedder: Workers AI bge-small-en-v1.5 with CLS pooling.
-// - reranker: only when the var RERANK is "on". Off by default, because the benchmark has not measured the
-//   Workers AI reranker (bge-reranker-base) on this kind of data, so production keeps the measured fused ranking.
+// - reranker: only when the var RERANK is "on". Off by default: on the benchmark's dev split, where the decision was
+//   made, it was within noise (the live check measured the Workers AI reranker on the test split only).
 // - index: Vectorize, with a per-path manifest of ids under "idx:" in INDEX_KV (see src/store/index/workers-ai.ts).
 //   INDEX_KV is a namespace of its own so indexing cannot use up the 1,000 free daily KV writes OAUTH_KV needs
 //   for sign-ins.

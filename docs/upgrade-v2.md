@@ -101,8 +101,8 @@ Expect `HTTP/2 401` with a `WWW-Authenticate` header, exactly as before. A `500`
 
 You do not run anything. A freshly deployed Worker has an empty index, so it fills it in small steps:
 
-- The first `memory_search` after the deploy schedules a background pass. Each pass stays within 40 Cloudflare subrequests and 200 new lines, which is about 4 to 8 small files, and a new pass starts no more than once a minute. A repo of 40 files is therefore complete after about 8 minutes of normal searching; a bigger one takes proportionally longer.
-- Every write afterwards re-indexes just the file it touched, in the background, without delaying the reply.
+- The first `memory_search` after the deploy schedules a background pass. Each pass stays within 40 Cloudflare subrequests and 200 new lines, which is about 4 to 8 small files, and a new pass starts no more than once a minute. A repo of 40 files is therefore complete after about 8 minutes of normal searching; a bigger one takes proportionally longer. Vectorize then takes a few minutes to make new vectors searchable (about 3 minutes in the live check).
+- Every write afterwards re-indexes just the file it touched, in the background, without delaying the reply. Keyword search finds the new line at once; search by meaning finds it once Vectorize has applied the change (about 2 minutes in the live check).
 - Until the index is complete, search still works. Hybrid results simply improve as more files are indexed, and the keyword side always covers everything.
 
 To check on it:
@@ -117,7 +117,7 @@ To check on it:
 
 4. **Watch for errors:** `npx wrangler tail -c wrangler.local.toml` and search for `index reconcile failed` or `index update failed`. Index failures are logged and never fail a search or a write.
 
-These checks follow the code (`src/worker/retrieval.ts`, `src/store/index/workers-ai.ts`) and the wrangler CLI help. They have not yet been run against a live deployment, because this release was built without deploying anything; if a command or flag differs on your wrangler version, `npx wrangler <command> --help` is the reference. `retrieval:head` holds the commit id of the memory repo's head, the same value `git rev-parse HEAD` prints in an up-to-date clone.
+These checks follow the code (`src/worker/retrieval.ts`, `src/store/index/workers-ai.ts`) and the wrangler CLI help. The code behind them was run against real Workers AI, Vectorize and KV on a test Worker (see the README's live check), but the wrangler commands above were not run there; if a command or flag differs on your wrangler version, `npx wrangler <command> --help` is the reference. `retrieval:head` holds the commit id of the memory repo's head, the same value `git rev-parse HEAD` prints in an up-to-date clone.
 
 ### 6. Optional: local stdio mode
 
