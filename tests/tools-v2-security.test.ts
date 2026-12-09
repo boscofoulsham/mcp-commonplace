@@ -532,6 +532,22 @@ describe("whole-file edits may record history but not hide a current fact", () =
       expect(err.message).toMatch(/would clash with/);
     });
 
+    it("refuses hiding a current line by giving it a history line's id and closing it", async () => {
+      const hist = computeLineId("Price was 4 pounds.", "2026-01-01");
+      const path = "areas/plain.md";
+      await store.seed({
+        [path]: "- [observed] Plain fact one. <!-- by:a at:2026-11-02 -->\n- [stated] Price was 4 pounds. <!-- by:a at:2026-01-01 until:2026-06-01 -->\n",
+      });
+      for (const close of ["superseded_by:Ldeadbeef", `until:${TODAY}`]) {
+        const version = (await store.get(path))!.version;
+        await expectRefused(
+          call("memory_str_replace", { path, old: "Plain fact one. <!-- by:a at:2026-11-02 -->", new: `Plain fact one. <!-- by:a id:${hist} ${close} -->`, version }),
+        );
+      }
+      const found = await call("memory_search", { query: "Plain fact one" });
+      expect((found.data?.results as Array<{ text: string }>).some((r) => r.text.includes("Plain fact one"))).toBe(true);
+    });
+
     it("refuses closing a current line into a future-dated copy with a successor that points back", async () => {
       const succ = `- [stated] Snoozly launch is on hold. <!-- by:grok at:${TODAY} id:Lcafe0009 key:${KEY} supersedes:${OLD_ID} -->`;
       const closed = `- [stated] ${OLD_TEXT} <!-- by:claude-personal id:${OLD_ID} at:2026-11-02 key:${KEY} from:2099-01-01 until:2199-01-01 superseded_by:Lcafe0009 -->`;

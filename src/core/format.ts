@@ -237,12 +237,21 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
     const fact = parseFactLine(raw, bodyStartLine + i, section);
     if (fact) facts.push(fact);
   });
-  // Ids are unique within a file: a repeated computed id (same text and date) gets "-2", "-3"...
-  const seen = new Map<string, number>();
+  // Ids are unique within a file: a repeated id (same text and date, or a claimed id:) gets "-2", "-3"..., the
+  // first suffix that no line in the file already uses, so a suffixed id can never equal another line's id.
+  const reserved = new Set(facts.map((f) => f.id));
+  const first = new Set<string>();
+  const used = new Set<string>();
   for (const f of facts) {
-    const n = (seen.get(f.id) ?? 0) + 1;
-    seen.set(f.id, n);
-    if (n > 1) f.id = `${f.id}-${n}`;
+    if (!first.has(f.id)) {
+      first.add(f.id);
+      used.add(f.id);
+      continue;
+    }
+    let n = 2;
+    while (reserved.has(`${f.id}-${n}`) || used.has(`${f.id}-${n}`)) n++;
+    f.id = `${f.id}-${n}`;
+    used.add(f.id);
   }
   return { frontmatter, body, facts };
 }

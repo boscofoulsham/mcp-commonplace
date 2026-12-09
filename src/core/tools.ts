@@ -259,13 +259,14 @@ function suppressionReason(line: FactLine, asOf: string): string {
  */
 function assertNoSuppression(path: string, before: string, after: string, asOf: string): void {
   const old = parseMemoryFile(before).facts;
-  const oldIds = new Set(old.map((f) => f.id));
+  const oldTextById = new Map(old.map((f) => [f.id, factKey(f.text)]));
   const next = parseMemoryFile(after).facts;
   const byId = new Map(next.map((f) => [f.id, f]));
-  // Lines with ids the file did not have before, by text: indexed once so the check stays linear.
+  // Lines whose id the file did not have before, or whose id now carries other text (a claimed id: must not
+  // let a current line pass as deleted), by text: indexed once so the check stays linear.
   const newByText = new Map<string, FactLine[]>();
   for (const f of next) {
-    if (oldIds.has(f.id)) continue;
+    if (oldTextById.get(f.id) === factKey(f.text)) continue;
     const k = factKey(f.text);
     const list = newByText.get(k);
     if (list) list.push(f);
@@ -1075,7 +1076,7 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
         details: { path, line_id: lineId },
       });
     }
-    assertOpen(fact, path, asOf);
+    assertOpen(fact, path, asOf, facts);
     return fact;
   }
   const matches = (key ? currentByKey(facts, asOf).get(key) : undefined) ?? [];
@@ -1093,7 +1094,7 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
   }
   // A line closed by a planned change is still current until that change starts: refuse it here
   // too, or a second supersede would rewrite its until: and orphan the planned line.
-  assertOpen(matches[0] as FactLine, path, asOf);
+  assertOpen(matches[0] as FactLine, path, asOf, facts);
   return matches[0] as FactLine;
 }
 
@@ -1102,7 +1103,7 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
  * A planned line cannot be superseded by another planned line: the second would be announced only
  * by a line that is itself hidden today.
  */
-function assertOpen(fact: FactLine, path: string, asOf: string): void {
+function assertOpen(fact: FactLine, path: string, asOf: string, facts: FactLine[]): void {
   const start = fact.from ?? fact.at;
   if (start && start > asOf) {
     throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} is a planned line that starts on ${start}, so it cannot be superseded yet.`, {
@@ -1111,8 +1112,12 @@ function assertOpen(fact: FactLine, path: string, asOf: string): void {
     });
   }
   if (fact.supersededBy) {
+    const succ = facts.find((f) => f.id === fact.supersededBy);
+    const planned = succ !== undefined && (succ.from ?? succ.at ?? "") > asOf;
     throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} was already superseded by ${fact.supersededBy}.`, {
-      hint: `To change a planned update: in one memory_str_replace, delete the planned line ${fact.supersededBy} and remove until: and superseded_by: from ${fact.id}, then supersede ${fact.id} again.`,
+      hint: planned
+        ? `To change a planned update: in one memory_str_replace, delete the planned line ${fact.supersededBy} and remove until: and superseded_by: from ${fact.id}, then supersede ${fact.id} again.`
+        : `${fact.supersededBy} is the current value; call memory_supersede with line_id ${fact.supersededBy} instead.`,
       details: { path, line_id: fact.id, superseded_by: fact.supersededBy },
     });
   }

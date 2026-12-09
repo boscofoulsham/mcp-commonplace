@@ -8,7 +8,7 @@
 //   D. no line current today is hidden by an edit, except by a valid supersede.
 // Each seed is fixed, so a failure reproduces exactly; the failing call sequence is printed.
 import { describe, expect, it } from "vitest";
-import { parseMemoryFile } from "../src/core/format.ts";
+import { factKey, parseMemoryFile } from "../src/core/format.ts";
 import { currentByKey, isCurrentAt, isLiveAt } from "../src/core/temporal.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import { MemoryError, type ToolContext, type ToolOutput } from "../src/core/types.ts";
@@ -27,6 +27,8 @@ description: Fictional test file.
 - [stated] Office is in Leeds. <!-- by:a at:2026-11-02 key:k.two -->
 - [stated] Built with Expo. <!-- by:a at:2026-11-02 -->
 - [stated] Team is five people. <!-- by:a at:2026-11-02 key:k.three -->
+- [stated] The old office was in York. <!-- by:a at:2026-01-01 until:2026-06-01 -->
+- [stated] Uses Supabase for storage.
 `;
 
 function random(seed: number): () => number {
@@ -39,7 +41,7 @@ function random(seed: number): () => number {
 
 function setField(raw: string, field: string, value: string | null): string {
   const m = /<!--(.*)-->\s*$/.exec(raw);
-  if (!m) return raw;
+  if (!m) return value === null ? raw : `${raw.replace(/\s+$/, "")} <!-- ${field}:${value} -->`;
   let body = (m[1] ?? "").replace(new RegExp(`\\s${field}:\\S+`), "");
   if (value !== null) body = body.replace(/\s*$/, ` ${field}:${value} `);
   return `${raw.slice(0, m.index)}<!--${body.replace(/\s+$/, " ")}-->`;
@@ -60,7 +62,10 @@ function liveKeyCounts(content: string): Map<string, number> {
   return out;
 }
 
-function violations(content: string, before: string | undefined, op: string, plannedBySupersede: Set<string>): string[] {
+/** Lines memory_supersede wrote with a future start, by id, with the text and start it wrote. */
+type Planned = Map<string, { text: string; start: string }>;
+
+function violations(content: string, before: string | undefined, op: string, plannedBySupersede: Planned): string[] {
   const out: string[] = [];
   const facts = parseMemoryFile(content).facts;
   const byId = new Map(facts.map((f) => [f.id, f]));
@@ -69,7 +74,8 @@ function violations(content: string, before: string | undefined, op: string, pla
     if (start && start > TODAY) {
       const p = f.supersedes ? byId.get(f.supersedes) : undefined;
       if (!p || !isCurrentAt(p, TODAY) || p.until !== start || p.supersededBy !== f.id || p.key !== f.key) out.push(`A unannounced: ${f.raw}`);
-      if (!plannedBySupersede.has(f.id)) out.push(`A not written by memory_supersede: ${f.raw}`);
+      const written = plannedBySupersede.get(f.id);
+      if (!written || written.text !== factKey(f.text) || written.start !== start) out.push(`A not written by memory_supersede: ${f.raw}`);
     }
     if (isCurrentAt(f, TODAY) && f.until && f.until > TODAY) {
       const s = f.supersededBy ? byId.get(f.supersededBy) : undefined;
@@ -83,7 +89,7 @@ function violations(content: string, before: string | undefined, op: string, pla
   if (before !== undefined) {
     for (const w of parseMemoryFile(before).facts) {
       if (!isLiveAt(w, TODAY)) continue;
-      for (const c of facts.filter((f) => f.id === w.id || f.text === w.text)) {
+      for (const c of facts.filter((f) => f.id === w.id || factKey(f.text) === factKey(w.text))) {
         if (isLiveAt(c, TODAY)) continue;
         const s = c.supersededBy ? byId.get(c.supersededBy) : undefined;
         if (!(s && s.supersedes === c.id && isLiveAt(s, TODAY) && s.key === (w.key ?? s.key))) out.push(`D hidden: ${w.raw} -> ${c.raw}`);
@@ -96,14 +102,23 @@ function violations(content: string, before: string | undefined, op: string, pla
 async function runSeed(seed: number, runs: number): Promise<string[]> {
   const rnd = random(seed);
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)] as T;
+  // Deletes or rewords a line, or changes one to three metadata fields at once (so combined edits, such as
+  // claiming another line's id while closing this one, are reached).
   const mutateLine = (raw: string, ids: string[]): string | null => {
     const r = rnd();
     if (r < 0.08) return null;
-    if (r < 0.16) return raw.replace(/\] (\S+)/, "] Really $1");
-    const f = pick(["until", "from", "superseded_by", "supersedes", "key", "id", "at"]);
-    if (rnd() < 0.3) return setField(raw, f, null);
-    const v = f === "key" ? pick(KEYS) : ["superseded_by", "supersedes", "id"].includes(f) ? pick([...ids, "Ldeadbeef"]) : pick(DATES);
-    return setField(raw, f, v);
+    let line = r < 0.16 ? raw.replace(/\] (\S+)/, "] Really $1") : raw;
+    const changes = 1 + Math.floor(rnd() * 3);
+    for (let i = 0; i < changes; i++) {
+      const f = pick(["until", "from", "superseded_by", "supersedes", "key", "id", "at"]);
+      if (rnd() < 0.3) {
+        line = setField(line, f, null);
+        continue;
+      }
+      const v = f === "key" ? pick(KEYS) : ["superseded_by", "supersedes", "id"].includes(f) ? pick([...ids, "Ldeadbeef"]) : pick(DATES);
+      line = setField(line, f, v);
+    }
+    return line;
   };
 
   const found: string[] = [];
@@ -111,7 +126,7 @@ async function runSeed(seed: number, runs: number): Promise<string[]> {
     const store = new InMemoryStore();
     await store.seed({ [PATH]: BASE });
     const ctx: ToolContext = { store, actor: { client: "fuzz", user: "fuzz" }, now: () => NOW };
-    const planned = new Set<string>();
+    const planned: Planned = new Map();
     const trace: string[] = [];
     for (let step = 0; step < 14; step++) {
       const file = await store.get(PATH);
@@ -167,11 +182,12 @@ async function runSeed(seed: number, runs: number): Promise<string[]> {
         if (op === "memory_supersede" && after) {
           const newId = (out.data?.new_line as { line_id?: string } | undefined)?.line_id;
           const f = parseMemoryFile(after.content).facts.find((x) => x.id === newId);
-          if (f && (f.from ?? f.at ?? "") > TODAY) planned.add(f.id);
+          const start = f ? (f.from ?? f.at ?? "") : "";
+          if (f && start > TODAY) planned.set(f.id, { text: factKey(f.text), start });
         }
         if (after) {
           const bad = violations(after.content, content, op, planned);
-          if (bad.length > 0) found.push(`seed ${seed} run ${run}: ${bad.join("; ")}\n  ${trace.join("\n  ")}`);
+          if (bad.length > 0) found.push(`seed ${seed} run ${run}: ${bad.join("; ")}\nBEFORE\n${content ?? ""}\nAFTER\n${after.content}\n  ${trace.join("\n  ")}`);
         }
       } catch (e) {
         if (!(e instanceof MemoryError)) throw e;
@@ -181,10 +197,14 @@ async function runSeed(seed: number, runs: number): Promise<string[]> {
   return found;
 }
 
+// CI runs 4 seeds; WRITE_FUZZ_SEEDS and WRITE_FUZZ_RUNS run a longer search locally.
+const SEEDS = Number(process.env.WRITE_FUZZ_SEEDS ?? 4);
+const RUNS = Number(process.env.WRITE_FUZZ_RUNS ?? 250);
+
 describe("temporal write rules hold under random tool sequences", () => {
-  for (const seed of [1, 2, 3, 4]) {
+  for (let seed = 1; seed <= SEEDS; seed++) {
     it(`seed ${seed}`, async () => {
-      expect(await runSeed(seed, 250)).toEqual([]);
-    }, 60_000);
+      expect(await runSeed(seed, RUNS)).toEqual([]);
+    }, 600_000);
   }
 });
