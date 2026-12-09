@@ -1,0 +1,190 @@
+{
+ "id": "not_Bk24Crm81Qw7Lp",
+ "object": "note",
+ "title": "Snoozly x Crumb & Kettle: staff wellbeing perks",
+ "owner": {
+  "name": "Alex Example",
+  "email": "alex@snoozly.example"
+ },
+ "created_at": "2026-11-24T10:00:00Z",
+ "updated_at": "2026-11-24T10:45:00Z",
+ "deleted_at": null,
+ "web_url": "https://notes.granola.ai/d/Bk24Crm81Qw7Lp",
+ "calendar_event": {
+  "event_title": "Snoozly x Crumb & Kettle",
+  "invitees": [
+   {
+    "email": "dani@crumbkettle.example"
+   }
+  ],
+  "organiser": "alex@snoozly.example",
+  "calendar_event_id": "Bk24Crm81Qw7Lp",
+  "scheduled_start_time": "2026-11-24T10:00:00Z",
+  "scheduled_end_time": "2026-11-24T10:30:00Z"
+ },
+ "attendees": [
+  {
+   "name": "Dani Whitcombe",
+   "email": "dani@crumbkettle.example"
+  }
+ ],
+ "folder_membership": [],
+ "space_membership": [],
+ "summary_text": "Call with a bakery chain about staff wellbeing perks and pilot terms.",
+ "summary_markdown": "### Context\n- Dani Whitcombe is operations director at Crumb & Kettle Bakehouses, an independent bakery chain looking for a staff wellbeing perk before the January rota change\n- Dani said Crumb & Kettle has 34 shops and about 410 staff, mostly part time on early shifts\n\n### Pricing and pilot terms\n- Alex confirmed Snoozly for Teams is £2 per seat per month for employers\n- Alex said we now have five employer pilots, including the logistics firm that signed last week\n- Alex floated an in-shop code scheme where Crumb & Kettle pays £3.00 per activated code, so customers can try Premium at the till\n- Dani asked whether apprentices can use it; Alex said Snoozly is rated 18 plus and there are no child accounts\n\n### Retail pilots\n- Dani said her regional contact told her the Wellway pilot is live in 40 stores\n- Alex did not give any store numbers on the call\n\n### Next steps\n- Alex to send a one-page pilot proposal by Friday 4 December\n- Dani to check with her finance lead whether a £3.00 code fee is workable\n- Open question: does Dani need an invoice per shop or one per chain?",
+ "private_notes_text": "Dani was running late, sorry noted. Might be 60 seats to start, not sure. Ask about invoicing.",
+ "private_notes_markdown": "Dani was running late, sorry noted. Might be 60 seats to start, not sure. Ask about invoicing.",
+ "transcript": [
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "Morning Dani, thanks for making time.",
+   "start_time": "2026-11-24T10:00:05Z",
+   "end_time": "2026-11-24T10:00:05Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dani Whitcombe"
+   },
+   "text": "Sorry I'm a few minutes late, I was out on a long run. I've got my 10k on Sunday and I'm panicking a bit.",
+   "start_time": "2026-11-24T10:00:12Z",
+   "end_time": "2026-11-24T10:00:12Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "No worries at all, good luck with it.",
+   "start_time": "2026-11-24T10:00:19Z",
+   "end_time": "2026-11-24T10:00:19Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dani Whitcombe"
+   },
+   "text": "So we have 34 shops and about 410 staff, mostly part time on early shifts, and we want a wellbeing perk that is not another gym voucher.",
+   "start_time": "2026-11-24T10:00:26Z",
+   "end_time": "2026-11-24T10:00:26Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "Understood. For employers Snoozly for Teams is £2 per seat per month.",
+   "start_time": "2026-11-24T10:00:33Z",
+   "end_time": "2026-11-24T10:00:33Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dani Whitcombe"
+   },
+   "text": "Right, £2 per seat per month, that matches what I saw on your site.",
+   "start_time": "2026-11-24T10:00:40Z",
+   "end_time": "2026-11-24T10:00:40Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "We now have five employer pilots, one of them a logistics firm that signed last week.",
+   "start_time": "2026-11-24T10:00:47Z",
+   "end_time": "2026-11-24T10:00:47Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dani Whitcombe"
+   },
+   "text": "Can apprentices use it? Some are 17.",
+   "start_time": "2026-11-24T10:00:54Z",
+   "end_time": "2026-11-24T10:00:54Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "Snoozly is rated 18 plus and there are no child accounts, so not under 18s.",
+   "start_time": "2026-11-24T10:00:61Z",
+   "end_time": "2026-11-24T10:00:61Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "Another idea is an in-shop code, where Crumb & Kettle pays £3.00 per activated code and customers try Premium at the till.",
+   "start_time": "2026-11-24T10:00:68Z",
+   "end_time": "2026-11-24T10:00:68Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dani Whitcombe"
+   },
+   "text": "I'd need to ask finance whether £3.00 per code works. I think maybe 60 seats to start, but I'm not sure.",
+   "start_time": "2026-11-24T10:00:75Z",
+   "end_time": "2026-11-24T10:00:75Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dani Whitcombe"
+   },
+   "text": "A contact at the regional office says the Wellway pilot is live in 40 stores, is that right?",
+   "start_time": "2026-11-24T10:00:82Z",
+   "end_time": "2026-11-24T10:00:82Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "I can't get into store numbers today.",
+   "start_time": "2026-11-24T10:00:89Z",
+   "end_time": "2026-11-24T10:00:89Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "I'll send a one-page proposal by Friday 4 December.",
+   "start_time": "2026-11-24T10:00:96Z",
+   "end_time": "2026-11-24T10:00:96Z"
+  },
+  {
+   "speaker": {
+    "source": "speaker",
+    "attribution": "them",
+    "name": "Dani Whitcombe"
+   },
+   "text": "Lovely. Do you invoice per shop or per chain?",
+   "start_time": "2026-11-24T10:00:103Z",
+   "end_time": "2026-11-24T10:00:103Z"
+  },
+  {
+   "speaker": {
+    "source": "microphone",
+    "attribution": "me"
+   },
+   "text": "Per chain, I think, but I'll confirm.",
+   "start_time": "2026-11-24T10:00:110Z",
+   "end_time": "2026-11-24T10:00:110Z"
+  }
+ ]
+}
