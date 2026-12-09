@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-09T21:33:20.741Z
-- Commit: 84f5d69071cd83363213b72214d02cc30f953cbe
+- Date: 2026-12-09T21:47:14.633Z
+- Commit: 167d4706ed41ba194e50cbf3db054ba99f41fa21
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.23.5
