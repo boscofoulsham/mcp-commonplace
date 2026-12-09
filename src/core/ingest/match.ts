@@ -6,12 +6,13 @@ import { lexicalSimilarity, prepare, type Prepared } from "../consolidate/simila
 import { LEXICAL_THRESHOLD } from "../consolidate/index.ts";
 import { parseMemoryFile } from "../format.ts";
 import { isMemoryPath } from "../paths.ts";
-import { searchMemory } from "../retrieval/index.ts";
+import { buildCorpus, isVisibleAt, searchMemory } from "../retrieval/index.ts";
 import { stem, tokenise } from "../search.ts";
 import { isLiveAt, isoDay } from "../temporal.ts";
 import { LIMITS, type FactLine, type RetrievalDeps, type RetrievalDoc, type ScoredDoc, type Snapshot } from "../types.ts";
 import type { Candidate, Match, MemoryRef } from "./types.ts";
 import { isOpinion } from "./extract-rules.ts";
+import { otherOwnedSubject, type OtherOwner } from "./extract-sides.ts";
 
 // ---------------------------------------------------------------------------
 // Thresholds. Chosen on hand-made cases and the round-1 and round-2 notes (see tests/ingest-*.test.ts).
@@ -605,6 +606,8 @@ interface MemoryIndex {
   entityFiles: Map<string, Map<string, number>>;
   /** Names in so many files (the company, the owner) that they say nothing about which thing a line is about. */
   ubiquitous: Set<string>;
+  /** Names of the owner's side (see oursOf): a possessive of one of them is not another organisation's. */
+  ours: Set<string>;
 }
 
 function escapeRe(s: string): string {
@@ -671,7 +674,28 @@ function buildMemoryIndex(snapshot: Snapshot, asOf: string): MemoryIndex {
   }
   const spread = Math.max(MAX_ENTITY_FILES, files.size / UBIQUITOUS_SHARE);
   const ubiquitous = new Set([...entityFiles].filter(([, byPath]) => byPath.size > spread).map(([e]) => e));
-  return { files, known, history, entityFiles, ubiquitous };
+  const profile = parsedFiles.find((f) => f.path === "profile.md")?.facts ?? [];
+  return { files, known, history, entityFiles, ubiquitous, ours: oursOf(files, ubiquitous, profile, known) };
+}
+
+/** A name must be in this many of profile.md's current lines to count as the owner's own. */
+export const OURS_PROFILE_LINES = 2;
+
+/**
+ * The owner's side by name: the names found everywhere (the company, the founder), the names and
+ * aliases of profile.md and of people/ files (memory's people are the owner's colleagues and
+ * contacts), and names profile.md keeps coming back to (in OURS_PROFILE_LINES or more of its lines:
+ * the company, a co-founder), so a small memory where nothing is everywhere still knows its company.
+ */
+function oursOf(files: Map<string, FileInfo>, ubiquitous: Set<string>, profile: FactLine[], known: Set<string>): Set<string> {
+  const ours = new Set(ubiquitous);
+  for (const info of files.values()) {
+    if (info.path === "profile.md" || info.path.startsWith("people/")) for (const w of info.words) ours.add(w);
+  }
+  const lines = new Map<string, number>();
+  for (const f of profile) for (const e of entitiesOf(f.text, known)) lines.set(e, (lines.get(e) ?? 0) + 1);
+  for (const [e, n] of lines) if (n >= OURS_PROFILE_LINES) ours.add(e);
+  return ours;
 }
 
 /** Names that tell things apart: those in at most MAX_ENTITY_FILES files (the company and the founder are everywhere). */
@@ -729,6 +753,12 @@ interface Comparison {
   closed: boolean;
   /** The memory line is an opinion, preference or hedge (see isOpinion). */
   opinion: boolean;
+  /**
+   * The candidate is about another organisation's own subject ("their support team") and this line
+   * does not name that organisation: memory's unqualified lines are about the owner's own, so the
+   * two are never the same fact.
+   */
+  ownerDiffers: boolean;
 }
 
 interface CandidateContext {
@@ -736,6 +766,12 @@ interface CandidateContext {
   /** Names in the candidate and its section heading or speaker. */
   entities: Set<string>;
   side: CandidateSide;
+  /**
+   * Set when the candidate's subject is owned by another organisation (see otherOwnedSubject), with
+   * the names that organisation goes by in the candidate: a memory line must name one of them to be
+   * about the same thing.
+   */
+  owner?: OtherOwner & { names: Set<string> };
 }
 
 /** What compare needs to know about a memory line, worked out once per line. */
@@ -822,7 +858,13 @@ function compare(c: CandidateContext, hit: ScoredDoc, memory: MemoryContext): Co
     otherEntity,
     closed: Boolean(hit.doc.until || hit.doc.supersededBy),
     opinion: isOpinion(hit.doc.text),
+    ownerDiffers: c.owner !== undefined && !namesOwner(c.owner.names, memory),
   };
+}
+
+/** The memory line, or its project or person file, names one of the owner's names. */
+function namesOwner(names: Set<string>, memory: MemoryContext): boolean {
+  return [...names].some((n) => memory.side.words.has(n) || memory.subject.entities.has(n) || memory.subject.words.has(n));
 }
 
 /** Duplicate confidence, or 0 when the line does not say the same thing. */
@@ -945,7 +987,49 @@ function uncovered(ctx: CandidateContext, x: Comparison): string | undefined {
   return undefined;
 }
 
-function classify(c: Candidate, ctx: CandidateContext, comparisons: Comparison[], index: MemoryIndex): Match {
+/**
+ * The newest current memory line, anywhere in memory, that gives the same measure as the line an
+ * update would close and is about the same subject, when it is dated after the note: then the note
+ * is not newer than what memory knows, whatever the matched line's date. `newer` lists every current
+ * line dated after the note, compared with the candidate. Same subject: the line shares a subject
+ * word with the matched line or the candidate, and MIN_SHARED_SUBJECT counting the names of their
+ * project or person files ("Wellway pilot"), and names nothing the candidate does not mention. Same
+ * measure: a value of the same measure as the one the update replaces, which the line says changed
+ * ("extended to 28 February 2027") or measures with the same words ("runs until").
+ */
+function newestOnSubject(c: Candidate, ctx: CandidateContext, target: Comparison, newer: () => Comparison[], index: MemoryIndex): Comparison | undefined {
+  const replaced = target.values.memoryValues;
+  const measuredBy = [...replaced, ...target.values.noteValues].flatMap((v) => v.near);
+  const targetWords = new Set([...target.analysis.subject, ...ctx.analysis.subject]);
+  const fileWords = (path: string): Set<string> => subjectOf(path, index).words;
+  const opinion = isOpinion(c.text);
+  const same = newer().filter((x) => {
+    if (x.doc.id === target.doc.id || x.otherEntity || (x.opinion && !opinion)) return false;
+    const measure = x.analysis.current.some(
+      (v) => distinctive(v) && replaced.some((r) => sameMeasure(v, r)) && (x.analysis.changeWord || v.near.some((w) => measuredBy.some((m) => sameWord(w, m)))),
+    );
+    if (!measure || sharedWords(x.analysis.subject, targetWords) < 1) return false;
+    const wide = new Set([...x.analysis.subject, ...fileWords(x.doc.path)]);
+    return sharedWords(wide, new Set([...targetWords, ...fileWords(target.doc.path)])) >= MIN_SHARED_SUBJECT;
+  });
+  return same.sort((a, b) => (memoryDate(b.doc) ?? "").localeCompare(memoryDate(a.doc) ?? ""))[0];
+}
+
+/** The match against a newer line found by newestOnSubject: a duplicate when it already holds the note's value, else a contradiction. */
+function againstNewer(c: Candidate, target: Comparison, newest: Comparison): Match {
+  const at = `${newest.doc.path}:${newest.doc.line}`;
+  const base = { candidate: c, memory: memoryRef(newest.doc), confidence: round(target.subject) };
+  const lead = `Memory has a newer line on this than the note from ${shortDate(c.asOf)}: ${at} (${written(newest.doc)}) says "${newest.doc.text.replace(/[.;]+$/, "")}".`;
+  const holds = target.values.noteValues.every((n) => newest.analysis.current.some((v) => agree(n, v)));
+  if (holds) return { ...base, class: "duplicate", reason: `${lead} It already gives the note's ${listValues(target.values.noteValues)}.` };
+  return {
+    ...base,
+    class: "contradiction",
+    reason: `${lead} The note says ${listValues(target.values.noteValues)}, and it is not newer than what memory knows, so it cannot replace ${target.doc.path}:${target.doc.line}; a person should decide.`,
+  };
+}
+
+function classify(c: Candidate, ctx: CandidateContext, comparisons: Comparison[], index: MemoryIndex, newer: () => Comparison[]): Match {
   // A duplicate anywhere wins: memory already holds the fact, whatever older lines say.
   let best: { x: Comparison; score: number } | undefined;
   for (const x of comparisons) {
@@ -993,6 +1077,10 @@ function classify(c: Candidate, ctx: CandidateContext, comparisons: Comparison[]
       const when = c.asOf === memDate ? "is from the same day" : "is older";
       return { ...base, class: "contradiction", reason: `${diff} The note ${when}, so a person should decide which is right.` };
     }
+    // The matched line is older than the note, but memory may hold a newer line on the same subject
+    // elsewhere (another file, or one retrieval did not rank): then the note is not the latest word.
+    const newest = target.values.relation === "conflict" ? newestOnSubject(c, ctx, target, newer, index) : undefined;
+    if (newest) return againstNewer(c, target, newest);
     if (!target.doc.tag) {
       return { ...base, class: "contradiction", reason: `${diff} The memory line has no provenance tag, so it cannot be superseded automatically.` };
     }
@@ -1054,7 +1142,9 @@ function classify(c: Candidate, ctx: CandidateContext, comparisons: Comparison[]
     };
   }
 
-  const fit = chooseTarget(c, comparisons, index, entitiesOf(c.text, index.known));
+  // A fact about another organisation's own subject belongs with that organisation, which the note
+  // may name only in the heading ("Quillby": "their team is 30 people").
+  const fit = chooseTarget(c, comparisons, index, new Set([...entitiesOf(c.text, index.known), ...(ctx.owner?.names ?? [])]));
   const closest = comparisons.reduce((m, x) => Math.max(m, x.lexical, x.subject), 0);
   return { candidate: c, class: "new", targetPath: fit.path, targetBy: fit.by, reason: `Nothing in memory says this. ${fit.why}`, confidence: round(1 - closest) };
 }
@@ -1139,6 +1229,10 @@ export interface MatchOptions {
 export async function matchCandidates(candidates: Candidate[], snapshot: Snapshot, opts: MatchOptions): Promise<Match[]> {
   const asOf = isoDay(opts.now);
   const index = buildMemoryIndex(snapshot, asOf);
+  // Lines that can be matched at all: current, open and not history, as retrieval would return them.
+  const current = buildCorpus(snapshot, opts.now).filter(
+    (d) => !d.fileLevel && isTargetPath(d.path) && isVisibleAt(d, asOf) && !d.until && !d.supersededBy && !index.history.has(d.id),
+  );
   const analyses = new Map<string, MemoryContext>();
   const memoryContext = (doc: RetrievalDoc): MemoryContext => {
     let a = analyses.get(doc.id);
@@ -1175,7 +1269,14 @@ export async function matchCandidates(candidates: Candidate[], snapshot: Snapsho
     const places = keysIn(PLACE, c.text);
     const named = [...entitiesOf(c.text, index.known), ...entitiesOf(context, index.known)].filter((n) => !index.ubiquitous.has(n) && !places.has(n));
     const side: CandidateSide = { names: new Set(named), reporters: keysIn(REPORTER, c.text), words: wordKeys(c.text, context), text: `${context}\n${c.text}` };
-    const ctx: CandidateContext = { analysis, entities, side };
+    const owner = otherOwnedSubject(c.text, c.provenance, (name) => name.split(/\s+/).some((w) => index.ours.has(entityKey(w))));
+    const ownerNames = owner && (owner.owner === "their" ? side.names : new Set(owner.owner.split(/\s+/).map(entityKey)));
+    const ctx: CandidateContext = {
+      analysis,
+      entities,
+      side,
+      ...(owner && ownerNames ? { owner: { ...owner, names: new Set([...ownerNames].filter((n) => !index.ours.has(n))) } } : {}),
+    };
     const results: ScoredDoc[] = [];
     const seen = new Set<string>();
     for (const query of [c.text, ...valueClauses(c.text)]) {
@@ -1188,8 +1289,27 @@ export async function matchCandidates(candidates: Candidate[], snapshot: Snapsho
     }
     const comparisons = results
       .filter((r) => !r.doc.fileLevel && isTargetPath(r.doc.path))
-      .map((r) => compare(ctx, r, memoryContext(r.doc)));
-    out.push(classify(c, ctx, comparisons, index));
+      .map((r) => compare(ctx, r, memoryContext(r.doc)))
+      .filter((x) => !x.ownerDiffers);
+    // Every current line dated after the note, compared on demand: memory may know more than the
+    // lines retrieval found (see newestOnSubject).
+    const newer = (): Comparison[] =>
+      current.filter((d) => (memoryDate(d) ?? "") > c.asOf).map((d) => compare(ctx, { doc: d, score: 0, channels: {} }, memoryContext(d))).filter((x) => !x.ownerDiffers);
+    out.push(explained(classify(c, ctx, comparisons, index, newer), ctx));
   }
   return out;
+}
+
+/**
+ * The match with the extractor's decisions that shaped it said in its reason, so a reviewer sees
+ * them: a fact passed on second hand, and a fact about another organisation's own subject.
+ */
+function explained(m: Match, ctx: CandidateContext): Match {
+  const notes: string[] = [];
+  if (ctx.owner) {
+    const whose = ctx.owner.owner === "their" ? "the other party's own" : `${ctx.owner.owner}'s own`;
+    notes.push(`The note gives this as ${whose} ("${ctx.owner.phrase}"), so memory's lines about our own organisation are not the same fact.`);
+  }
+  if (m.candidate.secondHand && !/second hand/.test(m.reason)) notes.push("The note passes this on second hand, so it can never replace a memory line.");
+  return notes.length === 0 ? m : { ...m, reason: `${m.reason} ${notes.join(" ")}` };
 }

@@ -585,3 +585,99 @@ describe("matchCandidates: safety rules", () => {
     });
   });
 });
+
+describe("matchCandidates: another organisation's own subject", () => {
+  // Snoozly is ours (profile.md comes back to it); Quillby is a partner with its own project file.
+  const PROFILE = file("profile.md", ["Alex Example", "Alex"], [
+    "- [stated] Alex Example runs Snoozly Ltd from London. <!-- by:t at:2025-01-14 -->",
+    "- [stated] Snoozly Ltd has 25 staff. <!-- by:t at:2026-10-05 -->",
+  ]);
+  const OPS = file("areas/operations.md", ["ops"], ["- [stated] The warehouse team is 9 people. <!-- by:t at:2026-09-01 -->"]);
+  const QUILLBY = file("projects/quillby-deal/profile.md", ["Quillby deal", "Quillby"], [
+    "- [stated] Quillby is a garden centre chain with 40 sites. <!-- by:t at:2026-08-01 -->",
+  ]);
+  const base: Snapshot = { head: "own", files: [PROFILE, OPS, QUILLBY] };
+
+  it("never lets the other side's 'their team' update our own unqualified line, and files it as new about them", async () => {
+    const m = await one(cand("Bea said their warehouse team is 30 people", { provenance: "observed", label: "Quillby", asOf: "2026-11-20" }), base);
+    expect(m).toMatchObject({ class: "new", targetPath: "projects/quillby-deal/profile.md" });
+    expect(m.memory).toBeUndefined();
+    expect(m.reason).toContain('the other party\'s own ("their warehouse team")');
+  });
+
+  it("never calls it a duplicate of our own line either, even with the same value", async () => {
+    const same: Snapshot = { head: "own-dup", files: [PROFILE, file("areas/operations.md", [], ["- [stated] The warehouse team is 30 people. <!-- by:t at:2026-09-01 -->"]), QUILLBY] };
+    const m = await one(cand("Bea said their warehouse team is 30 people", { provenance: "observed", label: "Quillby" }), same);
+    expect(m.class).toBe("new");
+  });
+
+  it("treats a named other organisation's possessive the same way, whoever says it", async () => {
+    const m = await one(cand("Quillby's warehouse team is now 30 people", { asOf: "2026-11-20" }), base);
+    expect(m).toMatchObject({ class: "new", targetPath: "projects/quillby-deal/profile.md" });
+    expect(m.reason).toContain("Quillby's own");
+  });
+
+  it("still updates a line that names that organisation", async () => {
+    const theirs: Snapshot = {
+      head: "own-q",
+      files: [PROFILE, OPS, file("projects/quillby-deal/profile.md", ["Quillby deal", "Quillby"], ["- [observed] Quillby's warehouse team is 25 people. <!-- by:t at:2026-08-01 -->"])],
+    };
+    const m = await one(cand("Bea said their warehouse team is now 30 people", { provenance: "observed", label: "Quillby", asOf: "2026-11-20" }), theirs);
+    expect(m).toMatchObject({ class: "update", memory: { path: "projects/quillby-deal/profile.md" } });
+  });
+
+  it("leaves our own facts alone: 'their' from our side, our company's possessive and plain lines still update", async () => {
+    for (const c of [
+      cand("The warehouse team is now 11 people", { asOf: "2026-11-20" }),
+      cand("Snoozly's warehouse team is now 11 people", { asOf: "2026-11-20" }),
+      cand("The packers said their warehouse team is now 11 people", { asOf: "2026-11-20" }),
+    ]) {
+      const m = await one(c, base);
+      expect(m, c.text).toMatchObject({ class: "update", memory: { path: "areas/operations.md" } });
+      expect(m.reason, c.text).not.toContain("own organisation");
+    }
+  });
+});
+
+describe("matchCandidates: a newer line elsewhere in memory", () => {
+  const PLAN = file("projects/kestrel-launch/profile.md", ["Kestrel launch", "Kestrel"], [
+    "- [stated] The launch runs until 31 March 2027. <!-- by:t at:2026-03-01 -->",
+  ]);
+  const MOVED = "- [stated] The Kestrel launch has been moved to 30 April 2027. <!-- by:t at:2026-11-25 -->";
+  const REVIEW = "- [stated] The Kestrel launch review is on 15 December 2026. <!-- by:t at:2026-11-26 -->";
+  const withPartners = (...lines: string[]): Snapshot => ({ head: `newer-${lines.length}`, files: [PLAN, file("areas/partners.md", [], lines)] });
+  const note = (asOf: string, value = "15 May 2027"): Candidate => cand(`The launch will now run to ${value}`, { asOf });
+
+  it("classes a note older than memory's newest line on the subject as a contradiction against that line, never a supersede", async () => {
+    const m = await one(note("2026-11-20"), withPartners(MOVED));
+    expect(m).toMatchObject({ class: "contradiction", memory: { path: "areas/partners.md", text: "The Kestrel launch has been moved to 30 April 2027." } });
+    expect(m.reason).toContain("Memory has a newer line on this than the note from 20 Nov 2026");
+    expect(m.reason).toContain("cannot replace projects/kestrel-launch/profile.md:7");
+  });
+
+  it("calls it a duplicate when the newer line already gives the note's value", async () => {
+    const m = await one(note("2026-11-20"), withPartners("- [stated] The Kestrel launch has been moved to 15 May 2027. <!-- by:t at:2026-11-25 -->"));
+    expect(m).toMatchObject({ class: "duplicate", memory: { path: "areas/partners.md" } });
+  });
+
+  it("still proposes the update when the note is newer than every line on the subject", async () => {
+    const m = await one(note("2026-11-28"), withPartners(MOVED));
+    expect(m).toMatchObject({ class: "update", memory: { path: "projects/kestrel-launch/profile.md" } });
+  });
+
+  it("is not stopped by a newer date about something else on the same project", async () => {
+    const m = await one(note("2026-11-20"), withPartners(REVIEW));
+    expect(m).toMatchObject({ class: "update", memory: { path: "projects/kestrel-launch/profile.md" } });
+  });
+});
+
+describe("matchCandidates: second-hand reports in reasons", () => {
+  it("says a second-hand fact is second hand whatever its class, and only once", async () => {
+    const dup = await one(cand("Wellway has about 600 stores across the UK", { secondHand: true, provenance: "observed" }));
+    expect(dup.class).toBe("duplicate");
+    expect(dup.reason).toContain("passes this on second hand");
+    const upd = await one(cand("The Wellway pilot is now live in 110 stores", { secondHand: true, provenance: "observed", asOf: "2026-11-20" }));
+    expect(upd.class).toBe("contradiction");
+    expect(upd.reason.match(/second hand/g)).toHaveLength(1);
+  });
+});

@@ -15,7 +15,7 @@ import {
   statementReason,
   substanceReason,
 } from "../src/core/ingest/extract-rules.ts";
-import { attributedProvenance, buildSides, parsePerson, partyOf } from "../src/core/ingest/extract-sides.ts";
+import { attributedProvenance, buildSides, otherOwnedSubject, parsePerson, partyOf } from "../src/core/ingest/extract-sides.ts";
 import {
   cleanFactText,
   collectProperNouns,
@@ -835,5 +835,36 @@ describe("effectiveFrom", () => {
     const plain = await run(note({ sections: [{ heading: "Recap", items: ["The pilot is live in 110 stores"] }] }));
     expect(plain.candidates[0]).not.toHaveProperty("topic");
     expect(plain.candidates[0]).not.toHaveProperty("effectiveFrom");
+  });
+});
+
+describe("otherOwnedSubject", () => {
+  const ours = (name: string): boolean => ["snoozly", "hana"].includes(name.toLowerCase());
+
+  it("reads 'their' as the other party's own only when the other side says it", () => {
+    expect(otherOwnedSubject("Bea said their warehouse team is 30 people", "observed", ours)).toEqual({ owner: "their", phrase: "their warehouse team" });
+    expect(otherOwnedSubject("Their prices rose 5 percent in October", "observed", ours)).toEqual({ owner: "their", phrase: "Their prices" });
+    // From our own side "their" may be our staff or customers.
+    expect(otherOwnedSubject("The packers said their warehouse team is 11 people", "stated", ours)).toBeUndefined();
+  });
+
+  it("reads a possessive name that is not ours as another organisation's, whoever says it", () => {
+    expect(otherOwnedSubject("Quillby's warehouse team is 30 people", "stated", ours)).toEqual({ owner: "Quillby", phrase: "Quillby's warehouse team" });
+    expect(otherOwnedSubject("Orchard Row's fund is £40m", "observed", ours)).toEqual({ owner: "Orchard Row", phrase: "Orchard Row's fund" });
+    expect(otherOwnedSubject("Snoozly's warehouse team is 11 people", "observed", ours)).toBeUndefined();
+    expect(otherOwnedSubject("Hana's team is 9 people", "observed", ours)).toBeUndefined();
+  });
+
+  it("needs the possessive to own the fact's subject, not to describe who reported it", () => {
+    expect(otherOwnedSubject("Tariq Bello, Quillby's finance lead, said the budget is £40,000", "observed", ours)).toBeUndefined();
+    expect(otherOwnedSubject("Quillby's finance lead confirmed the budget is £40,000", "observed", ours)).toBeUndefined();
+    expect(otherOwnedSubject("Quillby's lead says it is £40,000", "observed", ours)).toBeUndefined();
+    expect(otherOwnedSubject("The warehouse team is 30 people", "observed", ours)).toBeUndefined();
+  });
+
+  it("ignores contractions, days, months and labels with no lower-case letters", () => {
+    for (const text of ["That's what the team is now", "Monday's call was 40 minutes", "Q3's churn was 2 percent", "It's 12 people now"]) {
+      expect(otherOwnedSubject(text, "observed", ours), text).toBeUndefined();
+    }
   });
 });

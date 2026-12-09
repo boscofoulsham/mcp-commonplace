@@ -78,7 +78,7 @@ Node 22.18 or later. The first run downloads two models into `.cache/`: the embe
 git clone https://github.com/boscofoulsham/mcp-commonplace
 cd mcp-commonplace
 npm ci
-npm run bench               # all four suites; rewrites bench/results/latest.md (tracked, so git shows it changed)
+npm run bench               # all five suites; rewrites bench/results/latest.md (tracked, so git shows it changed)
 node scripts/demo.ts        # the transcript above
 node src/cli/main.ts consolidate --dir bench/corpus --dense   # the tidy-up report, as a dry run
 ```
@@ -101,21 +101,24 @@ To run your own server, see the [Quick start](#quick-start-about-15-minutes) bel
 
 (Real output on the fictional note `bench/ingest/t2-granola-ironvale-call.json`, trimmed.) A dry run writes nothing. `--apply` puts the change on a new branch, `--open-pr` opens a pull request, and the only edits it can make are appends and supersedes, so nothing is ever deleted or silently overwritten; contradictions and uncertain matches are listed for you and never edited. Extraction and matching are deterministic. A model-backed extractor would slot into the same interface, but it is not built, because there was no model access to build or measure it with.
 
-Measured on fictional notes for Snoozly's partner and internal calls (suite 5 in [bench/results/latest.md](bench/results/latest.md)). Each round of notes was written by an agent that saw neither the code nor the earlier rounds, measured once as held-out, and only then used to improve the rules; round 3 was committed before the changes it measures. The same round-3 notes were also run through the code from before those changes, so the last two rows compare like with like:
+Measured on fictional notes for Snoozly's partner and internal calls (suite 5 in [bench/results/latest.md](bench/results/latest.md)). Each round of notes was written by an agent that saw neither the code nor the earlier rounds, committed before the rule changes it measures, run once as held-out, and only then used to improve the rules. Where two rows share a round, both versions of the code ran on the same notes:
 
-| Ingest, lexical, held-out notes | Notes | Facts | Precision | Recall | Classification | Wrong supersedes | Junk appends | Traps sprung |
+| Ingest, lexical | Notes | Facts | Precision | Recall | Classification | Wrong supersedes | Junk appends | Traps sprung |
 |---|---|---|---|---|---|---|---|---|
 | Round 1, first version | 7 | 32 | 0.560 | 0.844 | 0.519 | not measured | not measured | none set |
 | Round 2, after one improvement round | 6 | 28 | 0.565 | 0.929 | 0.654 | 2 of 7 | 19 of 29 | none set |
 | Round 3, code before the safety fixes | 7 | 30 | 0.417 | 0.500 | 0.667 | 2 of 4 | 19 of 26 | 0 of 7 |
-| Round 3, current code | 7 | 30 | 0.412 | 0.467 | 0.643 | 1 of 4 | 8 of 11 | 0 of 7 |
+| Round 3, after the safety fixes | 7 | 30 | 0.412 | 0.467 | 0.643 | 1 of 4 | 8 of 11 | 0 of 7 |
+| Round 4, code from round 3 | 8 | 34 | 0.639 | 0.676 | 0.609 | 1 of 4 | 2 of 11 | 1 of 7 |
+| Round 4, after the robustness rules | 8 | 34 | 0.644 | 0.853 | 0.690 | 2 of 7 | 2 of 11 | 1 of 7 |
+| Round 4, after fixing the two safety misses it found (no longer held-out) | 8 | 34 | 0.644 | 0.853 | 0.759 | 0 of 5 | 2 of 12 | 0 of 7 |
 
 What that says:
 
-- **It is not good enough to trust unattended.** On unseen notes it finds about half the facts, and most of what it proposes to append is still noise. Two of the seven round-3 notes could not be read at all (a date line written as "27 Nov 2026, Alex Example and Jonah Pike"), which is most of the recall drop.
-- **The improvement rounds did not improve extraction on unseen notes.** Rounds 1 and 2 show it: each round of rules fitted the notes it was built on and did no better on the next set.
-- **The safety work did generalise.** Junk appends fell from 19 to 8, and wrong supersedes from 2 to 1, on notes the rules never saw. No near-miss trap (one adviser's retainer next to another's, two products at the same price) was sprung. The one remaining wrong supersede is hearsay: "her regional contact told her the Wellway pilot is live in 40 stores" closed the line saying 85.
-- **Nothing is ever overwritten.** Every edit is an append or a supersede that keeps the old line, contradictions and uncertain matches go to review, `preferences.md` is never edited, and instructions aimed at agents are refused. The worst case is a noisy proposal you reject, not lost memory.
+- **Robust parsing is what generalised.** Round 4 is the first round where the gains held on unseen notes: recall rose from 0.676 to 0.853, mostly because every note could be read (round 3 lost two of seven to unusual date lines). Rules tuned to how earlier notes phrased things did not help on the next round.
+- **It is still a reviewer's assistant, not an autopilot.** About a third of what it proposes is noise, and its call on provenance is right about four times in five.
+- **The safety record is mixed but the design holds.** On round 4, two proposed supersedes were wrong before the fix, one of them a trap (Wellway's head of support said "their support team is 12 people", which closed Snoozly's own "support team is 8 people" line). Both are fixed with general rules (another organisation's own team or figure never updates ours; a note older than the newest line on the same subject anywhere in memory can never supersede), but those fixes have only been measured on the notes that exposed them.
+- **Nothing is ever overwritten.** Every edit is an append or a supersede that keeps the old line, contradictions and uncertain matches go to review, second-hand claims ("I heard...") never change memory, `preferences.md` is never edited and instructions aimed at agents are refused. The worst case is a wrong proposal you reject in the pull request.
 
 ## Why
 

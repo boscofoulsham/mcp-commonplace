@@ -122,7 +122,8 @@ function protectedReason(m: Match, path: string, old?: FactLine): string | undef
  */
 function basisReason(c: Candidate): string | undefined {
   if (c.basis === "background") return "It comes from the note's background, not its decision, so it is left for you.";
-  if (c.secondHand) return "The note passes it on second hand, so a person should check it before it is filed.";
+  // The matcher's reason already says the note passes it on second hand; this says what follows.
+  if (c.secondHand) return "A person should check what is passed on second hand before it is filed.";
   return undefined;
 }
 

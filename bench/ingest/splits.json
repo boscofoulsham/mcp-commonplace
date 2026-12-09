@@ -1,4 +1,4 @@
 {
-  "test": "t3-",
-  "note": "Round 3 (t3-) is the held-out set: written by an agent that saw neither the code nor rounds 1 and 2, committed (0707191) before the safety rules that follow it. Rounds 1 and 2 are dev."
+  "test": "t4-",
+  "note": "Round 4 (t4-) is the held-out set: written by an agent that saw neither the code nor rounds 1 to 3, committed (55837e8) before the rules it measures. Rounds 1 to 3 are dev."
 }

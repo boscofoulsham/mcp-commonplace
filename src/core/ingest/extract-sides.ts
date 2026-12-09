@@ -16,7 +16,9 @@
 //     stated: summaries, release notes and decision notes are written by the owner's side, and an
 //     internal meeting has no other party.
 // Separately, aboutThirdParty marks what the other party says about a company that is neither theirs
-// nor ours as second hand (see Candidate.secondHand).
+// nor ours as second hand (see Candidate.secondHand), and otherOwnedSubject finds a fact about the
+// other party's own organisation ("their support team is 12 people"), which the matcher never lets
+// update or duplicate a memory line about ours.
 // Runtime-agnostic: no Node or Workers imports.
 import type { Provenance } from "../types.ts";
 import type { NoteDoc, TranscriptTurn } from "./types.ts";
@@ -196,6 +198,59 @@ function authorProvenance(sides: Sides, author: string | undefined): Provenance 
   if (party !== "unknown") return partyProvenance(party);
   if (p.domain && sides.otherOrgs.has(p.domain)) return "observed";
   return sides.owner.size > 0 ? "observed" : undefined;
+}
+
+/** Verbs that say what a possessed subject is or has: "their support team is 12 people". */
+const STATE_VERB = "is|are|was|were|has|have|had|will|now|stands|stood|totals|numbers|costs|runs|grew|rose|fell|dropped";
+/**
+ * A possessive, then at most three words, then a state verb: "their support team is", "Wellway's
+ * churn was". A comma or a reporting verb in between ("Wellway's Head of Support, said") breaks it,
+ * so the possessive must own the subject of the fact, not describe who reported it.
+ */
+const OWNED_SUBJECT = new RegExp(
+  `(?<![\\p{L}\\p{N}'’])([Tt]heir|\\p{Lu}[\\p{L}\\p{N}-]*(?: \\p{Lu}[\\p{L}\\p{N}-]*)?['’]s)\\s+((?:[\\p{L}-]+\\s+){0,3}?)(?:${STATE_VERB})\\b`,
+  "gu",
+);
+/** Words in the gap after a possessive that make it the reporter of a fact rather than its owner. */
+const REPORTED_IN = new RegExp(`\\b(?:${REPORT_VERB}|told|tells|thinks|believes|hopes|expects|wants)\\b`, "i");
+/** Capitalised words before "'s" that are a contraction or a time, never an owner: "That's", "Monday's". */
+const NOT_OWNER = new Set([
+  "it", "that", "there", "here", "what", "who", "where", "when", "how", "let", "he", "she", "this", "everyone", "nobody", "today",
+  "tomorrow", "yesterday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february",
+  "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+]);
+
+/** Who owns the subject of a fact, when it is not the owner's side, and the words that say so. */
+export interface OtherOwner {
+  /** "their", or the owner's name as written ("Wellway"). */
+  owner: string;
+  /** The possessed subject as written: "their support team". */
+  phrase: string;
+}
+
+/**
+ * The other party's ownership of a fact's subject, or undefined: "their support team is 12 people"
+ * told by the other side (observed), or "Wellway's churn was 3 percent" for any name that is not
+ * ours. A fact about another organisation's own team, prices or numbers is never a new value of
+ * the owner's own: memory's unqualified lines are about the owner's organisation. `isOurs` says
+ * whether a name is the owner's side (the owner, the company, its people).
+ */
+export function otherOwnedSubject(text: string, provenance: Provenance, isOurs: (name: string) => boolean): OtherOwner | undefined {
+  for (const m of text.matchAll(OWNED_SUBJECT)) {
+    const possessor = m[1]!;
+    // "Quillby's lead says it is ...": the possessive is who reported it, not what it is about.
+    if (REPORTED_IN.test(m[2]!)) continue;
+    const phrase = `${possessor} ${m[2]!}`.trim();
+    if (/^their$/i.test(possessor)) {
+      // "Their" from our own side may be our staff or customers; from the other side it is never us.
+      if (provenance === "observed") return { owner: "their", phrase };
+      continue;
+    }
+    const name = possessor.replace(/['’]s$/, "");
+    if (!/\p{Ll}/u.test(name) || name.split(" ").some((w) => NOT_OWNER.has(w.toLowerCase()))) continue;
+    if (!isOurs(name)) return { owner: name, phrase };
+  }
+  return undefined;
 }
 
 /** Lower-case letters and digits only: "Crumb & Kettle" and "crumbkettle" compare equal. */
