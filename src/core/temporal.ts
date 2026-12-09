@@ -19,14 +19,22 @@ export function isoDay(d: Date): string {
 /**
  * Whether a fact was current on `asOf` (YYYY-MM-DD).
  * Valid from `from`, else `at`, else forever; valid until `until` (exclusive), else open-ended.
- * A line marked superseded_by without an until is treated as ended on its successor's write,
- * which callers resolve; on its own it is still current, so nothing silently disappears.
+ * memory_supersede always writes until together with superseded_by; see isLiveAt for lines that lack it.
  */
 export function isCurrentAt(fact: Pick<FactLine, "at" | "from" | "until">, asOf: string): boolean {
   const start = fact.from ?? fact.at;
   if (start && start > asOf) return false;
   if (fact.until && fact.until <= asOf) return false;
   return true;
+}
+
+/**
+ * isCurrentAt, plus: a line marked superseded_by with no until (hand-edited, or written by an older
+ * tool) counts as ended, so a replaced value never shows as live.
+ */
+export function isLiveAt(fact: Pick<FactLine, "at" | "from" | "until" | "supersededBy">, asOf: string): boolean {
+  if (fact.supersededBy && !fact.until) return false;
+  return isCurrentAt(fact, asOf);
 }
 
 /** True when the line has been closed (until on or before asOf) or replaced. */
@@ -41,7 +49,7 @@ export function isHistorical(fact: Pick<FactLine, "at" | "from" | "until" | "sup
 export function currentByKey(facts: FactLine[], asOf: string): Map<string, FactLine[]> {
   const out = new Map<string, FactLine[]>();
   for (const f of facts) {
-    if (!f.key || f.supersededBy || !isCurrentAt(f, asOf)) continue;
+    if (!f.key || !isLiveAt(f, asOf)) continue;
     const list = out.get(f.key) ?? [];
     list.push(f);
     out.set(f.key, list);
