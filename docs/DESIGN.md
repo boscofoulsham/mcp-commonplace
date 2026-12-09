@@ -211,10 +211,10 @@ A fact line may carry, in its trailing comment and in this order: `by:`, `at:`, 
 A line is current on date D when its start (`from`, else `at`, else forever) is on or before D and it has no `until`, or `until` is after D. Date arithmetic is deterministic string comparison of ISO dates; no model is involved.
 
 - `memory_search` and `memory_read` take `as_of` (default today). Search excludes lines not current on `as_of` unless `include_history` is true; read marks them.
-- `memory_supersede { path, line_id | key, new_line }` makes one commit that sets `until:<today> superseded_by:<new id>` on the old line and appends the new line with `supersedes:<old id>` and the same key. Nothing is deleted, so the version chain is the history.
+- `memory_supersede { path, line_id | key, new_line, from? }` makes one commit that sets `until:<from> superseded_by:<new id>` on the old line (`from` defaults to today, so the old value ends exactly when the new one starts) and inserts the new line directly after it with `supersedes:<old id>` and the same key. Nothing is deleted, so the version chain is the history.
 - `memory_append` with a `key:` that already has a current line in that file does not write a second current value. It returns a structured hint naming the line to supersede.
 
-This is the update-on-write lesson: stale and updated facts are where memory systems fail, and it is cheaper and more reliable to close the old fact when the new one is written than to hope ranking hides it later.
+This is the update-on-write lesson: stale and updated facts are where memory systems fail, and it is cheaper and more reliable to close the old fact when the new one is written than to hope ranking hides it later. MERIT (arXiv:2609.05441) found embedding-only retrieval collapsing on its hardest tier, updated facts, where update-on-write stores held up; it did not test timestamp-aware retrieval, and the effect did not hold on its easier tiers (docs/research-v2.md has the detail). Our own benchmark shows the same split: 0% stale leaks when updates are recorded, 88% when they are not.
 
 ### 7.4 Retrieval pipeline (`src/core/retrieval/*`)
 
@@ -227,7 +227,7 @@ temporal filter (as_of, include_history) and prefix applied to the corpus first
 
 - **Corpus**: `buildCorpus(snapshot, now)` turns a snapshot into `RetrievalDoc`s (one per searchable body line, plus a file-level doc from frontmatter). Built once per snapshot head and cached, so the Worker's CPU budget per request is spent on scoring, not parsing.
 - **Lexical**: BM25 (k1 1.2, b 0.75) over the v1 tokeniser and stemmer, with field weights so a match on a file's name or aliases counts more than one in a fact. v1's alias synonym groups are kept as a query expansion.
-- **Dense**: `Embedder` + `VectorIndex` interfaces. Production: Workers AI `@cf/baai/bge-small-en-v1.5` and Vectorize, keyed `path#lineId@blobsha`. Node (CLI, stdio, tests, benchmark, CI): the same model through transformers.js, so benchmark numbers describe production. Embeddings are cached by content hash and only changed lines are re-embedded after a write.
+- **Dense**: `Embedder` + `VectorIndex` interfaces. Production: Workers AI `@cf/baai/bge-small-en-v1.5` and Vectorize, keyed `path#lineId@blobsha`. Node (CLI, stdio, tests, benchmark, CI): the same model through transformers.js, with quantised weights, so benchmark numbers describe production closely but not exactly. Embeddings are cached by content hash and only changed lines are re-embedded after a write.
 - **Fusion**: Reciprocal Rank Fusion, `score = sum over channels of 1 / (k + rank)`, k = 60 by default and configurable.
 - **Rerank**: optional cross-encoder (Workers AI `@cf/baai/bge-reranker-base`) over the top fused results; skipped cleanly where unavailable.
 - **Ranking features** (after fusion): provenance (`stated` above `observed` above `inferred`), recency, a penalty for stale lines. Superseded and expired lines never reach this stage unless asked for.
@@ -246,7 +246,7 @@ Gold labels name a file and a substring of the fact (`{ path, contains }`); the 
 
 ### 7.6 Consolidation (`src/core/consolidate/*`, `consolidate` CLI)
 
-A deterministic "sleep-time" pass over a clone of the memory repo, no model. It finds near-duplicate lines (lexical similarity, plus embedding similarity when an embedder is available), same-key conflicts and lines past review, writes a plain-English report and the proposed diff, and opens a pull request. It never writes to the default branch.
+A deterministic "sleep-time" pass over a clone of the memory repo, no model. It finds near-duplicate lines (lexical similarity, plus embedding similarity when an embedder is available), same-key conflicts, likely unrecorded updates and lines past review, writes a plain-English report and the proposed diff, and opens a pull request. It never writes to the default branch, and it only edits near-exact duplicates and same-file key conflicts; everything else is reported for a human. Thresholds were tuned on the benchmark's slice A labels (profile, preferences, people/, topics/) and are reported on the held-out slice B (areas/, projects/).
 
 ### 7.7 Honesty rules for numbers
 

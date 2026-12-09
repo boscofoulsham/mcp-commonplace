@@ -33,10 +33,12 @@ sequenceDiagram
 | `src/worker/index.ts` | Entry point. `OAuthProvider` serves discovery, registration, token and `/mcp` routes; config is validated first and a misconfigured Worker answers with a clear 500 |
 | `src/worker/auth.ts`, `consent-page.ts` | Default handler: landing page, consent, GitHub sign-in, the allowlist gate |
 | `src/worker/config.ts`, `allowlist.ts` | Parse and validate vars and secrets; allowlist and redirect host checks. Pure, tested in plain Node |
-| `src/mcp/register.ts` | Registers the tools on an `McpServer` (MCP SDK v2) |
-| `src/core/` | Path rules, file format, search, staleness, privacy filter, tool handlers. No Workers imports |
-| `src/store/` | `MemoryStore` implementations: GitHub (REST and one GraphQL snapshot), plus an in-memory and a filesystem store for tests and the CLI |
-| `src/cli/` | `import`, `brief` and `stdio` commands |
+| `src/worker/retrieval.ts` | v2: builds the optional hybrid-search dependencies (Workers AI, Vectorize) from the bindings, and the self-filling index; absent bindings mean lexical search |
+| `src/mcp/` | Registers the tools (with output schemas), the `memory://` resources and the two prompts on an `McpServer` (MCP SDK v2); serves 2025-era and 2026-07-28 clients |
+| `src/core/` | Path rules, file format and line ids, temporal rules, v1 search (kept as the benchmark baseline), the v2 retrieval engine (`retrieval/`), consolidation (`consolidate/`), staleness, privacy filter, tool handlers. No Workers or Node imports |
+| `src/store/` | `MemoryStore` implementations: GitHub (REST and one GraphQL snapshot), plus an in-memory and a filesystem store for tests and the CLI. `index/`: embedders, vector indexes and incremental index sync |
+| `src/cli/` | `import`, `brief`, `stdio`, `reindex` and `consolidate` commands |
+| `bench/` | The benchmark: fictional corpus, gold labels, four suites, the markscheme suite |
 
 Each MCP request builds its own `McpServer` and tool context from that request's token props, so nothing about one user or client can leak into another request. Only the GitHub store and its 30-second snapshot are reused across requests; they hold the storage token and no per-user state.
 
@@ -45,7 +47,7 @@ Each MCP request builds its own `McpServer` and tool context from that request's
 - GitHub is the only store for memory. Reads use the Contents API; the whole-tree snapshot used by list, search and the brief is one GraphQL request, so cost does not grow with file count (the free plan allows 50 subrequests per invocation).
 - The snapshot is cached in the isolate for 30 seconds and dropped after any write.
 - Writes are one commit each, with `Memory-Client`, `Memory-User` and `Memory-Tool` trailers. Optionally set `COMMIT_AUTHOR_NAME` and `COMMIT_AUTHOR_EMAIL`.
-- KV holds only OAuth state: registered clients, grants and hashed tokens, with props encrypted by the library. It must be bound as `OAUTH_KV`.
+- KV holds OAuth state (registered clients, grants and hashed tokens, with props encrypted by the library) and, only when hybrid search is on, small index manifests (`idx:<path>`, `retrieval:head`) that hold vector ids and hashes, never memory text. It must be bound as `OAUTH_KV`.
 
 ## Configuration
 

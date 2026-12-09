@@ -4,7 +4,6 @@ For the person who runs the server: you deployed mcp-commonplace v1 with Wrangle
 
 The short version: the upgrade is a pull and a deploy. Your memory files do not change, your clients keep working, and the new search needs two optional Cloudflare bindings that you can add now, later or never. Rolling back is a redeploy.
 
-<!-- verify: written against the v2 branch at commit b588b32. Re-read this page against the final tree before release: wrangler.toml, the reindex and consolidate wiring in src/cli/main.ts, and docs/spec-support.md were still being written by other agents. -->
 
 ## What changes and what does not
 
@@ -22,7 +21,7 @@ The short version: the upgrade is a pull and a deploy. Your memory files do not 
 - **New output fields**: line ids, keys, `until` and `superseded_by`, and per-result channel scores in `structuredContent`.
 - **Better search without any new binding.** With no Cloudflare AI or Vectorize binding, `memory_search` is still lexical, now BM25 instead of v1's token overlap.
 - **Hybrid search with the two optional bindings** (below): meaning-based matching fused with keyword matching.
-- **Protocol.** Clients on the 2025-11-25 protocol keep working. v2 adds the newer 2026-07-28 details where the SDK supports them (stable tool order, `outputSchema` with `structuredContent`, cache hints); the table of what is and is not supported is in [spec-support.md](spec-support.md). <!-- verify: spec-support.md is written by another agent; confirm the file exists and that the 2025-11-25 claim matches its table. -->
+- **Protocol.** Clients on the 2025-11-25 protocol keep working. v2 adds the newer 2026-07-28 details where the SDK supports them (stable tool order, `outputSchema` with `structuredContent`, cache hints); the table of what is and is not supported is in [spec-support.md](spec-support.md).
 - **Two extra commands** you can run on your own machine: `reindex` and `consolidate` (see below).
 
 Cost: the Workers and KV free plans still cover the Worker. Hybrid search uses Workers AI and Vectorize, which have their own free allowances (10,000 neurons a day for Workers AI, and 5 million stored vector dimensions, about 13,000 lines of memory, for Vectorize, as checked on 9 December 2026; see [research-v2.md](research-v2.md#2-cloudflare)). Check Cloudflare's pages for current numbers before you rely on them.
@@ -37,7 +36,7 @@ All commands run from your clone of `mcp-commonplace`, with the `wrangler.local.
 git pull
 ```
 
-Until v2 is merged to the default branch, fetch the branch instead: `git fetch origin v2 && git checkout v2`. <!-- verify: replace with the release tag or merged main instruction at release. -->
+To pin the exact release instead of the latest `main`, check out its tag: `git checkout v2.0.0`.
 
 ### 2. Install and check
 
@@ -71,7 +70,7 @@ binding = "VECTORIZE"
 index_name = "mcp-commonplace-memory"
 ```
 
-Both bindings are needed. With only one of them the Worker stays lexical. <!-- verify: the exact commands and blocks above were copied from wrangler.toml on 9 December 2026; the wrangler.toml owner was still editing it. Diff against the final wrangler.toml before release. -->
+Both bindings are needed. With only one of them the Worker stays lexical.
 
 The index also records which files it has indexed in your existing `OAUTH_KV` namespace, under the key prefix `idx:` (plus one key, `retrieval:head`). You do not create another namespace. That is roughly one KV write per file changed, against the free plan's 1,000 writes a day.
 
@@ -109,7 +108,7 @@ To check on it:
 
 4. **Watch for errors:** `npx wrangler tail -c wrangler.local.toml` and search for `index reconcile failed` or `index update failed`. Index failures are logged and never fail a search or a write.
 
-<!-- verify: items 1 to 4 were written from reading src/worker/retrieval.ts, src/store/index/workers-ai.ts and the wrangler CLI help, not from a live deploy. Run once against a scratch Worker and adjust the wording (in particular whether `retrieval:head` holds a commit id that matches `git rev-parse HEAD` in the memory repo, and the exact KV command flags). -->
+These checks follow the code (`src/worker/retrieval.ts`, `src/store/index/workers-ai.ts`) and the wrangler CLI help. They have not yet been run against a live deployment, because this release was built without deploying anything; if a command or flag differs on your wrangler version, `npx wrangler <command> --help` is the reference. `retrieval:head` holds the commit id of the memory repo's head, the same value `git rev-parse HEAD` prints in an up-to-date clone.
 
 ### 6. Optional: local stdio mode
 
@@ -121,7 +120,7 @@ To fill the on-disk embedding cache from a local clone of your memory repo, so t
 node src/cli/main.ts reindex --dir ../memory
 ```
 
-(or `npm run reindex -- --dir ../memory`). It embeds every searchable line, reuses what is cached and prunes what no longer exists. `reindex --check` changes nothing and exits with code 1 if anything is missing from the cache, which is useful in CI. <!-- verify: `reindex` and `consolidate` exist in src/cli/ and package.json scripts, but were not yet listed in the usage text or dispatch in src/cli/main.ts when this was written. Confirm `node src/cli/main.ts reindex --help` works. -->
+(or `npm run reindex -- --dir ../memory`). It embeds every searchable line, reuses what is cached and prunes what no longer exists. `reindex --check` changes nothing and exits with code 1 if anything is missing from the cache, which is useful in CI.
 
 ### 7. Optional: run the consolidation pass on a clone
 
@@ -148,12 +147,11 @@ If you never merge the pull request, nothing changes.
 v2 does not rewrite your data, so there is nothing to migrate back. Redeploy the v1 code:
 
 ```sh
-git checkout 101ae9b   # the last v1 commit on main; replace with the v1 release tag if one exists
+git checkout 101ae9b   # the last v1 commit on main (v0.1.0)
 npm ci
 npx wrangler deploy -c wrangler.local.toml
 ```
 
-<!-- verify: 101ae9b is the merge commit at the head of main on 9 December 2026. There is no v1 tag yet; create one before merging v2 so this line can say `git checkout v1.0.0`. -->
 
 Notes:
 
