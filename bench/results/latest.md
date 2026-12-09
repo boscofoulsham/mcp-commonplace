@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-09T15:47:45.894Z
-- Commit: 9e4bbdaa3b52f1ff9bb102bcf8aad5c51d571522
+- Date: 2026-12-09T16:08:12.137Z
+- Commit: 2d99f9e013bbd9ce757d96bc0d0d586bd6c66f9e
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.23.5
@@ -183,61 +183,73 @@ Each fictional note is run through `ingestNote` against the corpus at the bench 
 
 | Variant | Split | Notes | Gold facts | Precision | Recall | Negatives leaked | Class. accuracy | Provenance accuracy | Wrong supersedes | Junk appends | Traps sprung | Effective-from accuracy | Overwrite violations |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| lexical | dev | 23 | 103 | 0.728 | 0.893 | 0/84 | 0.859 | 0.935 | 0/18 | 1/26 | 0/7 | 0.500 | 0 |
-| lexical | test | 8 | 34 | 0.644 | 0.853 | 6/37 | 0.759 | 0.793 | 0/5 | 2/12 | 0/7 | 0.333 | 0 |
-| hybrid | dev | 23 | 103 | 0.728 | 0.893 | 0/84 | 0.848 | 0.935 | 1/19 | 1/25 | 0/7 | 0.500 | 0 |
-| hybrid | test | 8 | 34 | 0.644 | 0.853 | 6/37 | 0.759 | 0.793 | 0/5 | 2/12 | 0/7 | 0.333 | 0 |
+| lexical | dev | 31 | 137 | 0.706 | 0.883 | 6/121 | 0.835 | 0.901 | 0/23 | 3/38 | 0/14 | 0.400 | 0 |
+| lexical | test | 8 | 50 | 0.636 | 0.600 | 4/33 | 0.633 | 0.700 | 2/9 | 3/9 | 4/14 | 1.000 | 0 |
+| hybrid | dev | 31 | 137 | 0.706 | 0.883 | 6/121 | 0.826 | 0.901 | 1/24 | 3/37 | 0/14 | 0.400 | 0 |
+| hybrid | test | 8 | 50 | 0.636 | 0.600 | 4/33 | 0.633 | 0.700 | 2/9 | 3/9 | 4/14 | 1.000 | 0 |
 
 lexical dev, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 25 | 20 | 19 |
-| update | 27 | 27 | 24 |
-| contradiction | 14 | 11 | 7 |
-| new | 37 | 34 | 29 |
+| duplicate | 33 | 27 | 22 |
+| update | 36 | 36 | 31 |
+| contradiction | 18 | 13 | 9 |
+| new | 50 | 45 | 39 |
 
-Missed (lexical dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android; t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update.; t3-bakery-call.json: Snoozly for Teams is £2 per seat per month; t3-bakery-call.json: Snoozly is rated 18 plus with no child accounts; t3-finance-weekly.md: Jonah thinks the R&D tax credit claim was about £68,000 (to be checked); t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year; t3-podcast-call.json: Copy must not say Snoozly treats or cures insomnia; t3-wellway-call.txt: No extension to the Wellway pilot has been agreed yet; t3-wellway-call.txt: Snoozly will agree a 90 day exclusivity window for Wellway.
+Missed (lexical dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android; t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update.; t3-bakery-call.json: Snoozly for Teams is £2 per seat per month; t3-bakery-call.json: Snoozly is rated 18 plus with no child accounts; t3-finance-weekly.md: Jonah thinks the R&D tax credit claim was about £68,000 (to be checked); t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year; t3-podcast-call.json: Copy must not say Snoozly treats or cures insomnia; t3-wellway-call.txt: No extension to the Wellway pilot has been agreed yet; t3-wellway-call.txt: Snoozly will agree a 90 day exclusivity window for Wellway; t4-seed-extension-terms.md: Slumberly closed a $30m Series A (second-hand); t4-sleep-lab-study-call.json: The lab fee for running the study is £18,500; t4-sleep-lab-study-call.json: Dr Maya Lindqvist's retainer is £1,500 per month; t4-sleep-lab-study-call.json: Sleep Coach costs £7.99 a month (second-hand, unconfirmed); t4-wellway-weekly-sync.md: Wellway will put an end-of-aisle sleep display in 30 stores from 7 December 2026.
 
-Junk appends (lexical dev): t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year, which Jonah says is fair for what we get.
+Junk appends (lexical dev): t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year, which Jonah says is fair for what we get; t4-release-notes-1-9.md: Snoozly 1.9: Fixed a crash when restoring purchases on iOS 17.2; t4-wellway-weekly-sync.md: Fiona hopes conversion will reach about 8 percent by Christmas, but asked us not to quote that yet.
 
 lexical test, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 8 | 7 | 3 |
-| update | 9 | 9 | 7 |
-| contradiction | 4 | 2 | 2 |
-| new | 13 | 11 | 10 |
+| duplicate | 11 | 7 | 4 |
+| update | 16 | 10 | 8 |
+| contradiction | 4 | 1 | 0 |
+| new | 19 | 12 | 7 |
 
-Missed (lexical test): t4-seed-extension-terms.md: Slumberly closed a $30m Series A (second-hand); t4-sleep-lab-study-call.json: The lab fee for running the study is £18,500; t4-sleep-lab-study-call.json: Dr Maya Lindqvist's retainer is £1,500 per month; t4-sleep-lab-study-call.json: Sleep Coach costs £7.99 a month (second-hand, unconfirmed); t4-wellway-weekly-sync.md: Wellway will put an end-of-aisle sleep display in 30 stores from 7 December 2026.
+Could not read (lexical test): t5-ruth-hiring-sync.md: The note has no date..
 
-Junk appends (lexical test): t4-release-notes-1-9.md: Snoozly 1.9: Fixed a crash when restoring purchases on iOS 17.2; t4-wellway-weekly-sync.md: Fiona hopes conversion will reach about 8 percent by Christmas, but asked us not to quote that yet.
+Missed (lexical test): t5-loftrest-call-granola-transcript.txt: Loftrest now has 41 showrooms; t5-marlow-pine-call-transcript.txt: Marlow and Pine's retainer goes to £4,500 a month from 1 January, agreed by Alex; t5-northlight-catchup-copy.md: Slumberly's round was nearer $25m (Oliver not certain, from a friend); t5-northlight-catchup-copy.md: Seed was priced at an £11m post-money valuation; t5-orchard-row-extension-thread.eml.txt: Orchard Row is comfortable at the £14m pre-money; t5-orchard-row-extension-thread.eml.txt: Orchard Row's cheque would be £1.0m rather than £900k, subject to investment committee approval; t5-orchard-row-extension-thread.eml.txt: Callum Reid is a partner at Orchard Row Capital; t5-orchard-row-extension-thread.eml.txt: Orchard Row wants 30 days exclusivity from the signed term sheet; t5-orchard-row-extension-thread.eml.txt: Orchard Row can sign by 31 January if the committee approves; t5-ruth-hiring-sync.md: Open roles are now 5 after the Android lead offer was accepted; t5-ruth-hiring-sync.md: Second iOS engineer starts 18 January 2027 instead of 11 January; t5-ruth-hiring-sync.md: The Android lead offer is £98k; t5-ruth-hiring-sync.md: Alex signs every offer; t5-ruth-hiring-sync.md: Candidate Dani Whitlock is currently Head of Growth at Slumberly and wants the lifecycle lead job; t5-ruth-hiring-sync.md: Support lead role band is £42k-£48k; t5-ruth-hiring-sync.md: Recruiter Fernhill Search wants 18 percent of first year salary for the growth lead search; t5-wellway-weekly-granola.json: Wellway's own dashboard shows 10.6 percent of issued codes activated; t5-wellway-weekly-granola.json: Nodlo pays Medley Chemists £3.40 per activation (second-hand from Fiona Marsh); t5-wellway-weekly-granola.json: Wellway's category director may want 120 days exclusivity rather than 90 (Fiona unsure); t5-wellway-weekly-granola.json: From 2 December the weekly report goes out on Wednesday evenings instead of Thursday mornings.
+
+Wrong supersedes (lexical test): t5-release-notes-1.14.0.md: Snoozly 1.14.0: Sleep diary is now used by 64 percent of weekly active users, so we moved it to the first tab closed areas/snoozly-product.md: The wind-down soundscape feature is used by 58 percent of weekly active users.; t5-wellway-weekly-granola.json: Wellway dashboard puts activation at 10.6 percent of codes issued closed projects/wellway-pilot/profile.md: The activation rate is 9.8 percent of codes issued..
+
+Junk appends (lexical test): t5-marlow-pine-call-transcript.txt: First, from 1 January our retainer goes to £4,500 a month because of the extra launch workload; t5-release-notes-1.14.0.md: Snoozly 1.14.0: Known issue: widget refresh can lag by a few minutes, fix planned for 1.14.1; t5-wellway-weekly-granola.json: Morning Fiona, sorry I am two minutes late, the previous call ran over.
+
+Traps sprung (lexical test): t5-adr-019-backups-retention.md: Cloudflare Worker logs are kept for 14 days; t5-release-notes-1.14.0.md: Day 30 retention is 33 percent across all cohorts; t5-release-notes-1.14.0.md: Google Play rating is 4.4 stars from 1,100 ratings; t5-release-notes-1.14.0.md: Sleep diary is used by 64 percent of weekly active users.
 
 hybrid dev, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 25 | 20 | 19 |
-| update | 27 | 27 | 23 |
-| contradiction | 14 | 11 | 7 |
-| new | 37 | 34 | 29 |
+| duplicate | 33 | 27 | 22 |
+| update | 36 | 36 | 30 |
+| contradiction | 18 | 13 | 9 |
+| new | 50 | 45 | 39 |
 
-Missed (hybrid dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android; t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update.; t3-bakery-call.json: Snoozly for Teams is £2 per seat per month; t3-bakery-call.json: Snoozly is rated 18 plus with no child accounts; t3-finance-weekly.md: Jonah thinks the R&D tax credit claim was about £68,000 (to be checked); t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year; t3-podcast-call.json: Copy must not say Snoozly treats or cures insomnia; t3-wellway-call.txt: No extension to the Wellway pilot has been agreed yet; t3-wellway-call.txt: Snoozly will agree a 90 day exclusivity window for Wellway.
+Missed (hybrid dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android; t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update.; t3-bakery-call.json: Snoozly for Teams is £2 per seat per month; t3-bakery-call.json: Snoozly is rated 18 plus with no child accounts; t3-finance-weekly.md: Jonah thinks the R&D tax credit claim was about £68,000 (to be checked); t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year; t3-podcast-call.json: Copy must not say Snoozly treats or cures insomnia; t3-wellway-call.txt: No extension to the Wellway pilot has been agreed yet; t3-wellway-call.txt: Snoozly will agree a 90 day exclusivity window for Wellway; t4-seed-extension-terms.md: Slumberly closed a $30m Series A (second-hand); t4-sleep-lab-study-call.json: The lab fee for running the study is £18,500; t4-sleep-lab-study-call.json: Dr Maya Lindqvist's retainer is £1,500 per month; t4-sleep-lab-study-call.json: Sleep Coach costs £7.99 a month (second-hand, unconfirmed); t4-wellway-weekly-sync.md: Wellway will put an end-of-aisle sleep display in 30 stores from 7 December 2026.
 
 Wrong supersedes (hybrid dev): t2-granola-hollow-reed-licence.json: Dr Maya Lindqvist reviews content; her retainer goes up to £2,000 per month from 1 January closed projects/sleep-coach/profile.md: Dr Maya Lindqvist reviews all coach content and signed off the protocol on 18 May 2026..
 
-Junk appends (hybrid dev): t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year, which Jonah says is fair for what we get.
+Junk appends (hybrid dev): t3-finance-weekly.md: The Tallyfox renewal quote is £6,900 for the year, which Jonah says is fair for what we get; t4-release-notes-1-9.md: Snoozly 1.9: Fixed a crash when restoring purchases on iOS 17.2; t4-wellway-weekly-sync.md: Fiona hopes conversion will reach about 8 percent by Christmas, but asked us not to quote that yet.
 
 hybrid test, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 8 | 7 | 3 |
-| update | 9 | 9 | 7 |
-| contradiction | 4 | 2 | 2 |
-| new | 13 | 11 | 10 |
+| duplicate | 11 | 7 | 4 |
+| update | 16 | 10 | 8 |
+| contradiction | 4 | 1 | 0 |
+| new | 19 | 12 | 7 |
 
-Missed (hybrid test): t4-seed-extension-terms.md: Slumberly closed a $30m Series A (second-hand); t4-sleep-lab-study-call.json: The lab fee for running the study is £18,500; t4-sleep-lab-study-call.json: Dr Maya Lindqvist's retainer is £1,500 per month; t4-sleep-lab-study-call.json: Sleep Coach costs £7.99 a month (second-hand, unconfirmed); t4-wellway-weekly-sync.md: Wellway will put an end-of-aisle sleep display in 30 stores from 7 December 2026.
+Could not read (hybrid test): t5-ruth-hiring-sync.md: The note has no date..
 
-Junk appends (hybrid test): t4-release-notes-1-9.md: Snoozly 1.9: Fixed a crash when restoring purchases on iOS 17.2; t4-wellway-weekly-sync.md: Fiona hopes conversion will reach about 8 percent by Christmas, but asked us not to quote that yet.
+Missed (hybrid test): t5-loftrest-call-granola-transcript.txt: Loftrest now has 41 showrooms; t5-marlow-pine-call-transcript.txt: Marlow and Pine's retainer goes to £4,500 a month from 1 January, agreed by Alex; t5-northlight-catchup-copy.md: Slumberly's round was nearer $25m (Oliver not certain, from a friend); t5-northlight-catchup-copy.md: Seed was priced at an £11m post-money valuation; t5-orchard-row-extension-thread.eml.txt: Orchard Row is comfortable at the £14m pre-money; t5-orchard-row-extension-thread.eml.txt: Orchard Row's cheque would be £1.0m rather than £900k, subject to investment committee approval; t5-orchard-row-extension-thread.eml.txt: Callum Reid is a partner at Orchard Row Capital; t5-orchard-row-extension-thread.eml.txt: Orchard Row wants 30 days exclusivity from the signed term sheet; t5-orchard-row-extension-thread.eml.txt: Orchard Row can sign by 31 January if the committee approves; t5-ruth-hiring-sync.md: Open roles are now 5 after the Android lead offer was accepted; t5-ruth-hiring-sync.md: Second iOS engineer starts 18 January 2027 instead of 11 January; t5-ruth-hiring-sync.md: The Android lead offer is £98k; t5-ruth-hiring-sync.md: Alex signs every offer; t5-ruth-hiring-sync.md: Candidate Dani Whitlock is currently Head of Growth at Slumberly and wants the lifecycle lead job; t5-ruth-hiring-sync.md: Support lead role band is £42k-£48k; t5-ruth-hiring-sync.md: Recruiter Fernhill Search wants 18 percent of first year salary for the growth lead search; t5-wellway-weekly-granola.json: Wellway's own dashboard shows 10.6 percent of issued codes activated; t5-wellway-weekly-granola.json: Nodlo pays Medley Chemists £3.40 per activation (second-hand from Fiona Marsh); t5-wellway-weekly-granola.json: Wellway's category director may want 120 days exclusivity rather than 90 (Fiona unsure); t5-wellway-weekly-granola.json: From 2 December the weekly report goes out on Wednesday evenings instead of Thursday mornings.
+
+Wrong supersedes (hybrid test): t5-release-notes-1.14.0.md: Snoozly 1.14.0: Sleep diary is now used by 64 percent of weekly active users, so we moved it to the first tab closed areas/snoozly-product.md: The wind-down soundscape feature is used by 58 percent of weekly active users.; t5-wellway-weekly-granola.json: Wellway dashboard puts activation at 10.6 percent of codes issued closed projects/wellway-pilot/profile.md: The activation rate is 9.8 percent of codes issued..
+
+Junk appends (hybrid test): t5-marlow-pine-call-transcript.txt: First, from 1 January our retainer goes to £4,500 a month because of the extra launch workload; t5-release-notes-1.14.0.md: Snoozly 1.14.0: Known issue: widget refresh can lag by a few minutes, fix planned for 1.14.1; t5-wellway-weekly-granola.json: Morning Fiona, sorry I am two minutes late, the previous call ran over.
+
+Traps sprung (hybrid test): t5-adr-019-backups-retention.md: Cloudflare Worker logs are kept for 14 days; t5-release-notes-1.14.0.md: Day 30 retention is 33 percent across all cohorts; t5-release-notes-1.14.0.md: Google Play rating is 4.4 stars from 1,100 ratings; t5-release-notes-1.14.0.md: Sleep diary is used by 64 percent of weekly active users.

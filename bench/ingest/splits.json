@@ -1,4 +1,4 @@
 {
-  "test": "t4-",
-  "note": "Round 4 (t4-) is the held-out set: written by an agent that saw neither the code nor rounds 1 to 3, committed (55837e8) before the rules it measures. Rounds 1 to 3 are dev."
+  "test": "t5-",
+  "note": "Round 5 (t5-) is the held-out set: written from a generic brief by an agent that saw neither the code nor rounds 1 to 4, committed before any change and run once on the unchanged code (e22f975). Rounds 1 to 4 are dev."
 }
