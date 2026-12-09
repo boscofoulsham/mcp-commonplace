@@ -14,10 +14,11 @@ The short version: the upgrade is a pull and a deploy. Your memory files do not 
 - **Your setup.** Same `wrangler.local.toml`, same `npx wrangler deploy -c wrangler.local.toml`.
 - **Tool names and inputs.** Every v1 tool keeps its name, its input fields and its output fields.
 
-**Changes, all additive**
+**Changes**
 
 - **A new tool**, `memory_supersede`, which closes an old fact and records its replacement in one commit, so a changed fact no longer sits beside its outdated twin.
-- **New optional inputs**: `as_of` and `include_history` on `memory_search` and `memory_read`, and `mode` (`lexical` or `hybrid`) on `memory_search`. Leave them out and you get today's facts.
+- **New optional inputs**: `as_of` on `memory_search` and `memory_read`, and `include_history` and `mode` (`lexical` or `hybrid`) on `memory_search`. Leave them out and you get today's facts.
+- **Stricter writes.** Some writes v1 accepted are now refused or held back: `memory_append` holds back a second current value for the same `key:` and refuses `until`, `supersedes`, `superseded_by` and `id`; `memory_write` and `memory_str_replace` refuse an edit that leaves a current line no longer current, unless it is a valid supersede. See [SECURITY.md](../SECURITY.md#v2-hybrid-search-and-consolidation).
 - **New output fields**: line ids, keys, `until` and `superseded_by`, and per-result channel scores in `structuredContent`.
 - **Better search without any new binding.** With no Cloudflare AI or Vectorize binding, `memory_search` is still lexical, now BM25 instead of v1's token overlap.
 - **Hybrid search with the three optional bindings** (below): meaning-based matching fused with keyword matching.
@@ -99,7 +100,7 @@ Expect `HTTP/2 401` with a `WWW-Authenticate` header, exactly as before. A `500`
 
 You do not run anything. A freshly deployed Worker has an empty index, so it fills it in small steps:
 
-- The first `memory_search` after the deploy schedules a background pass. Each pass indexes a handful of files (at most 5 files or about 200 lines), and a new pass starts no more than once a minute. A repo of 40 files is therefore complete after about 8 minutes of normal searching; a bigger one takes proportionally longer.
+- The first `memory_search` after the deploy schedules a background pass. Each pass stays within 40 Cloudflare subrequests and 200 new lines, which is about 4 to 8 small files, and a new pass starts no more than once a minute. A repo of 40 files is therefore complete after about 8 minutes of normal searching; a bigger one takes proportionally longer.
 - Every write afterwards re-indexes just the file it touched, in the background, without delaying the reply.
 - Until the index is complete, search still works. Hybrid results simply improve as more files are indexed, and the keyword side always covers everything.
 
@@ -154,7 +155,7 @@ If you never merge the pull request, nothing changes.
 v2 does not rewrite your data, so there is nothing to migrate back. Redeploy the v1 code:
 
 ```sh
-git checkout 101ae9b   # the last v1 commit on main (v0.1.0)
+git checkout 101ae9b   # the last v1 commit on main (package version 0.1.0; there is no tag)
 npm ci
 npx wrangler deploy -c wrangler.local.toml
 git checkout main      # back to the latest code once you are ready to try again
@@ -177,6 +178,6 @@ Paste this into the pull request description.
 - [ ] Optional hybrid search: `npx wrangler vectorize create mcp-commonplace-memory --dimensions=384 --metric=cosine` and `npx wrangler kv namespace create INDEX_KV`, then add the `[ai]`, `[[vectorize]]` and `INDEX_KV` blocks to `wrangler.local.toml`.
 - [ ] `npx wrangler deploy -c wrangler.local.toml`, then `curl -i https://<worker>/mcp` returns `401` with a `WWW-Authenticate` header.
 - [ ] From a connected client, run `memory_search` on a known fact: it returns the right line, and with hybrid search on, `mode` is `hybrid`.
-- [ ] Wait about 10 minutes of normal use, then `npx wrangler vectorize info mcp-commonplace-memory` shows vectors stored, and `npx wrangler tail` shows no `index reconcile failed`.
+- [ ] Wait about 10 minutes of normal use, then `npx wrangler vectorize info mcp-commonplace-memory` shows vectors stored, and `npx wrangler tail -c wrangler.local.toml` shows no `index reconcile failed`.
 - [ ] Try one change: ask a client to record a changed fact with `memory_supersede` on a scratch file, and confirm the memory repo shows one commit with the old line closed and the new line after it.
 - [ ] If anything is wrong, roll back: check out the noted commit, `npm ci`, redeploy. No data migration is needed.

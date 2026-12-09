@@ -36,7 +36,7 @@ describe("buildBrief on the synthetic repo", () => {
   it("orders profile, preferences, areas by recency, then lessons", async () => {
     const brief = buildBrief(await snapshotFromDir(REPO), { now: NOW });
     const lines = brief.split("\n");
-    expect(lines[0]).toBe("About me (from my memory, updated 2026-12-05):");
+    expect(lines[0]).toBe("About me (from my memory, as of 2026-12-05):");
     const idx = (s: string) => lines.findIndex((l) => l.includes(s));
     expect(idx("solo founder")).toBe(1);
     expect(idx("Keep answers short")).toBeGreaterThan(idx("Prefers British"));

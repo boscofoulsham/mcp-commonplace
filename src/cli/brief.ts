@@ -67,7 +67,7 @@ const SECTION_SHARES: Array<[string, number]> = [
 
 export function buildBrief(snapshot: Snapshot, opts: BriefOptions): string {
   const maxChars = opts.maxChars ?? 1500;
-  const header = `About me (from my memory, updated ${opts.now.toISOString().slice(0, 10)}):`;
+  const header = `About me (from my memory, as of ${opts.now.toISOString().slice(0, 10)}):`;
   const allowed = (path: string): boolean => !opts.include || opts.include.some((p) => path === p || path.startsWith(p));
   const files = new Map(snapshot.files.filter((f) => allowed(f.path)).map((f) => [f.path, f]));
   const order = { n: 0 };

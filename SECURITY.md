@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-This is a young project. Only the latest release on `main` receives security fixes.
+This is a young project. Only the latest commit on `main` receives security fixes.
 
 ## Reporting a vulnerability
 
@@ -51,7 +51,7 @@ Hybrid search is opt-in: a Worker without the `AI`, `VECTORIZE` and `INDEX_KV` b
 - **Deleting a file** deletes its vectors first and updates the manifest only after, so a failed delete is retried rather than orphaned.
 - **`memory_append` cannot write history.** It refuses `until`, `supersedes`, `superseded_by` and `id`, stamps `at` on the server and refuses a future `from`, so a manipulated agent cannot plant lines that stay hidden from today's search and surface later. Whole-file edits cannot hide a current fact either: `memory_write` (over an existing file) and `memory_str_replace` compare the file before and after, and a line current today that is still there (same id, or same text under a new id) must still be current, unless the edit is a valid supersede (the line gets `superseded_by:X`, and X is a current line with `supersedes:` pointing back and the same key). New lines may record past history but not a future `from:`. Deleting a line is still allowed, as in v1, because it shows in the diff.
 - **The consolidation CLI runs locally on a clone** and never writes to the base branch: it validates the branch name, refuses a branch that exists locally or on the remote, refuses unless HEAD is exactly the tip of the base branch (and, with `--open-pr`, that tip is already on origin), cuts the branch from that commit and pushes with an explicit refspec, so the pull request holds only the tidy-up. Without `--dense` no model is used; with it, the embedding model only compares lines, and the report and commit message name it. With `--open-pr` the report, which quotes memory lines, becomes the body of a pull request in your private memory repo; keep that repo private.
-- **Local mode** (stdio, `reindex`, and the benchmark, which also loads a pinned reranker) downloads a pinned revision of the embedding model from Hugging Face on first use and keeps the model and embeddings in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), created readable only by you. `--lexical` skips the download.
+- **Local mode** (stdio and `reindex`) downloads a pinned revision of the embedding model from Hugging Face on first use and keeps the model and embeddings in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), created readable only by you. `--lexical` skips the download. The benchmark and tests, which also load a pinned reranker, use the git-ignored `.cache/` folder inside the repo instead.
 - **CI** pins every action it calls to a commit SHA and gives `contents: write` only to the badge job on pushes to `main`. Two residual risks there: that job runs `npm ci`, so a compromised dependency could reach the token; and the markscheme action is a composite action whose own steps (`actions/setup-node`, `actions/upload-artifact`) are pinned by tag inside it, not by SHA.
 
 ## Residual risks

@@ -62,7 +62,7 @@ describe("duplicate removal", () => {
   });
 
   it("leaves a looser duplicate to a person: reported, not edited", async () => {
-    const snap = snapshot({ "areas/a.md": [fact("Alex organises the Oxford founders dinner."), fact("Alex organizes Oxford founders dinner.")] });
+    const snap = snapshot({ "areas/a.md": [fact("Alex organises the Bristol founders dinner."), fact("Alex organizes Bristol founders dinner.")] });
     const { report, changes } = await plan(snap);
     expect(report.duplicates).toHaveLength(1);
     expect(report.duplicates[0]?.similarity).toBeLessThan(EDIT_LEXICAL_THRESHOLD);
@@ -301,7 +301,7 @@ describe("why a finding was not edited", () => {
   });
 
   it("duplicate: below-threshold for a looser pair", async () => {
-    const { plan: p } = await plan(snapshot({ "areas/a.md": [fact("Alex organises the Oxford founders dinner."), fact("Alex organizes Oxford founders dinner.")] }));
+    const { plan: p } = await plan(snapshot({ "areas/a.md": [fact("Alex organises the Bristol founders dinner."), fact("Alex organizes Bristol founders dinner.")] }));
     expect([...p.duplicateReasons.values()].map((r) => r.code)).toEqual(["below-threshold"]);
   });
 
@@ -417,7 +417,7 @@ describe("renderReport", () => {
   });
 
   it("gives the loosest wording match as a percentage when it is below identical", async () => {
-    const { report, plan: p } = await plan(snapshot({ "areas/a.md": [fact("Alex organises the Oxford founders dinner."), fact("Alex organizes Oxford founders dinner.")] }));
+    const { report, plan: p } = await plan(snapshot({ "areas/a.md": [fact("Alex organises the Bristol founders dinner."), fact("Alex organizes Bristol founders dinner.")] }));
     const pct = Math.round((report.duplicates[0]?.similarity ?? 0) * 100);
     expect(renderReport(report, p, DRY)).toContain(`(wording at least ${pct}% the same)`);
   });
@@ -513,7 +513,7 @@ describe("renderReport", () => {
   });
 
   it("prints the real reason for a duplicate line that is kept", async () => {
-    const { report, plan: p } = await plan(snapshot({ "areas/a.md": [fact("Alex organises the Oxford founders dinner."), fact("Alex organizes Oxford founders dinner.")] }));
+    const { report, plan: p } = await plan(snapshot({ "areas/a.md": [fact("Alex organises the Bristol founders dinner."), fact("Alex organizes Bristol founders dinner.")] }));
     expect(renderReport(report, p, DRY)).toContain("no change. The wording differs enough that you should decide.");
   });
 

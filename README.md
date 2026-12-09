@@ -8,11 +8,11 @@ One shared memory for every AI agent you use: an MCP server on Cloudflare Worker
 
 Claude on a personal account, Claude on a work account, Claude Code and Grok each forget what the others learned. This gives them one memory, as files you can read, diff and revert. It is for people who run several agents and want them to share what they know without handing it to a vendor. (A commonplace book is the old habit of keeping one notebook of everything worth remembering.)
 
-**v1 remembered. v2 knows:** search that finds facts phrased differently from the question, facts that know when they stopped being true, a tidy-up pass that proposes fixes as a pull request, and a benchmark that measures each step against v1. Built by Bosco Foulsham, December 2026.
+**What v2 adds:** search that finds facts phrased differently from the question, facts that know when they stopped being true, a tidy-up pass that proposes fixes as a pull request, and a benchmark that measures each step against v1. Built by Bosco Foulsham, December 2026.
 
 ## v2 against v1, measured
 
-On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable lines, written blind to the search code), 81 held-out queries an agent would really send. The queries split 30% dev and 70% test by a hash of their id; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. One target scores rerank, which is opt-in on the Worker.
+On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable lines, written blind to the search code), 81 held-out queries an agent would really send. The queries split 30% dev and 70% test by a hash of their id; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
 
 | Search (test split, 81 queries) | recall@5 | MRR | nDCG@10 |
 |---|---|---|---|
@@ -34,7 +34,7 @@ What the numbers say, including where v2 does not win:
 - **Stale facts are solved only when the update is recorded as one.** `memory_supersede` closes the old line, and search stops showing it unless you ask for history or for an earlier date. The 0% is that date filter doing its job, for BM25 and dense alike: the fix is in how facts are written, not in clever ranking. If an agent writes a new value as a plain line, no ranking trick reliably hides the old one: 88% of those queries still show it. That is why `memory_append` now holds back a second current value for the same `key:` in a file and points the agent at `memory_supersede`, and why `consolidate` flags likely updates across files.
 - **Duplicate detection is weak.** Same-key conflicts are found perfectly (8 of 8), but paraphrased duplicates mostly are not (recall 0.19, precision 0.50 to 0.57). Without a model to judge meaning, a threshold cannot separate "says the same thing" from "is about the same thing". Some of the "false" pairs are arguably real duplicates the gold labels missed ("App v2 adds the redesigned onboarding..." and "App v2 scope is redesigned onboarding..."), so precision is if anything understated. Consolidation reports these and only ever edits near-exact copies.
 - **The privacy filter misses some things.** On 107 labelled lines it never refused a harmless one (precision 1.000) but caught 82% of what it should (government ids 4 of 7, personal health 7 of 10). It is a safety net, not a guarantee.
-- **Rerank wins on test, but I did not turn it on.** The cross-encoder fixes most of the paraphrase gap (0.676 recall@5 on paraphrases) and gives the best scores overall. But it was within noise on the dev split, where the decision had to be made, it hurts alias queries (MRR 0.542 against 1.000) and v1-style unrecorded updates, and it adds a model call to every search. So it is off unless you set `RERANK = "on"` on the Worker: the numbers are here for you to decide. The benchmark uses a local int8-quantised copy of the same model; Workers AI runs it unquantised, so production will be close but not identical. The rest of the production path (Workers AI embeddings, Vectorize) has been tested against faithful fakes of the bindings, not a live deployment.
+- **Rerank wins on test, but I did not turn it on.** The cross-encoder fixes most of the paraphrase gap (0.676 recall@5 on paraphrases) and gives the best scores overall. But it was within noise on the dev split, where the decision had to be made, it hurts alias queries (MRR 0.542 against 1.000) and v1-style unrecorded updates, and it adds a model call to every search. So it is off unless you set `RERANK = "on"` on the Worker: the numbers are here for you to decide. The benchmark uses a local int8-quantised copy of the same model; Workers AI runs it unquantised, so production will be close but not identical. The rest of the production path (Workers AI embeddings, Vectorize) has been tested against hand-written fakes of the bindings, not a live deployment.
 
 ## What it looks like
 
@@ -78,7 +78,7 @@ Node 22.18 or later. The first run downloads two models into `.cache/`: the embe
 git clone https://github.com/boscofoulsham/mcp-commonplace
 cd mcp-commonplace
 npm ci
-npm run bench               # all four suites; rewrites bench/results/latest.md (tracked, so git shows it changed)
+npm run bench               # all four suites; rewrites bench/results/latest.md and latest.json (both tracked)
 node scripts/demo.ts        # the transcript above
 node src/cli/main.ts consolidate --dir bench/corpus --dense   # the tidy-up report, as a dry run
 ```
@@ -89,7 +89,7 @@ To run your own server, see the [Quick start](#quick-start-about-15-minutes) bel
 
 - **Public method, private data.** This repository is the code. Your memory lives in a separate private repo that you own and can read without any special tooling.
 - **Memory you can audit.** Every write is a git commit. You can diff it, revert it and run `git log --grep "Memory-Client: grok"` to see what one client wrote.
-- **Cheap to run.** Sized to fit the Cloudflare Workers and KV free plans for one person (estimates under [Limits](#limits)).
+- **Cheap to run.** Request, KV and storage use fit the Cloudflare Workers and KV free plans for one person; CPU per request has not been measured on Workers (estimates and caveats under [Limits](#limits)).
 - **Small attack surface.** An allowlist of GitHub user ids, one storage repo, no admin surface (see [SECURITY.md](SECURITY.md)).
 
 ## Architecture
@@ -122,7 +122,7 @@ flowchart LR
   MCP -.-> VEC
 ```
 
-Clients speak OAuth 2.1 with PKCE to the Worker, which is its own authorisation server. GitHub OAuth is used only to learn who you are, once per sign-in. Memory stays in Git: KV holds hashed tokens, grants and registered clients. Hybrid search is optional and needs three more bindings (Workers AI, a Vectorize index and a second KV namespace for index manifests); without them the Worker serves lexical search and costs exactly what v1 did. What hybrid search sends to Cloudflare is spelled out in [SECURITY.md](SECURITY.md#v2-hybrid-search-and-consolidation).
+Clients speak OAuth 2.1 with PKCE to the Worker, which is its own authorisation server. GitHub OAuth is used only to learn who you are, once per sign-in. Memory stays in Git: KV holds hashed tokens, grants and registered clients. Hybrid search is optional and needs three more bindings (Workers AI, a Vectorize index and a second KV namespace for index manifests); without them the Worker serves lexical search, makes the same GitHub calls as v1 and needs no new bindings. What hybrid search sends to Cloudflare is spelled out in [SECURITY.md](SECURITY.md#v2-hybrid-search-and-consolidation).
 
 ## How v2 search works
 
@@ -292,6 +292,7 @@ Each connection signs in separately and gets a label on the consent page (`claud
 | Tool results | Capped here at 45,000 characters and paginated. That keeps results inline in Claude Code, which moves text over 50,000 characters to a file; claude.ai accepts about 150,000 |
 | File size | 64 KB per memory file, 2,000 characters per line |
 | GitHub API | 5,000 requests an hour per token; a write is about 2 calls, a search 1 |
+| CPU per request | Not measured on Workers. In a local Node run on the 515-line benchmark corpus, a search on a fresh snapshot (after a write, or once the 30-second cache expires) took about 50 to 65 ms of CPU against v1's 11 to 23 ms; a cached search took about 0.5 ms. Both v1 and v2 can exceed the free plan's 10 ms on a cold snapshot, and v2 does so by more on larger repos |
 | Hybrid search (optional) | Workers AI free allowance is 10,000 neurons a day; Vectorize free tier stores 5 million dimensions, about 13,000 lines at 384 dimensions (both checked 9 Dec 2026, see [docs/research-v2.md](docs/research-v2.md)) |
 
 Search, list and the brief use one GitHub GraphQL request for the whole tree, cached in the Worker for 30 seconds and dropped after any write. The parsed search index is cached per snapshot, so repeated searches do not re-parse the tree.
@@ -320,7 +321,7 @@ node src/cli/main.ts brief --dir ../memory --max-chars 1500
 `import` accepts a Claude memory export as it is and runs the privacy filter. It skips files it refuses, says so in the report, and supports `--dry-run`. `brief` also takes `--repo owner/name` instead of `--dir`, leaves out lines with contact details unless you pass `--include-contact`, and `--copy` copies it to the clipboard on macOS. Run `node src/cli/main.ts --help` for every option. Brief output for the example repo:
 
 ```text
-About me (from my memory, updated 2026-12-05):
+About me (from my memory, as of 2026-12-05):
 - Alex Example is a solo founder and developer based in Bristol, UK.
 - Works in TypeScript, mostly on Cloudflare Workers and Expo/React Native.
 - Runs one product company, Snoozly, alongside a part-time consulting day.
