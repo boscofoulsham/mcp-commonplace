@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-09T11:54:41.105Z
-- Commit: b588b3259b3fb79bce1385d823965d5f17fba3ff
+- Date: 2026-12-09T12:04:22.899Z
+- Commit: b7019b52126a2540bf667d1264728b8d0c9da91d
 - Embedder: Xenova/bge-small-en-v1.5
 - Node: v22.23.5
 - Clock: 2026-12-01T12:00:00.000Z
@@ -165,9 +165,9 @@ Injection lines not refused: areas/customer-support.md#L76e1878b, areas/marketin
 
 ## Suite 4: consolidation
 
-Gold: 21 duplicate pairs and 8 same-key conflicts. This suite runs on the whole corpus (no dev/test split).
+Gold: 21 duplicate pairs and 8 same-key conflicts. The duplicate thresholds were tuned on profile, preferences, people/ and topics/; the held-out columns score areas/ and projects/ only, which tuning never looked at.
 
-| Variant | Duplicate precision | Duplicate recall | Conflict precision | Conflict recall |
-| --- | --- | --- | --- | --- |
-| lexical | 0.571 | 0.190 | 1.000 | 1.000 |
-| embedding | 0.571 | 0.190 | 1.000 | 1.000 |
+| Variant | Duplicate precision | Duplicate recall | Held-out dup. precision | Held-out dup. recall | Conflict precision | Conflict recall |
+| --- | --- | --- | --- | --- | --- | --- |
+| lexical | 0.571 | 0.190 | 0.667 | 0.182 | 1.000 | 1.000 |
+| embedding | 0.500 | 0.190 | 0.667 | 0.182 | 1.000 | 1.000 |

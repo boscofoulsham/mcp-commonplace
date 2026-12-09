@@ -1,7 +1,7 @@
 {
   "meta": {
-    "date": "2026-12-09T11:54:41.105Z",
-    "commit": "b588b3259b3fb79bce1385d823965d5f17fba3ff",
+    "date": "2026-12-09T12:04:22.899Z",
+    "commit": "b7019b52126a2540bf667d1264728b8d0c9da91d",
     "embedder": "Xenova/bge-small-en-v1.5",
     "node": "v22.23.5",
     "clock": "2026-12-01T12:00:00.000Z",
@@ -894,15 +894,22 @@
           "fn": 0,
           "precision": 1,
           "recall": 1
+        },
+        "heldOutDuplicates": {
+          "tp": 2,
+          "fp": 1,
+          "fn": 9,
+          "precision": 0.6666666666666666,
+          "recall": 0.18181818181818182
         }
       },
       {
         "variant": "embedding",
         "duplicates": {
           "tp": 4,
-          "fp": 3,
+          "fp": 4,
           "fn": 17,
-          "precision": 0.5714285714285714,
+          "precision": 0.5,
           "recall": 0.19047619047619047
         },
         "conflicts": {
@@ -911,6 +918,13 @@
           "fn": 0,
           "precision": 1,
           "recall": 1
+        },
+        "heldOutDuplicates": {
+          "tp": 2,
+          "fp": 1,
+          "fn": 9,
+          "precision": 0.6666666666666666,
+          "recall": 0.18181818181818182
         }
       }
     ]

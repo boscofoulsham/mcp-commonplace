@@ -7,3 +7,4 @@ coverage/
 import-report*.md
 wrangler.local.toml
 .cache/
+.markscheme/

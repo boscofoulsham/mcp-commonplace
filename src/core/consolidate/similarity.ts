@@ -105,6 +105,19 @@ export function sameValues(a: Prepared, b: Prepared): boolean {
   return a.negated === b.negated && sameSet(a.values, b.values);
 }
 
+/**
+ * True when neither line contradicts the other: same negation, and one line's values are a subset of
+ * the other's. "44 percent of testers dropped out" and "In October 2025, 44 percent of testers dropped
+ * out" are compatible (one adds a date); "launches on 3 March" and "launches on 14 April" are not.
+ * Used for reporting duplicates; patches only ever remove near-exact copies (see patch.ts).
+ */
+export function compatibleValues(a: Prepared, b: Prepared): boolean {
+  if (a.negated !== b.negated) return false;
+  const [small, large] = a.values.size <= b.values.size ? [a.values, b.values] : [b.values, a.values];
+  for (const t of small) if (!large.has(t)) return false;
+  return true;
+}
+
 /** Cosine similarity of two L2-normalised vectors. */
 export function cosine(a: Float32Array, b: Float32Array): number {
   let dot = 0;

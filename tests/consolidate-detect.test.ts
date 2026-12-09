@@ -6,7 +6,7 @@ import {
   MIN_LEXICAL_TOKENS,
   SUPERSEDE_CONTENT_JACCARD,
 } from "../src/core/consolidate/index.ts";
-import { jaccard, lexicalSimilarity, prepare, sameValues, similarPairs } from "../src/core/consolidate/similarity.ts";
+import { compatibleValues, jaccard, lexicalSimilarity, prepare, sameValues, similarPairs } from "../src/core/consolidate/similarity.ts";
 import { fact, FakeEmbedder, NOW, rng, snapshot } from "./fixtures/consolidate/helpers.ts";
 
 const dups = async (files: Parameters<typeof snapshot>[0], opts: Partial<Parameters<typeof consolidate>[1]> = {}) =>
@@ -22,6 +22,12 @@ describe("similarity", () => {
     expect(sameValues(prepare("Launch is on 3 March"), prepare("Launch is on 3 April"))).toBe(false);
     expect(sameValues(prepare("Alex likes mornings"), prepare("Alex does not like mornings"))).toBe(false);
     expect(sameValues(prepare("Alex likes mornings"), prepare("Alex doesn't like mornings"))).toBe(false);
+  });
+  it("compatibleValues allows one line to add a value but not to change one", () => {
+    expect(compatibleValues(prepare("44 percent of testers dropped out"), prepare("In October 2025, 44 percent of testers dropped out"))).toBe(true);
+    expect(compatibleValues(prepare("Launch is on 3 March"), prepare("Launch is on 14 April"))).toBe(false);
+    expect(compatibleValues(prepare("Launch is on 3 March"), prepare("Launch is on 3 March 2027"))).toBe(true);
+    expect(compatibleValues(prepare("Alex likes mornings"), prepare("Alex does not like mornings"))).toBe(false);
   });
 
   it("returns exactly the pairs a brute-force comparison finds (prefix filter is lossless)", () => {
@@ -220,7 +226,7 @@ describe("blocking", () => {
       for (let j = i + 1; j < preps.length; j++) {
         const a = preps[i];
         const b = preps[j];
-        if (!a || !b || !sameValues(a, b)) continue;
+        if (!a || !b || !compatibleValues(a, b)) continue;
         const exact = a.norm === b.norm;
         if (!exact && (a.set.size < MIN_LEXICAL_TOKENS || b.set.size < MIN_LEXICAL_TOKENS)) continue;
         if (lexicalSimilarity(a, b) >= LEXICAL_THRESHOLD) expected.add(`${i}:${j}`);
@@ -252,7 +258,7 @@ describe("blocking", () => {
       const j = d.b.line - 8;
       const a = preps[i];
       const b = preps[j];
-      expect(a && b && sameValues(a, b) && (a.norm === b.norm || lexicalSimilarity(a, b) >= LEXICAL_THRESHOLD)).toBe(true);
+      expect(a && b && compatibleValues(a, b) && (a.norm === b.norm || lexicalSimilarity(a, b) >= LEXICAL_THRESHOLD)).toBe(true);
     }
   });
 

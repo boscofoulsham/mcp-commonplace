@@ -12,7 +12,15 @@ export interface ConsolidateVariant {
   unavailable?: string;
   duplicates?: PrecisionRecall;
   conflicts?: PrecisionRecall;
+  /** Duplicates scored on areas/ and projects/ only: the held-out half (thresholds were tuned on the other half). */
+  heldOutDuplicates?: PrecisionRecall;
 }
+
+/**
+ * The corpus was written in two slices by two writers. Consolidation thresholds were tuned on slice A
+ * (profile, preferences, people/, topics/); slice B (areas/, projects/) is held out.
+ */
+export const isHeldOut = (path: string): boolean => path.startsWith("areas/") || path.startsWith("projects/");
 
 export interface ConsolidateResult {
   goldDuplicates: number;
@@ -47,11 +55,24 @@ export function scoreConsolidation(report: ConsolidationLike, gold: ConsolidateG
   };
 }
 
+/** Duplicate precision and recall over pairs whose two lines are both in the held-out slice. */
+export function scoreHeldOutDuplicates(report: ConsolidationLike, gold: ConsolidateGold): PrecisionRecall {
+  const inSlice = (a: string, b: string): boolean => isHeldOut(a) && isHeldOut(b);
+  return setPrecisionRecall(
+    report.duplicates.filter((d) => inSlice(d.a.path, d.b.path)).map((d) => pairKey(idOf(d.a), idOf(d.b))),
+    gold.duplicates.filter(([a, b]) => inSlice(a, b)).map(([a, b]) => pairKey(a, b)),
+  );
+}
+
+function score(report: ConsolidationLike, gold: ConsolidateGold): Pick<ConsolidateVariant, "duplicates" | "conflicts" | "heldOutDuplicates"> {
+  return { ...scoreConsolidation(report, gold), heldOutDuplicates: scoreHeldOutDuplicates(report, gold) };
+}
+
 export async function runConsolidate(snapshot: Snapshot, gold: ConsolidateGold, now: Date, embedder?: Embedder): Promise<ConsolidateResult> {
-  const variants: ConsolidateVariant[] = [{ variant: "lexical", ...scoreConsolidation(await consolidate(snapshot, { now }), gold) }];
+  const variants: ConsolidateVariant[] = [{ variant: "lexical", ...score(await consolidate(snapshot, { now }), gold) }];
   variants.push(
     embedder
-      ? { variant: "embedding", ...scoreConsolidation(await consolidate(snapshot, { now, embedder }), gold) }
+      ? { variant: "embedding", ...score(await consolidate(snapshot, { now, embedder }), gold) }
       : { variant: "embedding", unavailable: "the corpus was not embedded for this run" },
   );
   return { goldDuplicates: gold.duplicates.length, goldConflicts: gold.conflicts.length, variants };

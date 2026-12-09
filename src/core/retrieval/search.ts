@@ -8,7 +8,7 @@ import { buildCorpus, compareDocs, passageText } from "./corpus.ts";
 import { DenseRetriever } from "./dense.ts";
 import { applyRankingFeatures, type RankingConfig } from "./features.ts";
 import { filterCorpus } from "./filter.ts";
-import { rrf, RRF_K, type ChannelList } from "./fusion.ts";
+import { HYBRID_WEIGHTS, rrf, RRF_K, type ChannelList, type ChannelWeights } from "./fusion.ts";
 
 export type SearchMode = "lexical" | "dense" | "hybrid";
 
@@ -24,8 +24,10 @@ export interface SearchOutcome {
 
 export interface SearchMemoryOptions {
   mode?: SearchMode;
-  /** RRF constant k (default 60). */
+  /** RRF constant k (default RRF_K). */
   rrfK?: number;
+  /** Channel weights for weighted RRF (default HYBRID_WEIGHTS). */
+  weights?: ChannelWeights;
   /** How many fused results the reranker rescores (default 20). 0 skips rerank. */
   rerankTopN?: number;
   /** Candidates per channel (default 50, raised to the query limit when that is larger). */
@@ -94,7 +96,7 @@ export async function searchMemory(
     lists.unshift({ name: "lexical", items: lexical.search(query.text, corpus, candidateK) });
   }
 
-  let results = rrf(lists, opts.rrfK ?? RRF_K);
+  let results = rrf(lists, opts.rrfK ?? RRF_K, opts.weights ?? HYBRID_WEIGHTS);
   const channels: ChannelName[] = lists.map((l) => l.name);
 
   const topN = opts.rerankTopN ?? DEFAULT_RERANK_TOP_N;

@@ -7,7 +7,7 @@ import { isMemoryPath, sectionOf } from "../paths.ts";
 import { isFactStale, isFileStale, reviewWindowDays } from "../staleness.ts";
 import { currentByKey, isCurrentAt, isoDay } from "../temporal.ts";
 import type { Embedder, FactLine, Frontmatter, Snapshot } from "../types.ts";
-import { cosine, lexicalSimilarity, prepare, sameValues, similarPairs, type Prepared } from "./similarity.ts";
+import { compatibleValues, cosine, lexicalSimilarity, prepare, sameValues, similarPairs, type Prepared } from "./similarity.ts";
 import type {
   ConsolidationReport,
   DuplicatePair,
@@ -28,11 +28,14 @@ export type * from "./types.ts";
 export const LEXICAL_THRESHOLD = 0.72;
 
 /**
- * Embedding cosine threshold. bge-small gives unrelated sentences from the same domain roughly 0.6
- * to 0.8, paraphrases roughly 0.9 and above, so 0.92 favours precision: a missed paraphrase costs
+ * Embedding cosine threshold, tuned on the benchmark's slice A gold labels (people, topics) and
+ * reported on slice B (areas, projects). Measured with bge-small-en-v1.5: true paraphrase duplicates
+ * in that corpus span about 0.65 to 0.99, related-but-different lines about 0.75 to 0.9, so no
+ * threshold separates them cleanly. 0.88 is the lowest value where slice A precision stayed at or
+ * above 0.4; lower values doubled the false pairs for one extra true pair. A missed paraphrase costs
  * nothing, a wrong "duplicate" costs a reviewer's attention.
  */
-export const DENSE_THRESHOLD = 0.92;
+export const DENSE_THRESHOLD = 0.88;
 
 /** Lines with fewer stemmed tokens than this are only duplicates when their text is identical: two or three words are too short to judge by overlap. */
 export const MIN_LEXICAL_TOKENS = 3;
@@ -176,7 +179,7 @@ async function findDuplicates(
     const id = `${a.ref.path}:${a.ref.line}|${b.ref.path}:${b.ref.line}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    if (!sameValues(a.prep, b.prep)) continue;
+    if (!compatibleValues(a.prep, b.prep)) continue;
     const exact = a.prep.norm === b.prep.norm;
     const lexical = exact || (a.prep.set.size >= MIN_LEXICAL_TOKENS && b.prep.set.size >= MIN_LEXICAL_TOKENS)
       ? lexicalSimilarity(a.prep, b.prep)

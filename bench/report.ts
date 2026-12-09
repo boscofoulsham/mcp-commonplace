@@ -132,17 +132,26 @@ function consolidateSection(c: ConsolidateResult): string {
   const rows: string[][] = [];
   for (const v of c.variants) {
     if (v.unavailable || !v.duplicates || !v.conflicts) {
-      rows.push([v.variant, "n/a", "n/a", "n/a", "n/a"]);
+      rows.push([v.variant, "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"]);
       continue;
     }
-    rows.push([v.variant, fmt(v.duplicates.precision), fmt(v.duplicates.recall), fmt(v.conflicts.precision), fmt(v.conflicts.recall)]);
+    const held = v.heldOutDuplicates;
+    rows.push([
+      v.variant,
+      fmt(v.duplicates.precision),
+      fmt(v.duplicates.recall),
+      held ? fmt(held.precision) : "n/a",
+      held ? fmt(held.recall) : "n/a",
+      fmt(v.conflicts.precision),
+      fmt(v.conflicts.recall),
+    ]);
   }
   const out = [
     "## Suite 4: consolidation",
     "",
-    `Gold: ${c.goldDuplicates} duplicate pairs and ${c.goldConflicts} same-key conflicts. This suite runs on the whole corpus (no dev/test split).`,
+    `Gold: ${c.goldDuplicates} duplicate pairs and ${c.goldConflicts} same-key conflicts. The duplicate thresholds were tuned on profile, preferences, people/ and topics/; the held-out columns score areas/ and projects/ only, which tuning never looked at.`,
     "",
-    table(["Variant", "Duplicate precision", "Duplicate recall", "Conflict precision", "Conflict recall"], rows),
+    table(["Variant", "Duplicate precision", "Duplicate recall", "Held-out dup. precision", "Held-out dup. recall", "Conflict precision", "Conflict recall"], rows),
     "",
   ];
   for (const v of c.variants) if (v.unavailable) out.push(`${v.variant}: ${v.unavailable}.`, "");

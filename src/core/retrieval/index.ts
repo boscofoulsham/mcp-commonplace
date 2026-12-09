@@ -13,7 +13,7 @@ export {
   type Bm25Options,
 } from "./bm25.ts";
 export { DenseRetriever, DENSE_FETCH_CAP, DENSE_OVERFETCH } from "./dense.ts";
-export { rrf, RRF_K, type ChannelList } from "./fusion.ts";
+export { HYBRID_WEIGHTS, rrf, RRF_K, type ChannelList, type ChannelWeights } from "./fusion.ts";
 export { applyRankingFeatures, featureMultiplier, RANKING, type RankingConfig } from "./features.ts";
 export {
   DEFAULT_CANDIDATE_K,
