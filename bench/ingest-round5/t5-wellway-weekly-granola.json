@@ -1,0 +1,151 @@
+{
+  "id": "not_Wy7Kq2LmN9pRsT",
+  "object": "note",
+  "title": "Snoozly x Wellway weekly",
+  "owner": {
+    "name": "Alex Example",
+    "email": "alex@snoozly.example"
+  },
+  "created_at": "2026-11-24T14:00:00Z",
+  "updated_at": "2026-11-24T14:20:00Z",
+  "deleted_at": null,
+  "web_url": "https://notes.granola.ai/d/wellway-weekly-example",
+  "calendar_event": {
+    "event_title": "Wellway weekly",
+    "invitees": [
+      {
+        "email": "fiona.marsh@wellway.example"
+      },
+      {
+        "email": "sam@snoozly.example"
+      }
+    ],
+    "organiser": "alex@snoozly.example",
+    "calendar_event_id": "evt_91ac",
+    "scheduled_start_time": "2026-11-24T14:00:00Z",
+    "scheduled_end_time": "2026-11-24T14:30:00Z"
+  },
+  "attendees": [
+    {
+      "name": "Fiona Marsh",
+      "email": "fiona.marsh@wellway.example"
+    },
+    {
+      "name": "Sam Okafor",
+      "email": "sam@snoozly.example"
+    }
+  ],
+  "folder_membership": [],
+  "space_membership": [],
+  "summary_text": "Pilot status, price held, report day changing.",
+  "summary_markdown": "### Pilot status\n- Wave 4 adds 60 stores in the South East from 11 January\n- Wellway dashboard puts activation at 10.6 percent of codes issued\n\n### Price and terms\n- Fiona happy at £2.50 per activated code\n- Exclusivity length unclear, Fiona unsure\n\n### Next steps\n- Sam sends wave 4 store list by Friday\n- Weekly report moves to Wednesday evenings from 2 December",
+  "private_notes_text": "ask about returns?? Fiona seemed rushed",
+  "private_notes_markdown": "ask about returns?? Fiona seemed rushed",
+  "transcript": [
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Morning Fiona, sorry I am two minutes late, the previous call ran over.",
+      "start_time": "2026-11-24T14:00:00Z",
+      "end_time": "2026-11-24T14:00:30Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "No problem at all. Did you get my email about the Christmas shelf display?",
+      "start_time": "2026-11-24T14:01:00Z",
+      "end_time": "2026-11-24T14:01:30Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Yes, Sam has it, we can do artwork after. Sam, do you want to give the status?",
+      "start_time": "2026-11-24T14:02:00Z",
+      "end_time": "2026-11-24T14:02:30Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Sam Okafor"
+      },
+      "text": "Quick status from our side. Wave 4 adds 60 stores in the South East from 11 January, and I will send the store list on Friday.",
+      "start_time": "2026-11-24T14:03:00Z",
+      "end_time": "2026-11-24T14:03:30Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "Our own dashboard shows 10.6 percent of codes issued have been activated, so a little above what you quoted last month.",
+      "start_time": "2026-11-24T14:05:00Z",
+      "end_time": "2026-11-24T14:05:30Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "On price we are happy at £2.50 per activated code. One thing though, a chemist chain in the Midlands, Medley Chemists, tells me Nodlo pays them £3.40 per activation, so please do not offer anyone better than us.",
+      "start_time": "2026-11-24T14:07:00Z",
+      "end_time": "2026-11-24T14:07:30Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Understood, nothing like that is on the table. Anything on exclusivity?",
+      "start_time": "2026-11-24T14:09:00Z",
+      "end_time": "2026-11-24T14:09:30Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "I think our category director wants 120 days rather than 90, but I may have misheard, so please do not quote me.",
+      "start_time": "2026-11-24T14:10:00Z",
+      "end_time": "2026-11-24T14:10:30Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Fair enough. From 2 December the weekly report goes out on Wednesday evenings instead of Thursday mornings, so you have it before your Thursday buying meeting.",
+      "start_time": "2026-11-24T14:12:00Z",
+      "end_time": "2026-11-24T14:12:30Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Fiona Marsh"
+      },
+      "text": "Lovely, thank you. Is the new Sleep Coach definitely coming to the pilot stores?",
+      "start_time": "2026-11-24T14:14:00Z",
+      "end_time": "2026-11-24T14:14:30Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Too early to say, I will come back to you. Thanks everyone, speak next week.",
+      "start_time": "2026-11-24T14:15:00Z",
+      "end_time": "2026-11-24T14:15:30Z"
+    }
+  ]
+}
