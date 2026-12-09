@@ -16,23 +16,83 @@ jobs:
       matrix:
         node: [22.x, 24.x]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      # The real-model embedder test downloads bge-small-en-v1.5 (about 34 MB) once; cache it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache
+          key: models-bge-small-ea104dac-reranker-280bcc27-${{ hashFiles('bench/corpus/**', 'tests/fixtures/**') }}
+          restore-keys: models-bge-small-ea104dac-reranker-280bcc27-
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       # Bundles the Worker without an account or credentials.
       - run: npx wrangler deploy --dry-run --outdir .wrangler/dry-run
 
+  # Benchmark (DESIGN 7.5) through markscheme. Pull requests and branches run read-only; only a push
+  # to main may publish the score badge, so only that job gets contents: write. Actions are pinned to
+  # commit SHAs, and the job checks out with persist-credentials: false, so the write token is only
+  # handed to the markscheme step. Residual risk, accepted: npm ci runs dependency install scripts in
+  # the same job before that step.
+  bench:
+    name: Benchmark
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache
+          key: bench-bge-small-ea104dac-reranker-280bcc27-${{ hashFiles('bench/corpus/**') }}
+          restore-keys: bench-bge-small-ea104dac-reranker-280bcc27-
+      - run: npm run bench -- --split test
+      - uses: boscofoulsham/markscheme@3bee0e8ff8d138273ed8c60c26d0f1e9cc7aa52b # v1
+        with:
+          config: markscheme.yml
+
+  bench-badge:
+    name: Benchmark and badge
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache
+          key: bench-bge-small-ea104dac-reranker-280bcc27-${{ hashFiles('bench/corpus/**') }}
+          restore-keys: bench-bge-small-ea104dac-reranker-280bcc27-
+      - run: npm run bench -- --split test
+      - uses: boscofoulsham/markscheme@3bee0e8ff8d138273ed8c60c26d0f1e9cc7aa52b # v1
+        with:
+          config: markscheme.yml
+          publish-badge: "true"
+
   hygiene:
     name: Hygiene
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - name: No em dashes in tracked files
@@ -43,7 +103,7 @@ jobs:
             exit 1
           fi
       - name: Secret scan (gitleaks)
-        uses: gitleaks/gitleaks-action@v3
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Only needed if this repository is owned by a GitHub organisation.

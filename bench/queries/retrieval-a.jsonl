@@ -1,0 +1,60 @@
+{"id":"a-r-001","type":"paraphrase","query":"who approves big expense claims?","gold":[{"path":"topics/expenses-policy.md","contains":"over 250 pounds"}]}
+{"id":"a-r-002","type":"paraphrase","query":"how long do I have to hand in my receipts?","gold":[{"path":"topics/expenses-policy.md","contains":"within 14 days of purchase"}]}
+{"id":"a-r-003","type":"paraphrase","query":"what's the most we'll pay for a room when staying overnight in the capital?","gold":[{"path":"topics/expenses-policy.md","contains":"180 pounds a night"}]}
+{"id":"a-r-004","type":"paraphrase","query":"can I put a small app subscription on the firm's card without asking anyone?","gold":[{"path":"topics/expenses-policy.md","contains":"Anyone may buy software costing up to 50 pounds"},{"path":"topics/expenses-policy.md","contains":"Team members can put subscriptions"}]}
+{"id":"a-r-005","type":"paraphrase","query":"how many weeks of full pay do new parents get?","gold":[{"path":"topics/leave-policy.md","contains":"12 weeks of parental leave"}]}
+{"id":"a-r-006","type":"paraphrase","query":"do we get a day off for our birthday?","gold":[{"path":"topics/leave-policy.md","contains":"birthday off"}]}
+{"id":"a-r-007","type":"paraphrase","query":"what do I do if my work laptop gets nicked?","gold":[{"path":"topics/security-policy.md","contains":"lost or stolen device"}]}
+{"id":"a-r-008","type":"paraphrase","query":"how do we prove who we are when logging in to work accounts?","gold":[{"path":"topics/security-policy.md","contains":"authenticator app or hardware key"}]}
+{"id":"a-r-009","type":"paraphrase","query":"who is allowed to touch the live database?","gold":[{"path":"topics/security-policy.md","contains":"Only Priya, Tom and Nadia have production access"}]}
+{"id":"a-r-010","type":"paraphrase","query":"what happens if customer details leak out?","gold":[{"path":"topics/security-policy.md","contains":"reported to the ICO within 72 hours"}]}
+{"id":"a-r-011","type":"paraphrase","query":"who has to check the wording before we say anything about how sleep works?","gold":[{"path":"people/maya-lindqvist.md","contains":"must be reviewed by Maya"}]}
+{"id":"a-r-012","type":"paraphrase","query":"what time of day do we nudge users to start winding down?","gold":[{"path":"topics/brand-voice.md","contains":"now go out at 20:30 local time"}]}
+{"id":"a-r-013","type":"paraphrase","query":"are smiley faces allowed in the app text?","gold":[{"path":"topics/brand-voice.md","contains":"No emoji in product copy"}]}
+{"id":"a-r-014","type":"paraphrase","query":"when does the whole company get together each week?","gold":[{"path":"topics/meeting-rituals.md","contains":"All-hands is on Thursday at 15:00"}]}
+{"id":"a-r-015","type":"paraphrase","query":"who gets paged when production breaks overnight?","gold":[{"path":"topics/meeting-rituals.md","contains":"Priya, Tom and Nadia"}]}
+{"id":"a-r-016","type":"paraphrase","query":"how much extra do engineers get for being reachable out of hours?","gold":[{"path":"topics/meeting-rituals.md","contains":"150 pound allowance"}]}
+{"id":"a-r-017","type":"paraphrase","query":"who looks after hiring paperwork and the staff handbook?","gold":[{"path":"people/ruth-adebayo.md","contains":"owns the leave policy, onboarding, the staff handbook"}]}
+{"id":"a-r-018","type":"paraphrase","query":"who does the person running customer help answer to?","gold":[{"path":"people/hana-sato.md","contains":"Hana reports to Ruth"}]}
+{"id":"a-r-019","type":"paraphrase","query":"how often does the lead investor hear from us in writing?","gold":[{"path":"people/oliver-grant.md","contains":"one-page investor update by email"},{"path":"topics/meeting-rituals.md","contains":"monthly investor update email"}]}
+{"id":"a-r-020","type":"paraphrase","query":"which engineer ships the iPhone app?","gold":[{"path":"people/tom-reyes.md","contains":"owns the SwiftUI app"}]}
+{"id":"a-r-021","type":"paraphrase","query":"how much can marketing spend on ads each month?","gold":[{"path":"people/sam-okafor.md","contains":"raised to 12,000 pounds a month"}]}
+{"id":"a-r-022","type":"paraphrase","query":"does the boss want lengthy write-ups?","gold":[{"path":"preferences.md","contains":"five bullets or fewer"}]}
+{"id":"a-r-023","type":"paraphrase","query":"why did the tech chief pick that backend vendor?","gold":[{"path":"people/priya-natarajan.md","contains":"Postgres and the London region"}]}
+{"id":"a-r-024","type":"paraphrase","query":"how readable must the text be for people with poor eyesight?","gold":[{"path":"people/lena-fischer.md","contains":"contrast ratio of at least 4.5 to 1"}]}
+{"id":"a-r-025","type":"paraphrase","query":"how often are staff appraised?","gold":[{"path":"people/ruth-adebayo.md","contains":"twice a year, in June and December"}]}
+{"id":"a-r-026","type":"paraphrase","query":"how quickly must a leaver lose their logins?","gold":[{"path":"topics/security-policy.md","contains":"access is removed within one hour"}]}
+{"id":"a-r-027","type":"paraphrase","query":"where does our scientist adviser live?","gold":[{"path":"people/maya-lindqvist.md","contains":"based in Gothenburg"}]}
+{"id":"a-r-028","type":"paraphrase","query":"how big is the helpdesk team now?","gold":[{"path":"people/hana-sato.md","contains":"grown to five agents"}]}
+{"id":"a-r-029","type":"paraphrase","query":"what refund size can a front-line agent approve alone?","gold":[{"path":"people/hana-sato.md","contains":"can refund up to 50 pounds on their own"},{"path":"people/hana-sato.md","contains":"handles refunds up to 50 pounds without escalation"}]}
+{"id":"a-r-030","type":"keyword","query":"Xero Dext bookkeeping","gold":[{"path":"people/jonah-pike.md","contains":"Xero and receipts go through Dext"}]}
+{"id":"a-r-031","type":"keyword","query":"1Password vault","gold":[{"path":"topics/security-policy.md","contains":"company 1Password vault"}]}
+{"id":"a-r-032","type":"keyword","query":"Moonlight design system Figma","gold":[{"path":"people/lena-fischer.md","contains":"Moonlight design system"}]}
+{"id":"a-r-033","type":"keyword","query":"TestFlight build Friday","gold":[{"path":"people/tom-reyes.md","contains":"TestFlight build"}]}
+{"id":"a-r-034","type":"keyword","query":"Berkeley Square Mayfair","gold":[{"path":"people/oliver-grant.md","contains":"Berkeley Square"}]}
+{"id":"a-r-035","type":"keyword","query":"R&D tax credit September","gold":[{"path":"people/jonah-pike.md","contains":"R&D tax credit"}]}
+{"id":"a-r-036","type":"keyword","query":"Fraunces headings font","gold":[{"path":"topics/brand-voice.md","contains":"Fraunces"}]}
+{"id":"a-r-037","type":"entity","query":"Who is Nadia Hussein?","gold":[{"path":"people/nadia-hussein.md","contains":"is a backend engineer"}]}
+{"id":"a-r-038","type":"entity","query":"Tell me about Imogen Shaw","gold":[{"path":"people/imogen-shaw.md","contains":"is the office manager"}]}
+{"id":"a-r-039","type":"entity","query":"What did Callum Reid do at Snoozly?","gold":[{"path":"people/callum-reid.md","contains":"was a growth marketer"}]}
+{"id":"a-r-040","type":"entity","query":"What is Oliver Grant's job?","gold":[{"path":"people/oliver-grant.md","contains":"is a partner at Northlight Ventures"}]}
+{"id":"a-r-041","type":"entity","query":"What is Jonah Pike's role?","gold":[{"path":"people/jonah-pike.md","contains":"is Snoozly's part-time CFO"}]}
+{"id":"a-r-042","type":"alias","query":"what does the CTO expect from design reviews?","gold":[{"path":"people/priya-natarajan.md","contains":"prefers written design docs"},{"path":"people/priya-natarajan.md","contains":"would rather read a design doc"}]}
+{"id":"a-r-043","type":"alias","query":"how many days is PN in the office?","gold":[{"path":"people/priya-natarajan.md","contains":"two days a week"}]}
+{"id":"a-r-044","type":"alias","query":"what format does the CFO want invoices in?","gold":[{"path":"people/jonah-pike.md","contains":"sent as PDFs"}]}
+{"id":"a-r-045","type":"alias","query":"TR release day","gold":[{"path":"people/tom-reyes.md","contains":"releases go out on Tuesdays"}]}
+{"id":"a-r-046","type":"alias","query":"what time can I call ML?","gold":[{"path":"people/maya-lindqvist.md","contains":"before 16:00 UK time"}]}
+{"id":"a-r-047","type":"alias","query":"who is the growth lead's boss?","gold":[{"path":"people/sam-okafor.md","contains":"Head of Growth and reports to Alex"}]}
+{"id":"a-r-048","type":"multihop","query":"Who approves a 300 pound claim and how many days a week are they working?","gold":[{"path":"topics/expenses-policy.md","contains":"over 250 pounds"},{"path":"people/jonah-pike.md","contains":"now works three days a week"}]}
+{"id":"a-r-049","type":"multihop","query":"Is the iOS engineer on the on-call rota and when is the handover?","gold":[{"path":"people/tom-reyes.md","contains":"on the on-call rota"},{"path":"topics/meeting-rituals.md","contains":"Thursday at 10:00"}]}
+{"id":"a-r-050","type":"multihop","query":"What is the laptop budget for the backend engineer who joined in February 2026?","gold":[{"path":"topics/expenses-policy.md","contains":"laptop budget is 2,000 pounds"},{"path":"people/nadia-hussein.md","contains":"joined on 2 February 2026"}]}
+{"id":"a-r-051","type":"multihop","query":"Who handles refunds over 50 pounds and who is their manager?","gold":[{"path":"people/hana-sato.md","contains":"Refunds above 50 pounds go to Hana"},{"path":"people/hana-sato.md","contains":"Hana reports to Ruth"}]}
+{"id":"a-r-052","type":"multihop","query":"How many days a month does the sleep adviser work and what must she review?","gold":[{"path":"people/maya-lindqvist.md","contains":"two days a month"},{"path":"people/maya-lindqvist.md","contains":"must be reviewed by Maya"}]}
+{"id":"a-r-053","type":"temporal","query":"How many days a week was Priya in the office?","gold":[{"path":"people/priya-natarajan.md","contains":"three days a week"}],"as_of":"2025-06-01"}
+{"id":"a-r-054","type":"temporal","query":"What was the expense sign-off limit?","gold":[{"path":"topics/expenses-policy.md","contains":"over 100 pounds"}],"as_of":"2025-09-01"}
+{"id":"a-r-055","type":"temporal","query":"How many days of annual leave did full-time staff get?","gold":[{"path":"topics/leave-policy.md","contains":"25 days of annual leave"}],"as_of":"2025-09-01"}
+{"id":"a-r-056","type":"temporal","query":"Who did Hana report to?","gold":[{"path":"people/hana-sato.md","contains":"Hana reports to Alex"}],"as_of":"2025-12-01"}
+{"id":"a-r-057","type":"temporal","query":"What time did bedtime reminders go out?","gold":[{"path":"topics/brand-voice.md","contains":"21:00 local time"}],"as_of":"2025-12-01"}
+{"id":"a-r-058","type":"temporal","query":"Were SMS codes allowed for two-factor?","gold":[{"path":"topics/security-policy.md","contains":"codes by SMS are accepted"}],"as_of":"2025-06-01"}
+{"id":"a-r-059","type":"temporal","query":"Who was on the on-call rota?","gold":[{"path":"topics/meeting-rituals.md","contains":"Priya and Tom, with the weekly handover on Monday"}],"as_of":"2026-01-15"}
+{"id":"a-r-060","type":"temporal","query":"How many days a week did Lena work?","gold":[{"path":"people/lena-fischer.md","contains":"works four days a week"}],"as_of":"2026-02-01"}

@@ -25,6 +25,9 @@ MEMORY_BRANCH = "main"
 # Optional commit author for memory writes; set both or neither.
 # COMMIT_AUTHOR_NAME = "mcp-commonplace"
 # COMMIT_AUTHOR_EMAIL = "<you>@users.noreply.github.com"
+# Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default because the
+# benchmark has not measured it.
+# RERANK = "on"
 
 # OAuth state (clients, grants, hashed tokens). Create with: npx wrangler kv namespace create OAUTH_KV
 [[kv_namespaces]]
@@ -33,3 +36,24 @@ id = "<kv-namespace-id>"
 
 [observability]
 enabled = true
+
+# Hybrid search (optional, v2). It needs all three bindings below; with any of them missing memory_search is
+# lexical (BM25) only, exactly as before. Enabling them is your choice: Workers AI, Vectorize and KV have their own
+# free allowances and prices.
+# 1. Create the index (384 dimensions and cosine are what bge-small-en-v1.5 needs; no metadata index is needed):
+#      npx wrangler vectorize create mcp-commonplace-memory --dimensions=384 --metric=cosine
+# 2. Create a KV namespace for the index's bookkeeping. It is separate from OAUTH_KV so indexing never uses the
+#    1,000 free KV writes a day that sign-ins need:
+#      npx wrangler kv namespace create INDEX_KV
+# 3. Uncomment the three blocks below, put in the INDEX_KV id that step 2 printed, and redeploy.
+#    The index fills itself on the first searches after the deploy.
+# [ai]
+# binding = "AI"
+#
+# [[vectorize]]
+# binding = "VECTORIZE"
+# index_name = "mcp-commonplace-memory"
+#
+# [[kv_namespaces]]
+# binding = "INDEX_KV"
+# id = "<index-kv-namespace-id>"

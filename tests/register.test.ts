@@ -169,6 +169,19 @@ describe("buildServer", () => {
       expect(SERVER_INSTRUCTIONS).toContain(word);
     }
   });
+
+  it("tells agents about memory_supersede for changed facts and as_of for past dates (v2)", () => {
+    expect(SERVER_INSTRUCTIONS.length).toBeLessThan(4096);
+    expect(SERVER_INSTRUCTIONS).toMatch(/fact has changed[^\n]*memory_supersede/);
+    expect(SERVER_INSTRUCTIONS).toMatch(/what was true on[^\n]*as_of/);
+    expect(SERVER_INSTRUCTIONS).toContain("include_history");
+  });
+
+  it("advertises an outputSchema for every tool, generic for tools without an explicit one (v2)", async () => {
+    const res = await rpc(() => context(), "tools/list", {});
+    const tools = (res.result as { tools: Array<{ outputSchema?: Record<string, unknown> }> }).tools;
+    for (const tool of tools) expect(tool.outputSchema).toMatchObject({ type: "object" });
+  });
 });
 
 describe("sanitiseClientInfo", () => {

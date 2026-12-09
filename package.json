@@ -1,12 +1,16 @@
 {
   "name": "mcp-commonplace",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "One shared memory for all your AI agents: a remote MCP server on Cloudflare Workers, with GitHub OAuth and a private GitHub repo as the store.",
   "license": "MIT",
   "author": "Bosco Foulsham",
   "type": "module",
-  "engines": { "node": ">=22.18" },
-  "bin": { "mcp-commonplace": "./src/cli/main.ts" },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "mcp-commonplace": "./src/cli/main.ts"
+  },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
@@ -14,7 +18,10 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "bench": "node bench/run.ts",
+    "reindex": "node src/cli/main.ts reindex",
+    "consolidate": "node src/cli/main.ts consolidate"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.0",
@@ -32,5 +39,8 @@
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2",
     "wrangler": "^4.171.0"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^4.3.2"
   }
 }

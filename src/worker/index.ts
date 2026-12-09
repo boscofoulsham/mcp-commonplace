@@ -13,18 +13,22 @@
 //   host allowlist, not the client's identity, is what stops codes reaching a stranger.
 // - Each MCP request gets its own handler, server and ToolContext, built from that request's
 //   props, so no user, token or label can leak into another request.
+// - v2 hybrid search: the retrieval dependencies are built per request from the optional AI and
+//   VECTORIZE bindings (undefined without them, so search stays lexical), and only after the
+//   allowlist and scope checks, so a refused request never touches Workers AI or Vectorize.
 import { insufficientScope, OAuthProvider, type OAuthResourceAuth } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import type { ToolContext } from "../core/types.ts";
 import { buildServer } from "../mcp/register.ts";
 import { GitHubStore } from "../store/github.ts";
+import { retrievalDepsFromEnv } from "./retrieval.ts";
 import { DEFAULT_CLIENT_LABEL, isAllowed, isLoopbackHost, isValidClientLabel } from "./allowlist.ts";
 import { authHandler, SCOPE, type Props } from "./auth.ts";
 import { loadConfig, NOT_CONFIGURED_MESSAGE, type WorkerConfig } from "./config.ts";
 import { errorResponse } from "./consent-page.ts";
 
-/** Keep in step with package.json. */
-export const VERSION = "0.1.0";
+/** Server version reported to MCP clients (serverInfo). Keep in step with package.json. */
+export const VERSION = "2.0.0";
 
 function jsonError(status: number, error: string, message: string): Response {
   return Response.json({ error, message }, { status, headers: { "Cache-Control": "no-store" } });
@@ -77,10 +81,13 @@ export const apiHandler = {
     if (!auth) return jsonError(403, "forbidden", "This request was not authorised.");
     if (!auth.scope.includes(SCOPE)) return insufficientScope(auth, [SCOPE]);
 
+    const store = storeFor(cfg);
+    const retrieval = retrievalDepsFromEnv(env, store, ctx);
     const toolContext: ToolContext = {
-      store: storeFor(cfg),
+      store,
       actor: { client: props.client, user: props.login },
       now: () => new Date(),
+      ...(retrieval ? { retrieval } : {}),
     };
     const host = new URL(cfg.resource).hostname;
     const handler = createMcpHandler(() => buildServer(() => toolContext, { version: VERSION }), {

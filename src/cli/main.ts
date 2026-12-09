@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// mcp-commonplace command line: import, brief, stdio.
+// mcp-commonplace command line: import, brief, stdio, reindex, consolidate.
 import { execFile } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -24,11 +24,15 @@ const HELP = `mcp-commonplace: one shared memory for your AI agents
 Usage:
   mcp-commonplace import <export-dir> --out <clone-dir> [--client import] [--dry-run] [--report <file>]
   mcp-commonplace brief (--dir <clone-dir> | --repo owner/name) [--max-chars 1500] [--include-contact] [--copy]
-  mcp-commonplace stdio --repo owner/name [--branch main] [--client claude-code-local]
+  mcp-commonplace stdio --repo owner/name [--branch main] [--client claude-code-local] [--lexical]
+  mcp-commonplace reindex --dir <clone-dir> [--cache <dir>] [--check]
+  mcp-commonplace consolidate --dir <clone-dir> [--report <file>] [--apply | --open-pr] [--base main]
+                              [--branch consolidate/YYYY-MM-DD] [--dense] [--all] [--fail-on-findings]
   mcp-commonplace --help | --version
 
 Environment:
-  MEMORY_GITHUB_TOKEN  GitHub token for the private memory repo (also GITHUB_TOKEN for brief)
+  MEMORY_GITHUB_TOKEN    GitHub token for the private memory repo (also GITHUB_TOKEN for brief)
+  MCP_COMMONPLACE_CACHE  Model and embedding cache for stdio and reindex (default ~/.cache/mcp-commonplace)
 `;
 
 function readVersion(): string {
@@ -129,13 +133,21 @@ async function cmdStdio(args: string[], io: CliIo): Promise<number> {
     repo: { type: "string" },
     branch: { type: "string" },
     client: { type: "string" },
+    lexical: { type: "boolean" },
   });
   if (positionals.length > 0) throw new UsageError(`unexpected argument: ${positionals[0]}`);
   if (!values.repo) throw new UsageError("stdio needs --repo owner/name");
   const token = io.env.MEMORY_GITHUB_TOKEN;
   if (!token) throw new UsageError("set MEMORY_GITHUB_TOKEN to run the stdio server");
   const { runStdio } = await import("./stdio.ts");
-  await runStdio({ token, repo: values.repo, branch: values.branch, client: values.client, version: readVersion() });
+  await runStdio({
+    token,
+    repo: values.repo,
+    branch: values.branch,
+    client: values.client,
+    version: readVersion(),
+    lexical: values.lexical === true,
+  });
   return 0;
 }
 
@@ -157,6 +169,14 @@ export async function main(argv: string[], io: CliIo = defaultIo()): Promise<num
     if (cmd === "import") return await cmdImport(rest, io);
     if (cmd === "brief") return await cmdBrief(rest, io);
     if (cmd === "stdio") return await cmdStdio(rest, io);
+    if (cmd === "reindex") {
+      const { runReindex } = await import("./reindex.ts");
+      return await runReindex(rest, io);
+    }
+    if (cmd === "consolidate") {
+      const { runConsolidate } = await import("./consolidate.ts");
+      return await runConsolidate(rest, io);
+    }
     throw new UsageError(`unknown command "${cmd}"`);
   } catch (e) {
     if (e instanceof UsageError) {

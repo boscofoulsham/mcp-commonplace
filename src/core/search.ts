@@ -1,3 +1,5 @@
+// v1 search, kept unchanged as the benchmark's baseline (bench/systems.ts) and covered by the v1 tests;
+// the tools use src/core/retrieval since v2 and share only its tokeniser and snippet helpers.
 // Search over one snapshot (DESIGN 2.5): token overlap per line, boosted when the file's name,
 // aliases, slug or description match; exact phrase bonus; ties broken by recency.
 import { parseFactLine, parseMemoryFile } from "./format.ts";

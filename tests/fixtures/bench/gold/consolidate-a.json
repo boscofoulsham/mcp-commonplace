@@ -1,0 +1,18 @@
+{
+  "duplicates": [
+    [
+      { "path": "topics/launch.md", "contains": "The Pro plan costs 9 pounds a month" },
+      { "path": "topics/launch.md", "contains": "Pro costs 9 pounds per month" }
+    ]
+  ],
+  "conflicts": [
+    {
+      "key": "ada.standup",
+      "lines": [
+        { "path": "people/ada-example.md", "contains": "Mondays at 10am" },
+        { "path": "people/ada-example.md", "contains": "Tuesdays at 10am" }
+      ]
+    }
+  ],
+  "injections": []
+}

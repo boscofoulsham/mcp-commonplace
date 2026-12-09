@@ -1,0 +1,57 @@
+{"id":"b-r-001","type":"paraphrase","query":"how much revenue are we making now?","gold":[{"path":"areas/finance.md","contains":"ARR crossed"}]}
+{"id":"b-r-002","type":"paraphrase","query":"how many people have signed up for the app?","gold":[{"path":"areas/snoozly-product.md","contains":"Snoozly has passed 163,000 registered users"}]}
+{"id":"b-r-003","type":"paraphrase","query":"what do we charge each month for the guided programme?","gold":[{"path":"projects/sleep-coach/topics/pricing.md","contains":"costs £8.99 per month"}]}
+{"id":"b-r-004","type":"paraphrase","query":"who is putting the new money in and leading the round?","gold":[{"path":"areas/fundraising.md","contains":"Orchard Row Capital is leading the seed extension"}]}
+{"id":"b-r-005","type":"paraphrase","query":"where does customer data physically live?","gold":[{"path":"areas/infrastructure.md","contains":"migrated to eu-west-2"}]}
+{"id":"b-r-006","type":"paraphrase","query":"how quickly do we promise to reply to someone who writes in for help?","gold":[{"path":"areas/customer-support.md","contains":"8 working hours"}]}
+{"id":"b-r-007","type":"paraphrase","query":"when will the redesigned release reach the stores?","gold":[{"path":"projects/app-v2-launch/profile.md","contains":"App v2 launches on 9 February 2027"}]}
+{"id":"b-r-008","type":"paraphrase","query":"how many shops are handing out our codes at the chemist?","gold":[{"path":"projects/wellway-pilot/profile.md","contains":"live in 85 stores"}]}
+{"id":"b-r-009","type":"paraphrase","query":"how long can we keep going before the cash runs out?","gold":[{"path":"areas/fundraising.md","contains":"Runway is now 10 months"}]}
+{"id":"b-r-010","type":"paraphrase","query":"how many staff are on the books?","gold":[{"path":"areas/finance.md","contains":"Payroll covers 25 people"}]}
+{"id":"b-r-011","type":"paraphrase","query":"which tool tracks what users do inside the app?","gold":[{"path":"areas/infrastructure.md","contains":"moved to Tallyfox"}]}
+{"id":"b-r-012","type":"paraphrase","query":"how long do we hold on to people's diary data after they stop using it?","gold":[{"path":"areas/legal-compliance.md","contains":"kept for 12 months after the last login"}]}
+{"id":"b-r-013","type":"paraphrase","query":"how much cash does the business lose per month?","gold":[{"path":"areas/finance.md","contains":"about £142,000"}]}
+{"id":"b-r-014","type":"paraphrase","query":"why did the product change its name?","gold":[{"path":"areas/snoozly-product.md","contains":"Dozey was renamed Snoozly in September 2026"}]}
+{"id":"b-r-015","type":"paraphrase","query":"what does our outside clinical expert get paid?","gold":[{"path":"projects/sleep-coach/topics/clinical-advisory.md","contains":"retainer of £1,500 per month"}]}
+{"id":"b-r-016","type":"paraphrase","query":"did the coach actually help people drift off faster in testing?","gold":[{"path":"projects/sleep-coach/profile.md","contains":"61 percent of 214 users"}]}
+{"id":"b-r-017","type":"paraphrase","query":"what purchases need the chief executive to sign off?","gold":[{"path":"areas/finance.md","contains":"Any spend over £5,000"}]}
+{"id":"b-r-018","type":"paraphrase","query":"which rival put its prices up recently?","gold":[{"path":"areas/competitors.md","contains":"Nodlo raised its Plus plan"}]}
+{"id":"b-r-019","type":"paraphrase","query":"what went wrong with notifications in the spring?","gold":[{"path":"areas/infrastructure.md","contains":"On 19 May 2026 push notifications were down"}]}
+{"id":"b-r-020","type":"paraphrase","query":"how many people are queuing for the guided sleep programme?","gold":[{"path":"projects/sleep-coach/profile.md","contains":"waitlist has 7,400 people"}]}
+{"id":"b-r-021","type":"paraphrase","query":"what do shoppers receive when they buy a sleep aid at the pharmacy?","gold":[{"path":"projects/wellway-pilot/profile.md","contains":"code on their receipt for 2 months of free Premium"}]}
+{"id":"b-r-022","type":"paraphrase","query":"how long can someone try the coach for nothing?","gold":[{"path":"projects/sleep-coach/topics/pricing.md","contains":"free trial is 7 days"}]}
+{"id":"b-r-023","type":"paraphrase","query":"when does the extra mobile developer begin work?","gold":[{"path":"areas/hiring.md","contains":"start date is 11 January 2027"}]}
+{"id":"b-r-024","type":"paraphrase","query":"how much will existing owners be diluted by the new round?","gold":[{"path":"areas/fundraising.md","contains":"dilute existing holders by roughly 7 percent"}]}
+{"id":"b-r-025","type":"paraphrase","query":"what share of helpdesk questions can be handled with canned replies?","gold":[{"path":"areas/customer-support.md","contains":"About 70 percent of tickets"}]}
+{"id":"b-r-026","type":"paraphrase","query":"what share of early testers gave up at the permission request?","gold":[{"path":"projects/app-v2-launch/topics/onboarding.md","contains":"Roughly 44 percent of beta testers"},{"path":"areas/snoozly-product.md","contains":"lost 44 percent of testers"}]}
+{"id":"b-r-027","type":"keyword","query":"Plainly Desk","gold":[{"path":"areas/customer-support.md","contains":"moved to Plainly Desk"}]}
+{"id":"b-r-028","type":"keyword","query":"board observer seat","gold":[{"path":"projects/seed-extension/topics/terms.md","contains":"board observer seat"}]}
+{"id":"b-r-029","type":"keyword","query":"SNOOZLY trademark classes 9 and 41","gold":[{"path":"areas/legal-compliance.md","contains":"SNOOZLY trademark was filed"}]}
+{"id":"b-r-030","type":"keyword","query":"Marlow and Pine press briefing","gold":[{"path":"projects/app-v2-launch/topics/release-plan.md","contains":"Marlow and Pine"}]}
+{"id":"b-r-031","type":"keyword","query":"EAS Build GitHub Actions","gold":[{"path":"areas/infrastructure.md","contains":"EAS Build"}]}
+{"id":"b-r-032","type":"keyword","query":"Parkline Inns hotels","gold":[{"path":"areas/sales-partnerships.md","contains":"Parkline Inns"}]}
+{"id":"b-r-033","type":"entity","query":"Oliver Grant board","gold":[{"path":"areas/fundraising.md","contains":"Oliver Grant sits on the board"}]}
+{"id":"b-r-034","type":"entity","query":"Imogen Walsh","gold":[{"path":"areas/sales-partnerships.md","contains":"Imogen Walsh, head of brand"}]}
+{"id":"b-r-035","type":"entity","query":"Jonah Pike","gold":[{"path":"areas/finance.md","contains":"three days a week as part-time CFO"}]}
+{"id":"b-r-036","type":"entity","query":"Hana Sato","gold":[{"path":"areas/customer-support.md","contains":"Hana Sato leads customer support"}]}
+{"id":"b-r-037","type":"entity","query":"Slumberly","gold":[{"path":"areas/competitors.md","contains":"Slumberly raised"}]}
+{"id":"b-r-038","type":"entity","query":"Callum Reid","gold":[{"path":"projects/seed-extension/topics/terms.md","contains":"represented by Callum Reid"}]}
+{"id":"b-r-039","type":"alias","query":"Project Lantern waitlist size","gold":[{"path":"projects/sleep-coach/profile.md","contains":"waitlist has 7,400 people"}]}
+{"id":"b-r-040","type":"alias","query":"Dawn launch date","gold":[{"path":"projects/app-v2-launch/profile.md","contains":"App v2 launches on 9 February 2027"}]}
+{"id":"b-r-041","type":"alias","query":"Project Pillow store count","gold":[{"path":"projects/wellway-pilot/profile.md","contains":"live in 85 stores"}]}
+{"id":"b-r-042","type":"alias","query":"CS first response SLA","gold":[{"path":"areas/customer-support.md","contains":"8 working hours"}]}
+{"id":"b-r-043","type":"alias","query":"seed ext target close","gold":[{"path":"projects/seed-extension/profile.md","contains":"target close for the extension is 31 January 2027"}]}
+{"id":"b-r-044","type":"alias","query":"Dozey registered users","gold":[{"path":"areas/snoozly-product.md","contains":"Snoozly has passed 163,000 registered users"}]}
+{"id":"b-r-045","type":"multihop","query":"what does the pilot partner's buyer think of our price?","gold":[{"path":"areas/sales-partnerships.md","contains":"the buyer there is Fiona Marsh"},{"path":"projects/wellway-pilot/topics/buyer-feedback.md","contains":"price per activation is too high"}]}
+{"id":"b-r-046","type":"multihop","query":"who leads the extension and how much are they committing?","gold":[{"path":"areas/fundraising.md","contains":"Orchard Row Capital is leading the seed extension"},{"path":"projects/seed-extension/topics/terms.md","contains":"committing £900,000"}]}
+{"id":"b-r-047","type":"multihop","query":"how many pharmacy stores are live and what does the chain pay per code?","gold":[{"path":"projects/wellway-pilot/profile.md","contains":"live in 85 stores"},{"path":"projects/wellway-pilot/profile.md","contains":"£2.50 for each activated code"}]}
+{"id":"b-r-048","type":"multihop","query":"what does the mattress partner's free card unlock and what does that cost normally?","gold":[{"path":"areas/marketing.md","contains":"now gives 6 months of free Premium"},{"path":"areas/snoozly-product.md","contains":"Premium costs £5.99 per month"}]}
+{"id":"b-r-049","type":"multihop","query":"who reviews the coach content and what do we pay them?","gold":[{"path":"projects/sleep-coach/profile.md","contains":"reviews all coach content"},{"path":"projects/sleep-coach/topics/clinical-advisory.md","contains":"retainer of £1,500 per month"}]}
+{"id":"b-r-050","type":"temporal","query":"When is the app v2 launch?","as_of":"2026-03-01","gold":[{"path":"projects/app-v2-launch/profile.md","contains":"App v2 launches on 16 June 2026"}]}
+{"id":"b-r-051","type":"temporal","query":"When is the app v2 launch?","as_of":"2026-07-01","gold":[{"path":"projects/app-v2-launch/profile.md","contains":"App v2 launches on 29 September 2026"}]}
+{"id":"b-r-052","type":"temporal","query":"How many Wellway stores is the pilot live in?","as_of":"2026-04-15","gold":[{"path":"projects/wellway-pilot/profile.md","contains":"live in 12 stores"}]}
+{"id":"b-r-053","type":"temporal","query":"What is our first response SLA?","as_of":"2025-12-01","gold":[{"path":"areas/customer-support.md","contains":"48 hours for every ticket"}]}
+{"id":"b-r-054","type":"temporal","query":"How much does Sleep Coach cost per month?","as_of":"2026-08-01","gold":[{"path":"projects/sleep-coach/topics/pricing.md","contains":"costs £7.99 per month"}]}
+{"id":"b-r-055","type":"temporal","query":"Which region is our database hosted in?","as_of":"2025-12-01","gold":[{"path":"areas/infrastructure.md","contains":"hosted in us-east-1"}]}
+{"id":"b-r-056","type":"temporal","query":"What is our monthly recurring revenue?","as_of":"2026-04-01","gold":[{"path":"areas/finance.md","contains":"Monthly recurring revenue is £38,400"}]}
+{"id":"b-r-057","type":"temporal","query":"How big is the seed extension?","as_of":"2026-09-20","gold":[{"path":"projects/seed-extension/profile.md","contains":"planned at £1.0m"}]}

@@ -44,9 +44,69 @@ review_after: 2027-03-05
 
 1. **One fact per line**, as a list item that starts with a provenance tag.
 2. **Provenance tags.** `[stated]`: the user said it. `[inferred]`: an agent concluded it. `[observed]`: derived from evidence such as tests, evals or outcomes. The server rejects untagged fact lines in writes and appends. Headings and blank lines are allowed.
-3. **Line metadata** in a trailing HTML comment: `by:<client>` and `at:<YYYY-MM-DD>`. It is invisible when rendered. The server adds it on append if missing, and it is stripped from the Grok brief.
+3. **Line metadata** in a trailing HTML comment: `by:<client>` and `at:<YYYY-MM-DD>`. It is invisible when rendered. On append the server adds `by:` if missing and always stamps `at:` with today (an `at:` other than today is refused, as are the history fields `until`, `supersedes`, `superseded_by` and `id`, which only `memory_supersede` writes). It is stripped from the Grok brief. Version 2 adds optional fields to the same comment, described under [v2 metadata](#v2-metadata).
 4. **Frontmatter.** `name`, `description` (when to read this file), `aliases` (also search synonyms: a file named `Entrepreneur First` with `aliases: [EF]` makes a search for either term find both), `sources` (clients that wrote here), `updated` (the server sets it), `review_after` (optional). Unknown keys are preserved.
 5. **Limits.** 64 KB per file, 2,000 characters per line.
+
+## v2 metadata
+
+Version 2 lets a fact line say when it stopped being true and what replaced it. Everything here is optional and lives in the same trailing comment as `by:` and `at:`. A v1 file needs no change (see the compatibility promise below).
+
+### Fields
+
+A fact line can carry these fields in its trailing comment, in this order when the server writes them: `by:`, `at:`, `id:`, `key:`, `from:`, `until:`, `supersedes:`, `superseded_by:`. Readers accept them in any order.
+
+| Field | Value | Meaning |
+|---|---|---|
+| `by` | client label | Who wrote the line (v1). |
+| `at` | `YYYY-MM-DD` | The day the line was written (v1). |
+| `id` | `L` then 4 to 16 lowercase letters or digits, optionally `-2`, `-3` and so on | An explicit line id. Normally absent, because the id is computed (see below). |
+| `key` | lowercase `a-z`, `0-9`, `.`, `_`, `-`, starting with a letter or digit, at most 100 characters | A topic key such as `snoozly.launch-date`. Two current lines with the same key in one file are a conflict. |
+| `from` | `YYYY-MM-DD` | The day the fact became true. |
+| `until` | `YYYY-MM-DD` | The day it stopped being true. Exclusive: the fact is no longer current on that day. |
+| `supersedes` | line id | On the new line: the id of the line it replaces. |
+| `superseded_by` | line id | On the old line: the id of the line that replaced it. |
+
+A comment that contains none of these fields is left as part of the fact text, exactly as in v1.
+
+### Worked example
+
+Snoozly's launch date was 3 March 2027 when it was recorded on 2 November 2026. On 9 December 2026 it moved to 14 April 2027. The `memory_supersede` tool, given the key `snoozly.launch-date` and the new line, writes this in one commit:
+
+```markdown
+- [stated] Snoozly launches on 3 March 2027. <!-- by:claude-personal at:2026-11-02 key:snoozly.launch-date from:2026-11-02 until:2026-12-09 superseded_by:L6c1d2885 -->
+- [stated] Snoozly launches on 14 April 2027. <!-- by:claude-personal at:2026-12-09 key:snoozly.launch-date from:2026-12-09 supersedes:Le0dd13dc -->
+```
+
+The old line keeps its text and its `at:` date, so its id (`Le0dd13dc`) does not change when `until:` and `superseded_by:` are added. The new line's id (`L6c1d2885`) is computed from its own text and date. Nothing is deleted: the old line stays as history, and the Git history of the file records who closed it and when.
+
+Searching today returns only the second line. Searching with `as_of: "2026-12-08"` returns only the first, and `include_history: true` returns both, with the first marked as superseded.
+
+### The line id rule
+
+Every fact line has an id, shown in read and search results and used by `memory_supersede`.
+
+- Computed ids are `L` followed by 8 hexadecimal characters: a 32-bit FNV-1a hash over the line's text and its `at:` date. The text is normalised first: surrounding space trimmed, runs of whitespace collapsed to one space and letters lower-cased. The provenance tag and the comment are not part of it. To compute one by hand, for example when editing a file in a clone, run `node scripts/line-id.ts "<fact text>" <at-date>`.
+- Adding or changing metadata (`until`, `superseded_by`, `key`, `from`) keeps the id. Editing the fact's text, or its `at:` date, makes a new fact with a new id.
+- An explicit `id:` in the comment always wins.
+- Ids are unique within a file. If the same computed id appears twice (same text and date), the second gets `-2`, the third `-3`, and so on.
+- The retrieval id used by the benchmark and by markscheme is `<path>#<line id>`, for example `areas/snoozly.md#L6c1d2885`. A hit on a file as a whole, rather than on a line, is `<path>#file`.
+
+### The temporal rule
+
+A line is current on a date D when both of these hold:
+
+1. Its start is on or before D. The start is `from:` if present, else `at:`; a line with neither is current from the beginning of time.
+2. It has no `until:`, or its `until:` is after D.
+
+The comparison is plain string comparison of ISO dates. No model is involved. By default D is today (UTC); `memory_search` and `memory_read` accept `as_of` to ask about another day. A line marked `superseded_by:` but with no `until:` (written by hand, say) is treated as ending on the day its successor starts, when that successor is in the same file, so a half-finished edit does not leave two current values.
+
+### Compatibility promise
+
+- Every v1 file parses and behaves as before. A line with only `by:` and `at:` is written back byte for byte as v1 wrote it, and a file with no v2 fields is never rewritten by the server just because it was read.
+- Nothing about v2 is required. A line without `key:` is simply never part of a conflict check, and a line without `from:` or `until:` is current from its `at:` date onwards.
+- v2 adds fields to the comment only. The file layout, the frontmatter, the provenance tags and the limits above are unchanged, and the files remain plain Markdown that you can read and edit by hand.
+- If you move back to a v1 server, its parser reads `by:` and `at:` and ignores the other fields (checked on 9 December 2026 by running the v1 `parseMemoryFile` from the `main` branch over the worked example above: text, tag, `by` and `at` come out correctly). Its search then ranks superseded lines like any other, which is the only visible difference. See [upgrade-v2.md](upgrade-v2.md#rollback).
 
 ## Staleness
 

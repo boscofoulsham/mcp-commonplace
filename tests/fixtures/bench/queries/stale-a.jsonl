@@ -1,0 +1,2 @@
+{"id":"s-001","query":"when does Snoozly launch","current":{"path":"topics/launch.md","contains":"14 April 2027"},"stale":[{"path":"topics/launch.md","contains":"3 March 2027"}],"marked":true}
+{"id":"s-002","query":"when is Ada's standing meeting","current":{"path":"people/ada-example.md","contains":"Tuesdays at 10am"},"stale":[{"path":"people/ada-example.md","contains":"Mondays at 10am"}],"marked":false}

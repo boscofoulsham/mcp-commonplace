@@ -1,0 +1,191 @@
+// outputSchema on every tool (DESIGN 7.9). Runs every tool in TOOLS through the real server and
+// validates each successful structuredContent against the tool's schema, so schema drift between
+// src/core/tools.ts and src/mcp/output-schemas.ts fails here. Written over TOOLS: a new tool fails
+// until it has both an explicit schema and a sample call below.
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { TOOLS } from "../src/core/tools.ts";
+import { DATA_NOTICE, type ToolContext, type ToolDef } from "../src/core/types.ts";
+import { GENERIC_OUTPUT_SCHEMA, OUTPUT_SCHEMAS, outputSchemaFor } from "../src/mcp/output-schemas.ts";
+import { runTool } from "../src/mcp/register.ts";
+import type { InMemoryStore } from "../src/store/memory.ts";
+import { LEGACY, MODERN, resultOf, rpc, seededContext } from "./mcp-rpc.ts";
+
+interface RunState {
+  store: InMemoryStore;
+  /** Last structuredContent per tool name. */
+  last: Map<string, Record<string, unknown>>;
+}
+
+type SampleInput = (s: RunState) => Promise<Record<string, unknown>> | Record<string, unknown>;
+
+async function versionOf(s: RunState, path: string): Promise<string> {
+  const file = await s.store.get(path);
+  if (!file) throw new Error(`test setup: ${path} is missing`);
+  return file.version;
+}
+
+/**
+ * Sample calls per tool, run in TOOLS order against one store, so later tools can use what earlier
+ * ones wrote. Each list covers the tool's different result shapes (hits and no hits, pagination
+ * past the end, a dated as_of, an append that is refused in favour of memory_supersede).
+ */
+const SAMPLE_CALLS: Record<string, SampleInput[]> = {
+  memory_list: [() => ({}), () => ({ prefix: "areas/" }), () => ({ stale_only: true })],
+  memory_read: [
+    () => ({ path: "areas/snoozly.md" }),
+    () => ({ path: "areas/snoozly.md", offset: 99 }),
+    () => ({ path: "areas/snoozly.md", as_of: "2026-01-01" }),
+  ],
+  memory_search: [
+    () => ({ query: "Snoozly launch" }),
+    () => ({ query: "zebra crossing" }),
+    () => ({ query: "launch", mode: "lexical", include_history: true, as_of: "2026-11-10" }),
+  ],
+  memory_write: [
+    () => ({ path: "topics/pricing.md", content: "---\nname: Pricing\ndescription: Snoozly pricing\n---\n- [stated] Snoozly costs 4 pounds a month.\n" }),
+  ],
+  memory_append: [
+    () => ({ path: "areas/snoozly.md", lines: ["[stated] Snoozly has 40 beta testers."] }),
+    () => ({ path: "areas/snoozly.md", lines: ["[stated] Snoozly launches on 1 May 2027. <!-- key:snoozly.launch-date -->"] }),
+    () => ({ path: "people/sam-example.md", lines: ["[stated] Sam Example designs the Snoozly app."], description: "Sam Example, designer" }),
+  ],
+  memory_str_replace: [async (s) => ({ path: "topics/pricing.md", old: "4 pounds", new: "5 pounds", version: await versionOf(s, "topics/pricing.md") })],
+  memory_supersede: [() => ({ path: "areas/snoozly.md", key: "snoozly.launch-date", new_line: "[stated] Snoozly launches on 14 April 2027." })],
+  memory_delete: [async (s) => ({ path: "topics/pricing.md", version: await versionOf(s, "topics/pricing.md") })],
+  log_handback: [
+    () => ({
+      agent: "claude-code",
+      model: "claude-test",
+      task: "Tidy the Snoozly pricing copy",
+      claims: ["pricing copy updated"],
+      tests_run: [{ command: "npm test", result: "pass" }],
+    }),
+  ],
+  log_outcome: [(s) => ({ handback_id: String(s.last.get("log_handback")?.id), kind: "accepted" })],
+};
+
+describe("output schema coverage", () => {
+  it("every tool in TOOLS has an explicit output schema", () => {
+    const missing = TOOLS.map((t) => t.name).filter((name) => !Object.hasOwn(OUTPUT_SCHEMAS, name));
+    expect(missing, `tools without an entry in OUTPUT_SCHEMAS: ${missing.join(", ")}`).toEqual([]);
+  });
+
+  it("has no schema for a tool that does not exist (catches renames and typos)", () => {
+    const names = new Set(TOOLS.map((t) => t.name));
+    expect(Object.keys(OUTPUT_SCHEMAS).filter((name) => !names.has(name))).toEqual([]);
+  });
+
+  it("every tool in TOOLS has sample calls in this test", () => {
+    const missing = TOOLS.map((t) => t.name).filter((name) => !SAMPLE_CALLS[name]?.length);
+    expect(missing, `add sample calls for: ${missing.join(", ")}`).toEqual([]);
+  });
+
+  it("falls back to a generic object schema for an unknown tool name", () => {
+    expect(outputSchemaFor("not_a_tool")).toBe(GENERIC_OUTPUT_SCHEMA);
+    expect(outputSchemaFor("toString")).toBe(GENERIC_OUTPUT_SCHEMA);
+    expect(outputSchemaFor("memory_read")).toBe(OUTPUT_SCHEMAS.memory_read);
+  });
+});
+
+describe("loose schemas", () => {
+  const schema = OUTPUT_SCHEMAS.memory_write!;
+
+  it("accept fields a later version adds", () => {
+    expect(schema.safeParse({ path: "profile.md", version: "abc", created: true, added_in_v3: [1, 2] }).success).toBe(true);
+  });
+
+  it("reject a result missing a stable field or with a wrong type", () => {
+    expect(schema.safeParse({ path: "profile.md", created: true }).success).toBe(false);
+    expect(schema.safeParse({ path: "profile.md", version: 7, created: true }).success).toBe(false);
+  });
+});
+
+describe.each([LEGACY, MODERN])("every tool through the real server (%s)", (version) => {
+  it("advertises each tool's outputSchema in tools/list", async () => {
+    const { ctx } = await seededContext();
+    const tools = resultOf(await rpc(() => ctx, "tools/list", {}, { version })).tools as Array<{ name: string; outputSchema?: Record<string, unknown> }>;
+    for (const tool of tools) {
+      expect(tool.outputSchema, tool.name).toMatchObject({ type: "object" });
+      expect(tool.outputSchema).toEqual(z.toJSONSchema(outputSchemaFor(tool.name), { io: "output" }));
+    }
+  });
+
+  it("returns structuredContent that matches the tool's schema for every sample call", async () => {
+    const { store, ctx } = await seededContext();
+    const state: RunState = { store, last: new Map() };
+    const calls: string[] = [];
+    for (const def of TOOLS) {
+      for (const sample of SAMPLE_CALLS[def.name] ?? []) {
+        const args = await sample(state);
+        const result = resultOf(await rpc(() => ctx, "tools/call", { name: def.name, arguments: args }, { version }));
+        const label = `${def.name} ${JSON.stringify(args)}`;
+        // The SDK reports an output validation failure as an isError result; show its text if so.
+        expect(result.isError, `${label}: ${JSON.stringify(result.content)}`).toBeUndefined();
+        const parsed = outputSchemaFor(def.name).safeParse(result.structuredContent);
+        expect(parsed.success, `${label}: ${parsed.success ? "" : parsed.error.message}`).toBe(true);
+        state.last.set(def.name, result.structuredContent as Record<string, unknown>);
+        calls.push(def.name);
+      }
+    }
+    expect(new Set(calls)).toEqual(new Set(TOOLS.map((t) => t.name)));
+    // The samples reach the shapes they claim to: a new file from append and a real supersede.
+    expect(state.last.get("memory_append")).toMatchObject({ created: true });
+    expect(state.last.get("memory_supersede")).toMatchObject({ superseded: { until: "2026-12-09" } });
+    // Results that quote stored text (needs_supersede[].current_text, superseded.text) are labelled as data.
+    for (const name of ["memory_append", "memory_supersede"]) expect(state.last.get(name)?.notice, name).toBe(DATA_NOTICE);
+  });
+
+  it("returns errors as isError without structuredContent, and the SDK lets them through", async () => {
+    const { ctx } = await seededContext();
+    const result = resultOf(await rpc(() => ctx, "tools/call", { name: "memory_read", arguments: { path: "areas/missing.md" } }, { version }));
+    expect(result.isError).toBe(true);
+    expect(result).not.toHaveProperty("structuredContent");
+    expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("memory_append needs_supersede", () => {
+  it("names the line to supersede in the structured result, and the schema checks its items", async () => {
+    const { ctx } = await seededContext();
+    const result = resultOf(
+      await rpc(() => ctx, "tools/call", {
+        name: "memory_append",
+        arguments: { path: "areas/snoozly.md", lines: ["[stated] Snoozly launches on 1 May 2027. <!-- key:snoozly.launch-date -->"] },
+      }),
+    );
+    const data = result.structuredContent as { appended: string[]; needs_supersede: Array<Record<string, unknown>> };
+    expect(data.appended).toEqual([]);
+    expect(data.needs_supersede).toEqual([expect.objectContaining({ key: "snoozly.launch-date", current_line_id: expect.stringMatching(/^L[0-9a-f]{8}/) })]);
+    const broken = { ...data, needs_supersede: [{ index: 0 }] };
+    expect(OUTPUT_SCHEMAS.memory_append!.safeParse(broken).success).toBe(false);
+    const unlabelled: Record<string, unknown> = { ...data };
+    delete unlabelled.notice;
+    expect(OUTPUT_SCHEMAS.memory_append!.safeParse(unlabelled).success).toBe(false);
+  });
+});
+
+describe("runTool structured fallback", () => {
+  const textOnly: ToolDef = {
+    name: "text_only",
+    title: "Text only",
+    description: "Returns text and no data.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    handler: async () => ({ text: "plain answer" }),
+  };
+
+  it("gives a text-only tool its text as structuredContent, which the generic schema accepts", async () => {
+    const r = await runTool(textOnly, {} as ToolContext, {});
+    expect(r.structuredContent).toEqual({ text: "plain answer" });
+    expect(GENERIC_OUTPUT_SCHEMA.safeParse(r.structuredContent).success).toBe(true);
+  });
+
+  it("does not attach structuredContent to an error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await runTool({ ...textOnly, handler: async () => Promise.reject(new Error("boom")) }, {} as ToolContext, {});
+    vi.restoreAllMocks();
+    expect(r.isError).toBe(true);
+    expect(r).not.toHaveProperty("structuredContent");
+  });
+});
