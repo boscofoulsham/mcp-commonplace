@@ -6,3 +6,4 @@ coverage/
 *.log
 import-report*.md
 wrangler.local.toml
+.cache/
