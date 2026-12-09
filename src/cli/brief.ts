@@ -51,7 +51,7 @@ function candidates(file: StoredFile | undefined, order: { n: number }, asOf: st
   for (const f of parsed.facts) {
     if (f.section && f.section.trim().toLowerCase() === "history") continue;
     if (!isLiveAt(f, asOf)) continue;
-    const text = cleanFactText(f.raw);
+    const text = cleanFactText(`- ${f.text}`);
     if (text === "") continue;
     out.push({ text, at: f.at ?? updated, updated, order: order.n++ });
   }

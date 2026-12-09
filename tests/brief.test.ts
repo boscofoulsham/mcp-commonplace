@@ -124,3 +124,13 @@ describe("buildBrief and v2 dates", () => {
     expect(brief).not.toContain("Old desk note");
   });
 });
+
+describe("buildBrief text", () => {
+  it("uses the parsed fact text, so a note after an inline comment is not shown", () => {
+    const profile = file("2026-12-05", "- [stated] Alpha <!-- note --> beta gamma. <!-- by:a at:2026-11-02 -->");
+    const brief = buildBrief(snap({ "profile.md": profile }), { now: NOW });
+    expect(brief).toContain("- Alpha");
+    expect(brief).not.toContain("beta gamma");
+  });
+});
+

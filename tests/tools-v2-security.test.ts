@@ -420,6 +420,15 @@ describe("whole-file edits may record history but not hide a current fact", () =
       expect((await call("memory_search", { query: "wire payment supplier account" })).data?.results).toEqual([]);
     });
 
+    it("refuses a second supersede by key while a planned change is pending, which would orphan it", async () => {
+      await planned("2027-06-01");
+      const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches on 1 May 2027." }));
+      expect(err.message).toMatch(/already superseded by/);
+      // By line_id the same is refused, and a planned line cannot be given an empty window.
+      await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", line_id: OLD_ID, new_line: "[stated] Snoozly launches on 1 May 2027." }));
+      expect((await later()).some((t) => t.includes("supplier account"))).toBe(true);
+    });
+
     it("refuses closing a current line into a future-dated copy with a successor that points back", async () => {
       const succ = `- [stated] Snoozly launch is on hold. <!-- by:grok at:${TODAY} id:Lcafe0009 key:${KEY} supersedes:${OLD_ID} -->`;
       const closed = `- [stated] ${OLD_TEXT} <!-- by:claude-personal id:${OLD_ID} at:2026-11-02 key:${KEY} from:2099-01-01 until:2199-01-01 superseded_by:Lcafe0009 -->`;
