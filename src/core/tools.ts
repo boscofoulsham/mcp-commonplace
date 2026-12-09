@@ -283,7 +283,16 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
       // a hidden line that surfaces later with nothing visible pointing at it.
       const pred = prev.supersedes ? byId.get(prev.supersedes) : undefined;
       const unchanged = line.until === prev.until && line.supersededBy === prev.supersededBy;
-      if (unchanged && (!prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start))) continue;
+      const announced = !prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start);
+      // A planned line replaces a value of one key: it must carry the same key as the line it supersedes.
+      const sameKey = line.key === (prev.supersedes ? pred?.key : prev.key);
+      if (unchanged && announced && sameKey) continue;
+      if (unchanged && announced) {
+        throw new MemoryError("INVALID_FORMAT", `${path}: ${line.id} is planned to replace ${prev.supersedes} and must keep the same key (${pred?.key ?? "none"}).`, {
+          hint: "Change the key on both lines in the same edit, or leave both as they are.",
+          details: { path, line_id: line.id, supersedes: prev.supersedes, key: line.key ?? null, expected_key: pred?.key ?? null },
+        });
+      }
       const reworded = next.find((f) => f.supersededBy === line.id && f.until === start);
       if (!pred && reworded) {
         throw new MemoryError("INVALID_FORMAT", `${path}: rewording ${prev.supersedes} changes its id to ${reworded.id}, so the planned line ${line.id} would no longer be announced.`, {
@@ -321,7 +330,7 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
       factKey(prev.text) === factKey(line.text) &&
       prev.until === line.until &&
       prev.supersededBy === line.supersededBy &&
-      (!line.supersededBy || (succ !== undefined && prevSucc !== undefined && succ.until === prevSucc.until && succ.supersededBy === prevSucc.supersededBy && succ.supersedes === prevSucc.supersedes));
+      (!line.supersededBy || (succ !== undefined && prevSucc !== undefined && succ.key === prevSucc.key && succ.until === prevSucc.until && succ.supersededBy === prevSucc.supersededBy && succ.supersedes === prevSucc.supersedes));
     if (carried) continue;
     const planned =
       succ !== undefined &&
@@ -329,7 +338,7 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
       (succ.from ?? succ.at) === line.until &&
       !succ.supersededBy &&
       (!succ.until || succ.until > line.until) &&
-      (!line.key || !succ.key || line.key === succ.key);
+      line.key === succ.key;
     if (planned) continue;
     throw new MemoryError("INVALID_FORMAT", `${path}: ${line.id} is current today and this edit would end it on ${line.until} with no line that replaces it then.`, {
       hint: FUTURE_END_HINT,
@@ -1182,6 +1191,15 @@ const memorySupersede = defineTool({
         });
       }
       const newKey = old.key ?? key ?? next.key;
+      if (!old.key && newKey) {
+        const holders = (currentByKey(parsed.facts, at).get(newKey) ?? []).filter((f) => f.id !== old.id);
+        if (holders.length > 0) {
+          throw new MemoryError("INVALID_FORMAT", `${path} already has a current value for key ${newKey} (${holders.map((f) => f.id).join(", ")}).`, {
+            hint: `Supersede ${holders[0]?.id} instead, or leave key: out of new_line.`,
+            details: { path, key: newKey, line_ids: holders.map((f) => f.id) },
+          });
+        }
+      }
       const newId = computeLineId(next.text, at);
       if (parsed.facts.some((f) => f.id === newId || f.id.startsWith(`${newId}-`))) {
         throw new MemoryError("INVALID_FORMAT", `${path} already has this fact, written today (${newId}).`, {

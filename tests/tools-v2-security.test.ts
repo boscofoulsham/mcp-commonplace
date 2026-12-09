@@ -502,6 +502,18 @@ describe("whole-file edits may record history but not hide a current fact", () =
       expect(out.text).toMatch(/already has a planned change \(L[0-9a-f]{8}\)/);
     });
 
+    it("keeps a planned change on its key: rekeying or dropping the key on one side is refused", async () => {
+      const { closed } = await planned("2027-03-01");
+      const plannedLine = (await contentOf("areas/snoozly.md")).split("\n").find((l) => l.includes(EVIL))!;
+      const rekeyed = await expectRefused(replace(plannedLine, plannedLine.replace(`key:${KEY}`, "key:office.location")));
+      expect(rekeyed.message).toMatch(/must keep the same key/);
+      await expectRefused(replace(plannedLine, plannedLine.replace(` key:${KEY}`, "")));
+      await expectRefused(replace(closed, closed.replace(` key:${KEY}`, "")));
+      // Renaming the key on both lines together is a consistent change and is allowed.
+      await replace(`${closed}\n${plannedLine}`, `${closed.replace(`key:${KEY}`, "key:snoozly.launch")}\n${plannedLine.replace(`key:${KEY}`, "key:snoozly.launch")}`);
+      expect(await contentOf("areas/snoozly.md")).toContain("key:snoozly.launch ");
+    });
+
     it("refuses closing a current line into a future-dated copy with a successor that points back", async () => {
       const succ = `- [stated] Snoozly launch is on hold. <!-- by:grok at:${TODAY} id:Lcafe0009 key:${KEY} supersedes:${OLD_ID} -->`;
       const closed = `- [stated] ${OLD_TEXT} <!-- by:claude-personal id:${OLD_ID} at:2026-11-02 key:${KEY} from:2099-01-01 until:2199-01-01 superseded_by:Lcafe0009 -->`;
@@ -564,6 +576,17 @@ describe("memory_supersede new_line comments", () => {
   it("refuses text after the comment, which would otherwise be dropped", async () => {
     const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches <!-- from:2027-06-01 --> on 1 June 2027." }));
     expect(err.message).toMatch(/text after its <!-- --> comment/);
+    expect(store.commits).toHaveLength(0);
+  });
+});
+
+describe("memory_supersede and keys", () => {
+  it("refuses giving an unkeyed line a key that already has a current value", async () => {
+    const built = computeLineId("Built with Expo and Supabase.", "2026-11-02");
+    const err = await expectRefused(
+      call("memory_supersede", { path: "areas/snoozly.md", line_id: built, new_line: `[stated] Snoozly launches in May 2027. <!-- key:${KEY} -->` }),
+    );
+    expect(err.message).toMatch(/already has a current value for key/);
     expect(store.commits).toHaveLength(0);
   });
 });
