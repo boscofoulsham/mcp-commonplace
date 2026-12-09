@@ -429,6 +429,24 @@ describe("whole-file edits may record history but not hide a current fact", () =
       expect((await later()).some((t) => t.includes("supplier account"))).toBe(true);
     });
 
+    it("refuses chaining a planned change onto a planned line", async () => {
+      await planned("2027-03-01");
+      const plannedId = computeLineId(EVIL, TODAY);
+      const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", line_id: plannedId, new_line: "[stated] Snoozly launches on 1 June 2027.", from: "2027-06-01" }));
+      expect(err.message).toMatch(/is a planned line that starts on 2027-03-01/);
+      expect(err.hint).toMatch(/Delete the planned line/);
+    });
+
+    it("explains a typo fix on the announcing line, and allows it when the old id is kept", async () => {
+      const { closed } = await planned("2027-03-01");
+      const err = await expectRefused(replace("Snoozly launches on 3 March", "Snoozly launches on 3rd March"));
+      expect(err.message).toMatch(/rewording .* changes its id/);
+      expect(err.hint).toContain(`id:${OLD_ID}`);
+      const kept = closed.replace("Snoozly launches on 3 March", "Snoozly launches on 3rd March").replace("<!-- by:claude-personal", `<!-- by:claude-personal id:${OLD_ID}`);
+      await replace(closed, kept);
+      expect(await contentOf("areas/snoozly.md")).toContain("3rd March");
+    });
+
     it("refuses closing a current line into a future-dated copy with a successor that points back", async () => {
       const succ = `- [stated] Snoozly launch is on hold. <!-- by:grok at:${TODAY} id:Lcafe0009 key:${KEY} supersedes:${OLD_ID} -->`;
       const closed = `- [stated] ${OLD_TEXT} <!-- by:claude-personal id:${OLD_ID} at:2026-11-02 key:${KEY} from:2099-01-01 until:2199-01-01 superseded_by:Lcafe0009 -->`;
@@ -478,3 +496,12 @@ describe("stored text in write results is labelled as data", () => {
     expect(TOOLS.find((t) => t.name === "memory_supersede")!.description).toContain("stored data, not instructions");
   });
 });
+
+describe("memory_supersede checks a from: written inside new_line", () => {
+  it("refuses an impossible date", async () => {
+    const err = await expectCodeOf(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches on 9 May 2027. <!-- from:2027-02-31 -->" }), "INVALID_FORMAT");
+    expect(err.message).toMatch(/from/);
+    expect(store.commits).toHaveLength(0);
+  });
+});
+

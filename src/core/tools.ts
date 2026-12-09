@@ -283,6 +283,13 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
       // a hidden line that surfaces later with nothing visible pointing at it.
       const pred = prev.supersedes ? byId.get(prev.supersedes) : undefined;
       if (!prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start)) continue;
+      const reworded = next.find((f) => f.supersededBy === line.id && f.until === start);
+      if (!pred && reworded) {
+        throw new MemoryError("INVALID_FORMAT", `${path}: rewording ${prev.supersedes} changes its id to ${reworded.id}, so the planned line ${line.id} would no longer be announced.`, {
+          hint: `Keep the old id by adding id:${prev.supersedes} to that line's comment, or delete the planned line first.`,
+          details: { path, line_id: line.id, supersedes: prev.supersedes, new_id: reworded.id },
+        });
+      }
       throw new MemoryError("INVALID_FORMAT", `${path}: line ${line.id} starts on ${start} and this edit would remove the until: that announces it on ${prev.supersedes}.`, {
         hint: "Delete the planned line as well, or leave the line it supersedes closed with until and superseded_by.",
         details: { path, line_id: line.id, line: line.line, supersedes: prev.supersedes },
@@ -999,7 +1006,7 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
         details: { path, line_id: lineId },
       });
     }
-    assertOpen(fact, path);
+    assertOpen(fact, path, asOf);
     return fact;
   }
   const matches = (key ? currentByKey(facts, asOf).get(key) : undefined) ?? [];
@@ -1017,12 +1024,23 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
   }
   // A line closed by a planned change is still current until that change starts: refuse it here
   // too, or a second supersede would rewrite its until: and orphan the planned line.
-  assertOpen(matches[0] as FactLine, path);
+  assertOpen(matches[0] as FactLine, path, asOf);
   return matches[0] as FactLine;
 }
 
-/** Refuses a line that is already closed, by superseded_by or by an end date. */
-function assertOpen(fact: FactLine, path: string): void {
+/**
+ * Refuses a line that is already closed (by superseded_by or an end date) or has not started yet.
+ * A planned line cannot be superseded by another planned line: the second would be announced only
+ * by a line that is itself hidden today.
+ */
+function assertOpen(fact: FactLine, path: string, asOf: string): void {
+  const start = fact.from ?? fact.at;
+  if (start && start > asOf) {
+    throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} is a planned line that starts on ${start}, so it cannot be superseded yet.`, {
+      hint: "Delete the planned line with memory_str_replace, then supersede the current line again with the new from.",
+      details: { path, line_id: fact.id, starts: start },
+    });
+  }
   if (fact.supersededBy) {
     throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} was already superseded by ${fact.supersededBy}.`, {
       hint: `Supersede ${fact.supersededBy} instead, once it is current, or delete that planned line first.`,
@@ -1081,7 +1099,7 @@ const memorySupersede = defineTool({
     }
     const at = today(ctx);
     const { line: normalised, fact: next } = parseNewLine(input.new_line, { by: ctx.actor.client, at });
-    const from = input.from === undefined ? (next.from ?? at) : dateInput(input.from, "from");
+    const from = input.from !== undefined ? dateInput(input.from, "from") : next.from !== undefined ? dateInput(next.from, "from") : at;
     assertNoPrivateData(normalised, { path });
 
     return withConflictRetry(async () => {
