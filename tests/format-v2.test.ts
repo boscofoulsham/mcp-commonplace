@@ -106,3 +106,16 @@ describe("normaliseKey", () => {
     expect(normaliseKey(raw)).toBe(want);
   });
 });
+
+describe("src: source metadata (v2.1)", () => {
+  it("parses, keeps the id and round-trips through formatFactLine", () => {
+    const raw = "- [observed] Wellway pilot is in 110 stores <!-- by:ingest at:2026-11-20 src:granola/not-ab12cd34ef56gh -->";
+    const f = parseFactLine(raw, 1);
+    expect(f?.source).toBe("granola/not-ab12cd34ef56gh");
+    expect(f?.id).toBe(computeLineId("Wellway pilot is in 110 stores", "2026-11-20"));
+    expect(formatFactLine(f!.text, "observed", { by: "ingest", at: "2026-11-20", src: f!.source! })).toBe(raw);
+  });
+  it("accepts mixed case ids", () => {
+    expect(parseFactLine("- [stated] x <!-- at:2026-01-01 src:granola/not_Bt8Nc3Vy6HdQ1j -->", 1)?.source).toBe("granola/not_Bt8Nc3Vy6HdQ1j");
+  });
+});

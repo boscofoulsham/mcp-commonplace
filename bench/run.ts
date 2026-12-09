@@ -1,5 +1,5 @@
 // Runs the benchmark (DESIGN 7.5): `npm run bench` or
-//   node bench/run.ts [--suite retrieval|stale|privacy|consolidate|all] [--split dev|test|all]
+//   node bench/run.ts [--suite retrieval|stale|privacy|consolidate|ingest|all] [--split dev|test|all]
 //                     [--systems v1,bm25,dense,hybrid,hybrid+rerank] [--json out] [--markdown out]
 //                     [--thresholds file] [--no-embed]
 // Prints the markdown report, writes bench/results/latest.json and latest.md, and exits 1 only when a
@@ -15,6 +15,8 @@ import { loadBench } from "./load.ts";
 import { renderMarkdown, type BenchReport } from "./report.ts";
 import type { Split } from "./split.ts";
 import { runConsolidate } from "./suites/consolidate.ts";
+import { loadIngestBench } from "./load-ingest.ts";
+import { defaultFns, runIngest } from "./suites/ingest.ts";
 import { runPrivacy } from "./suites/privacy.ts";
 import { runRetrieval } from "./suites/retrieval.ts";
 import { runStale } from "./suites/stale.ts";
@@ -22,7 +24,7 @@ import { createSystems, type SystemEnv } from "./systems.ts";
 import { parseSystemNames, SYSTEM_NAMES } from "./system-names.ts";
 import { evaluateAll, exitCodeFor, parseThresholds, renderOutcomes } from "./thresholds.ts";
 
-const SUITES = ["retrieval", "stale", "privacy", "consolidate"] as const;
+const SUITES = ["retrieval", "stale", "privacy", "consolidate", "ingest"] as const;
 type Suite = (typeof SUITES)[number];
 
 const USAGE = `usage: node bench/run.ts [--suite ${SUITES.join("|")}|all] [--split dev|test|all]
@@ -63,7 +65,7 @@ async function main(): Promise<number> {
   const data = await loadBench(BENCH_ROOT, BENCH_NOW);
   const rankingSuites = suites.some((s) => s === "retrieval" || s === "stale");
   const wantsDense = rankingSuites && systemNames.some((n) => n === "dense" || n === "hybrid" || n === "hybrid+rerank");
-  const wantsEmbedder = (wantsDense || suites.includes("consolidate")) && !values["no-embed"];
+  const wantsEmbedder = (wantsDense || suites.includes("consolidate") || suites.includes("ingest")) && !values["no-embed"];
   let embedded: Embedded | undefined;
   if (wantsEmbedder) {
     console.error(`embedding ${data.docs.length} lines (cache: ${join(DEFAULT_CACHE_DIR, "embeddings")}) ...`);
@@ -101,6 +103,10 @@ async function main(): Promise<number> {
   }
   if (suites.includes("consolidate")) {
     report.consolidate = await runConsolidate(data.snapshot, data.consolidate, BENCH_NOW, embedded?.deps.embedder);
+  }
+  if (suites.includes("ingest")) {
+    const ingestBench = await loadIngestBench(BENCH_ROOT, data.snapshot, splits);
+    report.ingest = await runIngest(ingestBench, data.snapshot, BENCH_NOW, defaultFns, splits, embedded?.deps);
   }
 
   const markdown = renderMarkdown(report);

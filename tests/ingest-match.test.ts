@@ -1,0 +1,319 @@
+// Ingest matcher (DESIGN 7.11 step 3): duplicate, update, contradiction and new, with reasons,
+// confidences and target files, on a small hand-made Snoozly memory.
+import { describe, expect, it } from "vitest";
+import { buildCorpus } from "../src/core/retrieval/index.ts";
+import {
+  DUPLICATE_DENSE,
+  DUPLICATE_LEXICAL,
+  INBOX_PATH,
+  matchCandidates,
+  shortDate,
+  SUBJECT_SAME,
+  SUBJECT_UNSURE,
+} from "../src/core/ingest/match.ts";
+import type { Candidate, Match } from "../src/core/ingest/types.ts";
+import type { EmbedKind, Embedder, Snapshot, StoredFile } from "../src/core/types.ts";
+import { InMemoryVectorIndex } from "../src/store/index/local.ts";
+import { syncIndex } from "../src/store/index/sync.ts";
+
+const NOW = new Date("2026-12-01T12:00:00Z");
+
+function file(path: string, aliases: string[], body: string[]): StoredFile {
+  const name = path.split("/").pop()!.replace(/\.md$/, "");
+  const content = `---\nname: ${name}\ndescription: Test file.\naliases: [${aliases.join(", ")}]\nsources: [t]\n---\n${body.join("\n")}\n`;
+  return { path, content, version: `v-${path}` };
+}
+
+const FILES: StoredFile[] = [
+  file("areas/sales-partnerships.md", ["sales", "partnerships", "BD"], [
+    "- [stated] Wellway has about 600 stores across the UK. <!-- by:t at:2026-02-24 -->",
+    "- [stated] Loftrest pays £4 for each card that is activated. <!-- by:t at:2026-03-18 -->",
+    "- [stated] Imogen Walsh is head of brand at Loftrest. <!-- by:t at:2026-03-18 -->",
+    "- [stated] The Loftrest contract renews every January. <!-- by:t at:2026-03-18 -->",
+  ]),
+  file("projects/wellway-pilot/profile.md", ["Wellway pilot", "Wellway"], [
+    "- [stated] The Wellway pilot is live in 85 stores. <!-- by:t at:2026-10-19 key:wellway-pilot.store-count -->",
+    "- [observed] The activation rate is 9.8 percent of codes issued. <!-- by:t at:2026-10-19 -->",
+  ]),
+  file("projects/wellway-pilot/topics/store-rollout.md", ["store rollout", "rollout waves"], [
+    "- [stated] Wave 3 added 45 stores across Scotland and the Midlands. <!-- by:t at:2026-10-19 -->",
+  ]),
+  file("projects/app-v2-launch/profile.md", ["app v2", "v2"], [
+    "- [stated] App v2 launches on 9 February 2027, after the clinical sign-off. <!-- by:t at:2026-10-27 -->",
+  ]),
+  file("areas/hiring.md", ["hiring", "HR"], [
+    "- [stated] A second iOS engineer will start in October 2026. <!-- by:t at:2026-04-08 -->",
+    "- [stated] The second iOS engineer starts on 11 January 2027. <!-- by:t at:2026-11-12 -->",
+    "- [stated] Tom Reyes is not on the support rota. <!-- by:t at:2026-06-01 -->",
+    "- Payroll runs on day 25 of each month. <!-- by:t at:2026-01-01 -->",
+    "- [stated] The studio has 12 desks.",
+    "",
+    "## History",
+    "- [stated] The founding team met in a Hackney garage with 3 sofas. <!-- by:t at:2024-03-01 -->",
+  ]),
+  file("topics/leave-policy.md", ["leave", "holiday"], ["- [stated] Staff get 25 days of annual leave. <!-- by:t at:2026-01-05 -->"]),
+  file("topics/product-analytics.md", [], ["- [stated] Members can download their sleep score as a spreadsheet. <!-- by:t at:2026-05-01 -->"]),
+  // Not memory: an eval report that says exactly what a candidate says. It must never be matched or targeted.
+  { path: "evals/reports/2026-w48.md", content: "- [observed] The kettle in the office is broken.\n", version: "v-e" },
+];
+const SNAPSHOT: Snapshot = { head: "match-test", files: FILES };
+
+function cand(text: string, opts: Partial<Candidate> & { label?: string } = {}): Candidate {
+  const { label, ...rest } = opts;
+  return {
+    text,
+    provenance: "stated",
+    source: "note/test-note",
+    asOf: "2026-11-20",
+    origin: { part: "section", label: label ?? "Notes", quote: text },
+    ...rest,
+  };
+}
+
+async function one(c: Candidate, snapshot: Snapshot = SNAPSHOT): Promise<Match> {
+  const [m] = await matchCandidates([c], snapshot, { now: NOW });
+  return m!;
+}
+
+describe("matchCandidates: duplicates", () => {
+  it("finds a near-identical line by wording", async () => {
+    const m = await one(cand("Wellway has about 600 stores across the UK"));
+    expect(m.class).toBe("duplicate");
+    expect(m.memory).toMatchObject({ path: "areas/sales-partnerships.md", line: 7, text: "Wellway has about 600 stores across the UK." });
+    expect(m.confidence).toBeGreaterThanOrEqual(DUPLICATE_LEXICAL);
+    expect(m.reason).toBe("Memory already says this (areas/sales-partnerships.md:7, written 24 Feb 2026).");
+    expect(m.targetPath).toBeUndefined();
+  });
+
+  it("finds a restatement by its identifying value and a shared word", async () => {
+    const m = await one(cand("Launch is still 9 February 2027"));
+    expect(m.class).toBe("duplicate");
+    expect(m.memory?.path).toBe("projects/app-v2-launch/profile.md");
+  });
+
+  it("treats a partial date as the same date (14 September and 14 September 2026)", async () => {
+    const snap: Snapshot = { head: "p", files: [file("areas/marketing.md", [], ["- [stated] The Loftrest card gives 6 months of free Premium from 14 September 2026. <!-- by:t at:2026-09-14 -->"])] };
+    const m = await one(cand("The Loftrest card still gives 6 months of free Premium since 14 September"), snap);
+    expect(m.class).toBe("duplicate");
+  });
+
+  it("is never a duplicate when a value differs, however alike the words", async () => {
+    const m = await one(cand("Wellway has about 650 stores across the UK"));
+    expect(m.class).not.toBe("duplicate");
+  });
+});
+
+describe("matchCandidates: updates and contradictions", () => {
+  it("proposes an update when the note is newer and the value changed, with a reason a founder can read", async () => {
+    const m = await one(cand("The Wellway pilot is now live in 110 stores"));
+    expect(m.class).toBe("update");
+    expect(m.memory).toMatchObject({ path: "projects/wellway-pilot/profile.md", line: 7, key: "wellway-pilot.store-count", at: "2026-10-19" });
+    expect(m.reason).toContain("Memory says 85 stores (projects/wellway-pilot/profile.md:7, written 19 Oct 2026); the note from 20 Nov 2026 says 110 stores.");
+    expect(m.reason).toContain("The note is newer");
+    expect(m.confidence).toBeGreaterThanOrEqual(SUBJECT_SAME);
+  });
+
+  it("reads 'from X to Y': the old value matching memory makes a confident update", async () => {
+    const m = await one(cand("The Loftrest fee rises from £4 to £4.50 for each activated card", { asOf: "2026-11-24" }));
+    expect(m.class).toBe("update");
+    expect(m.memory?.text).toContain("Loftrest pays £4");
+    expect(m.reason).toContain("Memory says £4 (");
+    expect(m.reason).toContain("says £4.50.");
+    expect(m.confidence).toBeGreaterThan(0.7);
+  });
+
+  it("flags a contradiction when the note is from the same day as the memory line", async () => {
+    const m = await one(cand("The Wellway pilot is live in 110 stores", { asOf: "2026-10-19" }));
+    expect(m.class).toBe("contradiction");
+    expect(m.reason).toContain("The note is from the same day, so a person should decide which is right.");
+  });
+
+  it("flags a contradiction when the note is older than the memory line", async () => {
+    const m = await one(cand("The Wellway pilot is live in 110 stores", { asOf: "2026-09-01" }));
+    expect(m.class).toBe("contradiction");
+    expect(m.reason).toContain("The note is older");
+  });
+
+  it("flags an uncertain subject match as a contradiction with a confidence below the update bar", async () => {
+    const m = await one(cand("The pilot team audited shelf space in 110 stores"));
+    expect(m.class).toBe("contradiction");
+    expect(m.confidence).toBeGreaterThanOrEqual(SUBJECT_UNSURE);
+    expect(m.confidence).toBeLessThan(SUBJECT_SAME);
+    expect(m.reason).toContain("the match is uncertain");
+  });
+
+  it("treats a flipped negation as a disagreement", async () => {
+    const m = await one(cand("Tom Reyes is on the support rota"));
+    expect(m.class).toBe("update");
+    expect(m.memory?.text).toBe("Tom Reyes is not on the support rota.");
+    expect(m.reason).toContain("memory says it is not so and the note says it is");
+  });
+
+  it("supersedes the newest of several lines about the same subject", async () => {
+    const m = await one(cand("The second iOS engineer's start moved to 18 January 2027", { asOf: "2026-11-26" }));
+    expect(m.class).toBe("update");
+    expect(m.memory?.text).toBe("The second iOS engineer starts on 11 January 2027.");
+    expect(m.reason).toContain("Memory says 11 January 2027");
+  });
+
+  it("cannot update an untagged line or an undated one: both go to a person", async () => {
+    const untagged = await one(cand("Payroll now runs on day 28 of each month"));
+    expect(untagged.class).toBe("contradiction");
+    expect(untagged.reason).toContain("no provenance tag");
+    const undated = await one(cand("The studio now has 16 desks"));
+    expect(undated.class).toBe("contradiction");
+    expect(undated.reason).toContain("no date");
+    expect(undated.reason).toContain("undated");
+  });
+
+  it("never updates or contradicts a line in a History section", async () => {
+    const m = await one(cand("The founding team met in a Hackney garage with 5 sofas"));
+    expect(m.class).toBe("new");
+  });
+
+  it("only compares like with like: a percentage never contradicts a price", async () => {
+    const m = await one(cand("Loftrest card activation is running at 14 percent", { asOf: "2026-11-24" }));
+    expect(m.class).toBe("new");
+  });
+
+  it("keeps facts about different companies apart, however alike the wording", async () => {
+    const m = await one(cand("Loftrest card activation rate is 14 percent of codes issued", { asOf: "2026-11-24" }));
+    expect(m.class).toBe("new");
+    expect(m.memory).toBeUndefined();
+  });
+
+  it("matches only current lines: a superseded value is not a duplicate", async () => {
+    const snap: Snapshot = {
+      head: "s",
+      files: [
+        file("areas/finance.md", [], [
+          "- [stated] Monthly burn is £80,000. <!-- by:t at:2026-01-10 key:finance.burn from:2026-01-10 until:2026-06-01 superseded_by:Laaaaaaaa -->",
+          "- [stated] Monthly burn is £95,000. <!-- by:t at:2026-06-01 id:Laaaaaaaa key:finance.burn from:2026-06-01 supersedes:L00000000 -->",
+        ]),
+      ],
+    };
+    const m = await one(cand("Monthly burn is £80,000"), snap);
+    expect(m.class).toBe("update");
+    expect(m.memory?.text).toBe("Monthly burn is £95,000.");
+  });
+});
+
+describe("matchCandidates: new facts and their files", () => {
+  it("files a new fact under the most specific file it names", async () => {
+    const deep = await one(cand("The Wellway store rollout reached Wales in November"));
+    expect(deep).toMatchObject({ class: "new", targetPath: "projects/wellway-pilot/topics/store-rollout.md" });
+    expect(deep.reason).toContain('because it mentions "store-rollout".');
+    const profile = await one(cand("Wellway asked for weekly shelf photos"));
+    expect(profile.targetPath).toBe("projects/wellway-pilot/profile.md");
+  });
+
+  it("uses the files that already talk about the people it names", async () => {
+    const m = await one(cand("Imogen Walsh prefers calls on Tuesdays"));
+    expect(m).toMatchObject({ class: "new", targetPath: "areas/sales-partnerships.md" });
+    expect(m.reason).toContain("where memory already talks about the people or things it names");
+  });
+
+  it("uses the closest lines before an ordinary-word alias", async () => {
+    // "leave" is an alias of the leave policy, but the closest lines are the hiring plan's.
+    const m = await one(cand("The second iOS engineer will leave the onboarding buddy scheme"));
+    expect(m.class).toBe("new");
+    expect(m.targetPath).toBe("areas/hiring.md");
+  });
+
+  it("falls back to an ordinary-word alias, then to the inbox", async () => {
+    const alias = await one(cand("Holiday requests need two weeks notice"));
+    expect(alias.targetPath).toBe("topics/leave-policy.md");
+    const inbox = await one(cand("The kettle in the office is broken"));
+    expect(inbox).toMatchObject({ class: "new", targetPath: INBOX_PATH });
+    expect(inbox.reason).toContain("No file fits");
+  });
+
+  it("never matches or targets anything under evals/", async () => {
+    const m = await one(cand("The kettle in the office is broken"));
+    expect(m.memory).toBeUndefined();
+    expect(m.targetPath?.startsWith("evals/")).toBe(false);
+  });
+
+  it("gives a confidence between 0 and 1 and keeps candidate order", async () => {
+    const out = await matchCandidates(
+      [cand("The kettle in the office is broken"), cand("Wellway has about 600 stores across the UK"), cand("The Wellway pilot is now live in 110 stores")],
+      SNAPSHOT,
+      { now: NOW },
+    );
+    expect(out.map((m) => m.class)).toEqual(["new", "duplicate", "update"]);
+    for (const m of out) {
+      expect(m.confidence).toBeGreaterThanOrEqual(0);
+      expect(m.confidence).toBeLessThanOrEqual(1);
+    }
+    expect(await matchCandidates([], SNAPSHOT, { now: NOW })).toEqual([]);
+  });
+
+  it("handles an empty memory", async () => {
+    const m = await one(cand("Wellway has about 600 stores"), { head: "empty", files: [] });
+    expect(m).toMatchObject({ class: "new", targetPath: INBOX_PATH });
+  });
+});
+
+/**
+ * An embedder that knows two phrasings mean the same: words in one synonym group share a bucket, so
+ * "download the sleep score as a spreadsheet" and "export the rest rating as a CSV file" embed alike
+ * although they share almost no words.
+ */
+class SynonymEmbedder implements Embedder {
+  readonly model = "test/synonyms";
+  readonly dimensions = 16;
+  private readonly groups = [
+    ["download", "export", "downloads", "exports"],
+    ["sleep", "rest"],
+    ["score", "rating"],
+    ["spreadsheet", "csv", "file"],
+    ["members", "users", "customers"],
+  ];
+
+  async embed(texts: string[], _kind: EmbedKind): Promise<Float32Array[]> {
+    return texts.map((t) => {
+      const v = new Float32Array(this.dimensions);
+      for (const w of t.toLowerCase().match(/[a-z]+/g) ?? []) {
+        const g = this.groups.findIndex((words) => words.includes(w));
+        if (g >= 0) v[g] = (v[g] ?? 0) + 1;
+      }
+      const norm = Math.hypot(...v) || 1;
+      return v.map((x) => x / norm);
+    });
+  }
+}
+
+describe("matchCandidates: hybrid retrieval", () => {
+  async function deps() {
+    const embedder = new SynonymEmbedder();
+    const index = new InMemoryVectorIndex();
+    await syncIndex(buildCorpus(SNAPSHOT, NOW), embedder, index);
+    return { embedder, index };
+  }
+  const paraphrase = "Users can export their rest rating as a CSV file";
+
+  it("finds a paraphrased duplicate by meaning when an embedder is configured", async () => {
+    const [m] = await matchCandidates([cand(paraphrase)], SNAPSHOT, { now: NOW, deps: await deps() });
+    expect(m?.class).toBe("duplicate");
+    expect(m?.memory?.text).toBe("Members can download their sleep score as a spreadsheet.");
+    expect(m?.confidence).toBeGreaterThanOrEqual(DUPLICATE_DENSE);
+  });
+
+  it("calls the same paraphrase new without the embedder (lexical only)", async () => {
+    const [m] = await matchCandidates([cand(paraphrase)], SNAPSHOT, { now: NOW });
+    expect(m?.class).toBe("new");
+  });
+
+  it("does not let meaning alone hide a fact that adds a value", async () => {
+    const [m] = await matchCandidates([cand("Users can export their rest rating as a CSV file since 3 March 2026")], SNAPSHOT, { now: NOW, deps: await deps() });
+    expect(m?.class).toBe("new");
+  });
+});
+
+describe("shortDate", () => {
+  it("writes ISO dates the way a reviewer reads them", () => {
+    expect(shortDate("2026-10-19")).toBe("19 Oct 2026");
+    expect(shortDate("2027-01-01")).toBe("1 Jan 2027");
+    expect(shortDate("next week")).toBe("next week");
+  });
+});

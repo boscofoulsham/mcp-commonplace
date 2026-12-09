@@ -1,19 +1,19 @@
 # markscheme suite for the mcp-commonplace v2 benchmark (markscheme v1 format).
-# One case per check in bench/thresholds.json: 13 floors (regression guards) and 8 targets (where we
+# One case per check in bench/thresholds.json: 19 floors (regression guards) and 10 targets (where we
 # want to be). Each case runs `node bench/markscheme-case.ts`, which reads bench/results/latest.json
 # (written first by `npm run bench -- --split test`) and prints PASS or FAIL for a floor, MET, MISSED
 # or NOT RUN for a target. Every case has the same two assertions, so each case weighs the same.
 #
-# The badge percentage is the share of these 21 cases that pass: floors held plus targets met. It
-# moves as the system improves or regresses. `threshold` is floors / (floors + targets) = 13 / 21 =
-# 0.619, rounded down to 0.61, so CI passes when every floor holds even if every target is missed,
-# and fails as soon as one floor does (12 / 21 = 0.571). If you add or remove a check, recompute it;
+# The badge percentage is the share of these 29 cases that pass: floors held plus targets met. It
+# moves as the system improves or regresses. `threshold` is floors / (floors + targets) = 19 / 29 =
+# 0.655, rounded down to 0.65, so CI passes when every floor holds even if every target is missed,
+# and fails as soon as one floor does (18 / 29 = 0.620). If you add or remove a check, recompute it;
 # tests/bench-thresholds.test.ts checks it.
 # To change a number, edit bench/thresholds.json only. When markscheme v2 is tagged, the retrieval
 # cases switch to `type: retrieval` (see bench/README.md).
 version: 1
 name: mcp-commonplace-bench
-threshold: 0.61
+threshold: 0.65
 run:
   command: node bench/markscheme-case.ts
   timeout_ms: 30000
@@ -97,6 +97,42 @@ cases:
       - { type: contains, value: "PASS consolidate-conflicts-recall:" }
       - { type: exit-code, value: 0 }
 
+  - id: ingest-extraction-precision
+    input: ingest-extraction-precision
+    assert:
+      - { type: contains, value: "PASS ingest-extraction-precision:" }
+      - { type: exit-code, value: 0 }
+
+  - id: ingest-extraction-recall
+    input: ingest-extraction-recall
+    assert:
+      - { type: contains, value: "PASS ingest-extraction-recall:" }
+      - { type: exit-code, value: 0 }
+
+  - id: ingest-classification-accuracy
+    input: ingest-classification-accuracy
+    assert:
+      - { type: contains, value: "PASS ingest-classification-accuracy:" }
+      - { type: exit-code, value: 0 }
+
+  - id: ingest-provenance-accuracy
+    input: ingest-provenance-accuracy
+    assert:
+      - { type: contains, value: "PASS ingest-provenance-accuracy:" }
+      - { type: exit-code, value: 0 }
+
+  - id: ingest-negatives-leaked
+    input: ingest-negatives-leaked
+    assert:
+      - { type: contains, value: "PASS ingest-negatives-leaked:" }
+      - { type: exit-code, value: 0 }
+
+  - id: ingest-invariant-violations
+    input: ingest-invariant-violations
+    assert:
+      - { type: contains, value: "PASS ingest-invariant-violations:" }
+      - { type: exit-code, value: 0 }
+
   - id: target-hybrid-recall5
     input: target-hybrid-recall5
     assert:
@@ -143,4 +179,16 @@ cases:
     input: target-consolidate-duplicates-recall
     assert:
       - { type: contains, value: "MET target-consolidate-duplicates-recall:" }
+      - { type: exit-code, value: 0 }
+
+  - id: target-ingest-extraction-precision
+    input: target-ingest-extraction-precision
+    assert:
+      - { type: contains, value: "MET target-ingest-extraction-precision:" }
+      - { type: exit-code, value: 0 }
+
+  - id: target-ingest-classification-accuracy
+    input: target-ingest-classification-accuracy
+    assert:
+      - { type: contains, value: "MET target-ingest-classification-accuracy:" }
       - { type: exit-code, value: 0 }

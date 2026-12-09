@@ -1103,6 +1103,7 @@ const memorySupersede = defineTool({
           until: from,
           ...(old.supersedes ? { supersedes: old.supersedes } : {}),
           superseded_by: newId,
+          ...(old.source ? { src: old.source } : {}),
         });
       const replacement =
         indent +
@@ -1112,6 +1113,7 @@ const memorySupersede = defineTool({
           ...(newKey ? { key: newKey } : {}),
           from,
           supersedes: old.id,
+          ...(next.source ? { src: next.source } : {}),
         });
       if (replacement.length > LIMITS.maxLineChars || closed.length > LIMITS.maxLineChars) {
         throw new MemoryError("INVALID_FORMAT", `A fact line would be longer than ${LIMITS.maxLineChars} characters.`, {

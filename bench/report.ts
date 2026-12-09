@@ -1,6 +1,7 @@
 // The benchmark report: one JSON shape (bench/results/latest.json) and its markdown rendering
 // (bench/results/latest.md). The README pastes the markdown; nothing here is hand-edited.
 import type { ConsolidateResult } from "./suites/consolidate.ts";
+import type { IngestResult, IngestScore } from "./suites/ingest.ts";
 import type { PrivacyResult } from "./suites/privacy.ts";
 import type { RetrievalResult, RetrievalRow } from "./suites/retrieval.ts";
 import type { StaleResult, StaleRow } from "./suites/stale.ts";
@@ -29,6 +30,7 @@ export interface BenchReport {
   stale?: StaleResult;
   privacy?: PrivacyResult;
   consolidate?: ConsolidateResult;
+  ingest?: IngestResult;
 }
 
 /** Three decimals, or n/a for a number that could not be measured. */
@@ -130,6 +132,55 @@ function privacySection(p: PrivacyResult): string {
   return out.join("\n");
 }
 
+function ingestSection(r: IngestResult, splits: Split[]): string {
+  const out = [
+    "## Suite 5: ingest",
+    "",
+    "Each fictional note is run through `ingestNote` against the corpus at the bench clock. A gold fact is found when a candidate holds all its key words. A candidate that matches no gold fact, or that is made from a span labelled as not a fact, is a false positive. Classification and provenance are scored over found facts. The invariant counts edits that delete a line or change a fact other than by superseding it. Notes split dev and test by a hash of the file name; only dev was read while building.",
+    "",
+  ];
+  const cell = (s: IngestScore): string[] => [
+    String(s.files),
+    String(s.goldFacts),
+    fmt(s.extraction.precision),
+    fmt(s.extraction.recall),
+    `${s.negatives.leaked}/${s.negatives.total}`,
+    fmt(s.classification.accuracy),
+    fmt(s.provenance.accuracy),
+    String(s.invariant.violations.length),
+  ];
+  const rows: string[][] = [];
+  for (const v of r.variants) {
+    for (const sp of splits) {
+      const s = v.splits[sp];
+      rows.push(s ? [v.variant, sp, ...cell(s)] : [v.variant, sp, ...Array<string>(8).fill("n/a")]);
+    }
+  }
+  out.push(
+    table(["Variant", "Split", "Notes", "Gold facts", "Precision", "Recall", "Negatives leaked", "Class. accuracy", "Provenance accuracy", "Invariant violations"], rows),
+    "",
+  );
+  for (const v of r.variants) {
+    for (const sp of splits) {
+      const s = v.splits[sp];
+      if (!s) continue;
+      out.push(
+        `${v.variant} ${sp}, by class (gold, found, correct):`,
+        "",
+        table(
+          ["Class", "Gold", "Found", "Correct"],
+          (["duplicate", "update", "contradiction", "new"] as const).map((c) => [c, String(s.byClass[c].gold), String(s.byClass[c].found), String(s.byClass[c].correct)]),
+        ),
+        "",
+      );
+      if (s.missed.length > 0) out.push(`Missed (${v.variant} ${sp}): ${s.missed.join("; ")}.`, "");
+      if (s.invariant.violations.length > 0) out.push(`Invariant violations (${v.variant} ${sp}): ${s.invariant.violations.join("; ")}.`, "");
+    }
+    if (v.unavailable) out.push(`${v.variant}: ${v.unavailable}.`, "");
+  }
+  return out.join("\n");
+}
+
 function consolidateSection(c: ConsolidateResult): string {
   const rows: string[][] = [];
   for (const v of c.variants) {
@@ -179,5 +230,6 @@ export function renderMarkdown(report: BenchReport): string {
   if (report.stale) out.push(staleSection(report.stale, m.splits));
   if (report.privacy) out.push(privacySection(report.privacy));
   if (report.consolidate) out.push(consolidateSection(report.consolidate));
+  if (report.ingest) out.push(ingestSection(report.ingest, m.splits));
   return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }

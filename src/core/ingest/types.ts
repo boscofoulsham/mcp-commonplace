@@ -28,7 +28,7 @@ export interface TranscriptTurn {
 /** Every input format is parsed into this one shape; extraction only ever sees a NoteDoc. */
 export interface NoteDoc {
   format: NoteFormat;
-  /** Stable source id used in the `src:` metadata: "granola/<note id>" or "note/<slug of the file name>". */
+  /** Stable source id used in the `src:` metadata: "granola/<note id, lower-cased, '_' as '-'>" or "note/<slug of the file name>". */
   sourceId: string;
   title: string;
   /** YYYY-MM-DD the note was written or the meeting happened. */

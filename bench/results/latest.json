@@ -1,7 +1,7 @@
 {
   "meta": {
-    "date": "2026-12-09T13:00:55.060Z",
-    "commit": "f5658cb7723cab04cc43f7335ae117c5ec109401",
+    "date": "2026-12-09T13:42:42.917Z",
+    "commit": "5ffebcea0c0a3aa55dd69cdd8031b7b3267afdcc",
     "embedder": "Xenova/bge-small-en-v1.5",
     "reranker": "Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)",
     "node": "v22.23.5",
@@ -1088,6 +1088,264 @@
           "fn": 9,
           "precision": 0.6666666666666666,
           "recall": 0.18181818181818182
+        }
+      }
+    ]
+  },
+  "ingest": {
+    "variants": [
+      {
+        "variant": "lexical",
+        "splits": {
+          "dev": {
+            "files": 3,
+            "goldFacts": 13,
+            "candidates": 13,
+            "extraction": {
+              "tp": 13,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1,
+              "recall": 1
+            },
+            "negatives": {
+              "total": 9,
+              "leaked": 0
+            },
+            "classification": {
+              "found": 13,
+              "correct": 13,
+              "accuracy": 1
+            },
+            "provenance": {
+              "found": 13,
+              "correct": 13,
+              "accuracy": 1
+            },
+            "byClass": {
+              "duplicate": {
+                "gold": 6,
+                "found": 6,
+                "correct": 6
+              },
+              "update": {
+                "gold": 3,
+                "found": 3,
+                "correct": 3
+              },
+              "contradiction": {
+                "gold": 0,
+                "found": 0,
+                "correct": 0
+              },
+              "new": {
+                "gold": 4,
+                "found": 4,
+                "correct": 4
+              }
+            },
+            "newTarget": {
+              "found": 4,
+              "correct": 3,
+              "accuracy": 0.75
+            },
+            "invariant": {
+              "checked": 3,
+              "violations": []
+            },
+            "missed": []
+          },
+          "test": {
+            "files": 7,
+            "goldFacts": 32,
+            "candidates": 50,
+            "extraction": {
+              "tp": 28,
+              "fp": 22,
+              "fn": 5,
+              "precision": 0.56,
+              "recall": 0.84375
+            },
+            "negatives": {
+              "total": 22,
+              "leaked": 2
+            },
+            "classification": {
+              "found": 27,
+              "correct": 14,
+              "accuracy": 0.5185185185185185
+            },
+            "provenance": {
+              "found": 27,
+              "correct": 25,
+              "accuracy": 0.9259259259259259
+            },
+            "byClass": {
+              "duplicate": {
+                "gold": 6,
+                "found": 5,
+                "correct": 2
+              },
+              "update": {
+                "gold": 9,
+                "found": 9,
+                "correct": 4
+              },
+              "contradiction": {
+                "gold": 6,
+                "found": 6,
+                "correct": 3
+              },
+              "new": {
+                "gold": 11,
+                "found": 7,
+                "correct": 5
+              }
+            },
+            "newTarget": {
+              "found": 7,
+              "correct": 2,
+              "accuracy": 0.2857142857142857
+            },
+            "invariant": {
+              "checked": 7,
+              "violations": []
+            },
+            "missed": [
+              "04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension",
+              "07-support-catchup-transcript-2026-11-30.txt: Support runs a three week in-app chat trial from 11 January 2027",
+              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android",
+              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 fixes the failed purchase restore bug for users who upgraded from older iOS versions",
+              "09-decision-sleep-coach-pricing.md: Partner codes unlock Premium only and do not include Sleep Coach"
+            ]
+          }
+        }
+      },
+      {
+        "variant": "hybrid",
+        "splits": {
+          "dev": {
+            "files": 3,
+            "goldFacts": 13,
+            "candidates": 13,
+            "extraction": {
+              "tp": 13,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1,
+              "recall": 1
+            },
+            "negatives": {
+              "total": 9,
+              "leaked": 0
+            },
+            "classification": {
+              "found": 13,
+              "correct": 13,
+              "accuracy": 1
+            },
+            "provenance": {
+              "found": 13,
+              "correct": 13,
+              "accuracy": 1
+            },
+            "byClass": {
+              "duplicate": {
+                "gold": 6,
+                "found": 6,
+                "correct": 6
+              },
+              "update": {
+                "gold": 3,
+                "found": 3,
+                "correct": 3
+              },
+              "contradiction": {
+                "gold": 0,
+                "found": 0,
+                "correct": 0
+              },
+              "new": {
+                "gold": 4,
+                "found": 4,
+                "correct": 4
+              }
+            },
+            "newTarget": {
+              "found": 4,
+              "correct": 3,
+              "accuracy": 0.75
+            },
+            "invariant": {
+              "checked": 3,
+              "violations": []
+            },
+            "missed": []
+          },
+          "test": {
+            "files": 7,
+            "goldFacts": 32,
+            "candidates": 50,
+            "extraction": {
+              "tp": 28,
+              "fp": 22,
+              "fn": 5,
+              "precision": 0.56,
+              "recall": 0.84375
+            },
+            "negatives": {
+              "total": 22,
+              "leaked": 2
+            },
+            "classification": {
+              "found": 27,
+              "correct": 15,
+              "accuracy": 0.5555555555555556
+            },
+            "provenance": {
+              "found": 27,
+              "correct": 25,
+              "accuracy": 0.9259259259259259
+            },
+            "byClass": {
+              "duplicate": {
+                "gold": 6,
+                "found": 5,
+                "correct": 2
+              },
+              "update": {
+                "gold": 9,
+                "found": 9,
+                "correct": 5
+              },
+              "contradiction": {
+                "gold": 6,
+                "found": 6,
+                "correct": 3
+              },
+              "new": {
+                "gold": 11,
+                "found": 7,
+                "correct": 5
+              }
+            },
+            "newTarget": {
+              "found": 7,
+              "correct": 2,
+              "accuracy": 0.2857142857142857
+            },
+            "invariant": {
+              "checked": 7,
+              "violations": []
+            },
+            "missed": [
+              "04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension",
+              "07-support-catchup-transcript-2026-11-30.txt: Support runs a three week in-app chat trial from 11 January 2027",
+              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android",
+              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 fixes the failed purchase restore bug for users who upgraded from older iOS versions",
+              "09-decision-sleep-coach-pricing.md: Partner codes unlock Premium only and do not include Sleep Coach"
+            ]
+          }
         }
       }
     ]

@@ -102,7 +102,7 @@ const META_PATTERNS: Record<keyof FactMeta, RegExp> = {
   until: new RegExp(`(?:^|\\s)until:\\s*(${DATE})(?![\\w-])`),
   supersedes: /(?:^|\s)supersedes:\s*(L[0-9a-z]{4,16}(?:-\d{1,4})?)(?![\w-])/,
   superseded_by: /(?:^|\s)superseded_by:\s*(L[0-9a-z]{4,16}(?:-\d{1,4})?)(?![\w-])/,
-  src: /(?:^|\s)src:\s*([a-z0-9][a-z0-9._/:-]{0,119})(?![\w-])/,
+  src: /(?:^|\s)src:\s*([A-Za-z0-9][A-Za-z0-9._/:-]{0,119})(?![\w-])/,
 };
 export const META_KEYS = Object.keys(META_PATTERNS) as (keyof FactMeta)[];
 

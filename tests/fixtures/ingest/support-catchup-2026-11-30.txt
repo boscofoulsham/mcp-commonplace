@@ -1,0 +1,9 @@
+Support catch-up
+Date: 30 Nov 2026
+Owner: Alex Example
+
+[00:00:04] Me: Morning Hana, thanks for joining.
+[00:00:09] Them: Morning! Quick one from me.
+[00:00:15] Them: The weekend queue peaked at 140 tickets,
+most of them about the widget sync bug.
+[00:01:02] Me: Understood. We moved first replies to a four hour target last week.

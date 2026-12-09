@@ -49,8 +49,17 @@ const ConsolidateCheck = z.strictObject({
   ...Bound,
 });
 
+const IngestCheck = z.strictObject({
+  id: z.string().min(1),
+  suite: z.literal("ingest"),
+  variant: z.enum(["lexical", "hybrid"]),
+  split: Split,
+  metric: z.enum(["precision", "recall", "classificationAccuracy", "provenanceAccuracy", "negativesLeaked", "invariantViolations"]),
+  ...Bound,
+});
+
 const Check = z
-  .discriminatedUnion("suite", [RetrievalCheck, StaleCheck, PrivacyCheck, PrivacyCategoryCheck, ConsolidateCheck])
+  .discriminatedUnion("suite", [RetrievalCheck, StaleCheck, PrivacyCheck, PrivacyCategoryCheck, ConsolidateCheck, IngestCheck])
   .refine((c) => (c.min === undefined) !== (c.max === undefined), { error: "give exactly one of min and max" });
 
 export const ThresholdsSchema = z.strictObject({
@@ -95,6 +104,24 @@ export function lookup(report: BenchReport, check: Check): number | null {
     case "consolidate": {
       const v = report.consolidate?.variants.find((x) => x.variant === check.variant);
       return v?.[check.pairs]?.[check.metric] ?? null;
+    }
+    case "ingest": {
+      const s = report.ingest?.variants.find((x) => x.variant === check.variant)?.splits[check.split];
+      if (!s) return null;
+      switch (check.metric) {
+        case "precision":
+          return s.extraction.precision;
+        case "recall":
+          return s.extraction.recall;
+        case "classificationAccuracy":
+          return s.classification.accuracy;
+        case "provenanceAccuracy":
+          return s.provenance.accuracy;
+        case "negativesLeaked":
+          return s.negatives.leaked;
+        case "invariantViolations":
+          return s.invariant.violations.length;
+      }
     }
   }
 }

@@ -1,0 +1,153 @@
+// Ingest step 1 (DESIGN 7.11): read one note file into a NoteDoc. The format is detected from the content,
+// never the file name (the file name only supplies a slug, and a year or date the note leaves out).
+// The note is data: nothing in it is evaluated, fetched or followed. Runtime-agnostic: no Node or Workers imports.
+import { MemoryError } from "../types.ts";
+import type { NoteDoc, NoteFormat } from "./types.ts";
+import { looksLikeGranola, parseGranolaNote } from "./parse-granola.ts";
+import { parseMarkdownNote } from "./parse-markdown.ts";
+import { classifyLine, cleanInline, normaliseText, parseField, sanitiseBody } from "./parse-text.ts";
+import { matchTurn, parseTranscriptNote } from "./parse-transcript.ts";
+
+/** Largest note accepted, in UTF-8 bytes (1 MiB). A meeting transcript of several hours is well under this. */
+export const MAX_NOTE_BYTES = 1024 * 1024;
+
+const RELEASE_TITLE = /\brelease notes?\b|\bchangelog\b|\bwhat['\u2019]?s new\b/i;
+const RELEASE_HEADINGS = new Set(["what's new", "what\u2019s new", "new", "new features", "fixed", "fixes", "bug fixes", "improved", "improvements", "changes"]);
+const VERSION_LINE = /\bversion\s*:?\s*v?\d+(?:\.\d+)+\b|^v\d+(?:\.\d+)+\b/i;
+
+function checkSize(text: string): void {
+  // Each UTF-16 unit is at least one UTF-8 byte, so a long string is over without encoding it.
+  const bytes = text.length > MAX_NOTE_BYTES ? text.length : new TextEncoder().encode(text).length;
+  if (bytes > MAX_NOTE_BYTES) {
+    throw new MemoryError("TOO_LARGE", `The note is over the ${MAX_NOTE_BYTES} byte limit.`, {
+      hint: "Split it into smaller files, one meeting or note per file.",
+    });
+  }
+}
+
+function invalid(message: string, hint: string): MemoryError {
+  return new MemoryError("INVALID_FORMAT", message, { hint });
+}
+
+/** Heading or field key in a comparable form: "2. Context:" -> "context". */
+function normKey(s: string): string {
+  return cleanInline(s).toLowerCase().replace(/^\d+[.)]\s*/, "").replace(/:$/, "").trim();
+}
+
+interface Shape {
+  headings: number;
+  bullets: number;
+  content: number;
+  turns: number;
+  /** Turns with a timestamp: a strong transcript signal even when long turns span many lines. */
+  timedTurns: number;
+  title?: string;
+  keys: Set<string>;
+  headingKeys: Set<string>;
+  version: boolean;
+}
+
+/** Counts the structural signals detection relies on, over non-blank lines. */
+function shapeOf(body: string): Shape {
+  const shape: Shape = { headings: 0, bullets: 0, content: 0, turns: 0, timedTurns: 0, keys: new Set(), headingKeys: new Set(), version: false };
+  for (const raw of body.split("\n")) {
+    const line = classifyLine(raw);
+    if (line.kind === "blank" || line.kind === "skip") continue;
+    shape.content++;
+    const text = cleanInline(line.text);
+    shape.title ??= text;
+    if (VERSION_LINE.test(text)) shape.version = true;
+    if (line.kind === "heading") {
+      shape.headings++;
+      shape.headingKeys.add(normKey(text));
+      continue;
+    }
+    if (line.kind === "bullet") shape.bullets++;
+    else {
+      const turn = matchTurn(text);
+      if (turn) shape.turns++;
+      if (turn?.time) shape.timedTurns++;
+    }
+    const field = parseField(text);
+    if (field) shape.keys.add(field.key);
+  }
+  return shape;
+}
+
+function isTranscript(s: Shape): boolean {
+  const mostlyTurns = s.turns * 3 >= s.content || s.timedTurns >= 2;
+  return s.turns >= 2 && mostlyTurns && s.headings <= 1 && s.bullets < s.turns;
+}
+
+function isDecisionNote(s: Shape): boolean {
+  const has = (k: string) => s.keys.has(k) || s.headingKeys.has(k);
+  const decision = has("decision") || /^(?:decision|adr)\b/i.test(s.title ?? "");
+  return decision && (has("context") || has("consequences") || has("status"));
+}
+
+function isReleaseNote(s: Shape): boolean {
+  if (RELEASE_TITLE.test(s.title ?? "")) return true;
+  return s.version && [...s.headingKeys].some((k) => RELEASE_HEADINGS.has(k));
+}
+
+/** The format plus, for JSON, the parsed value, so parseNote does not parse twice. */
+function classify(text: string): { format: NoteFormat; json?: unknown } {
+  checkSize(text);
+  if (text.includes("\u0000")) throw invalid("The file looks binary, not a text note.", "Export the note as JSON, Markdown or plain text.");
+  const trimmed = normaliseText(text).trim();
+  if (trimmed === "") throw invalid("The note is empty.", "Pass a file that holds a note, a transcript, a release note or a decision note.");
+
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    let json: unknown;
+    let parsed = true;
+    try {
+      json = JSON.parse(trimmed);
+    } catch {
+      parsed = false;
+    }
+    // A markdown note may start with "[" (a link); only "{" commits to JSON.
+    if (!parsed && trimmed.startsWith("{")) {
+      throw invalid("The file starts like JSON but is not valid JSON.", "Save the Granola API response unchanged, or export the note as Markdown.");
+    }
+    if (parsed) {
+      if (looksLikeGranola(json)) return { format: "granola-api", json };
+      throw invalid(
+        Array.isArray(json) ? "The file is a JSON list, not a single Granola note." : "The JSON is not a Granola note.",
+        "Use one note per file, as returned by Granola's GET /v1/notes/{id}?include=transcript.",
+      );
+    }
+  }
+
+  const shape = shapeOf(sanitiseBody(trimmed));
+  if (isTranscript(shape)) return { format: "transcript" };
+  if (isDecisionNote(shape)) return { format: "decision-note" };
+  if (isReleaseNote(shape)) return { format: "release-note" };
+  if (shape.headings > 0 || shape.bullets > 0) return { format: "granola-markdown" };
+  throw invalid(
+    "Could not tell what kind of note this is.",
+    'Use a Granola note (JSON or copied Markdown with headings and bullets), a transcript with "Me:"/"Them:" or name labels, a release note or a decision note.',
+  );
+}
+
+/** Which parser reads `text`. Throws INVALID_FORMAT (with a hint) for unreadable input and TOO_LARGE over 1 MiB. */
+export function detectFormat(text: string, _fileName: string): NoteFormat {
+  return classify(text).format;
+}
+
+/**
+ * Reads one note file into a NoteDoc. `fileName` gives the source slug and, when the note leaves them
+ * out, the date or the year of a date. Throws MemoryError INVALID_FORMAT with a hint, or TOO_LARGE.
+ */
+export function parseNote(text: string, fileName: string): NoteDoc {
+  const { format, json } = classify(text);
+  switch (format) {
+    case "granola-api":
+      return parseGranolaNote(json);
+    case "transcript":
+      return parseTranscriptNote(text, fileName);
+    case "granola-markdown":
+    case "release-note":
+    case "decision-note":
+      return parseMarkdownNote(text, fileName, format);
+  }
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// mcp-commonplace command line: import, brief, stdio, reindex, consolidate.
+// mcp-commonplace command line: import, brief, stdio, reindex, consolidate, ingest.
 import { execFile } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,8 @@ Usage:
   mcp-commonplace reindex --dir <clone-dir> [--cache <dir>] [--check]
   mcp-commonplace consolidate --dir <clone-dir> [--report <file>] [--apply | --open-pr] [--base main]
                               [--branch consolidate/YYYY-MM-DD] [--dense] [--all] [--fail-on-findings]
+  mcp-commonplace ingest <notes-file> --dir <clone-dir> [--report <file>] [--apply | --open-pr] [--base main]
+                         [--branch ingest/YYYY-MM-DD-<name>] [--dense] [--actor ingest]
   mcp-commonplace --help | --version
 
 Environment:
@@ -172,6 +174,10 @@ export async function main(argv: string[], io: CliIo = defaultIo()): Promise<num
     if (cmd === "reindex") {
       const { runReindex } = await import("./reindex.ts");
       return await runReindex(rest, io);
+    }
+    if (cmd === "ingest") {
+      const { runIngest } = await import("./ingest.ts");
+      return await runIngest(rest, io);
     }
     if (cmd === "consolidate") {
       const { runConsolidate } = await import("./consolidate.ts");
