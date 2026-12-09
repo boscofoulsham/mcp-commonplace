@@ -12,14 +12,14 @@ Claude on a personal account, Claude on a work account, Claude Code and Grok eac
 
 ## v2 against v1, measured
 
-On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable lines, written blind to the search code), 81 held-out queries an agent would really send. The queries split 30% dev and 70% test by a hash of their id; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed.
+On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable lines, written blind to the search code), 81 held-out queries an agent would really send. The queries split 30% dev and 70% test by a hash of their id; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. One target scores rerank, which is opt-in on the Worker.
 
 | Search (test split, 81 queries) | recall@5 | MRR | nDCG@10 |
 |---|---|---|---|
 | v1: weighted token overlap | 0.469 | 0.408 | 0.413 |
-| v2 lexical: BM25F (no model, the Worker default) | 0.660 | 0.603 | 0.615 |
+| v2 lexical: BM25F (no model; what a Worker without the optional bindings serves) | 0.660 | 0.603 | 0.615 |
 | v2 dense: bge-small-en-v1.5 | **0.728** | 0.575 | 0.621 |
-| v2 hybrid: BM25F + dense, reciprocal rank fusion (the default) | 0.667 | 0.626 | 0.649 |
+| v2 hybrid: BM25F + dense, reciprocal rank fusion (the default once the optional bindings are added) | 0.667 | 0.626 | 0.649 |
 | v2 hybrid + rerank: bge-reranker-base over the top 20 (opt-in) | **0.802** | **0.692** | **0.726** |
 
 | Facts that changed (test split) | Current value ranked first | Old value in the top 5 |
@@ -34,7 +34,7 @@ What the numbers say, including where v2 does not win:
 - **Stale facts are solved only when the update is recorded as one.** `memory_supersede` closes the old line, and search stops showing it unless you ask for history or for an earlier date. The 0% is that date filter doing its job, for BM25 and dense alike: the fix is in how facts are written, not in clever ranking. If an agent writes a new value as a plain line, no ranking trick reliably hides the old one: 88% of those queries still show it. That is why `memory_append` now holds back a second current value for the same `key:` in a file and points the agent at `memory_supersede`, and why `consolidate` flags likely updates across files.
 - **Duplicate detection is weak.** Same-key conflicts are found perfectly (8 of 8), but paraphrased duplicates mostly are not (recall 0.19, precision 0.50 to 0.57). Without a model to judge meaning, a threshold cannot separate "says the same thing" from "is about the same thing". Some of the "false" pairs are arguably real duplicates the gold labels missed ("App v2 adds the redesigned onboarding..." and "App v2 scope is redesigned onboarding..."), so precision is if anything understated. Consolidation reports these and only ever edits near-exact copies.
 - **The privacy filter misses some things.** On 107 labelled lines it never refused a harmless one (precision 1.000) but caught 82% of what it should (government ids 4 of 7, personal health 7 of 10). It is a safety net, not a guarantee.
-- **Rerank wins on test, but I did not turn it on.** The cross-encoder fixes most of the paraphrase gap (0.676 recall@5 on paraphrases) and gives the best scores overall. But it was within noise on the dev split, where the decision had to be made, it hurts alias queries (MRR 0.542 against 1.000) and v1-style unrecorded updates, and it adds about 0.35 seconds a query here. So it is off unless you set `RERANK = "on"` on the Worker: the numbers are here for you to decide. The benchmark uses a local int8-quantised copy of the same model; Workers AI runs it unquantised, so production will be close but not identical. The rest of the production path (Workers AI embeddings, Vectorize) has been tested against faithful fakes of the bindings, not a live deployment.
+- **Rerank wins on test, but I did not turn it on.** The cross-encoder fixes most of the paraphrase gap (0.676 recall@5 on paraphrases) and gives the best scores overall. But it was within noise on the dev split, where the decision had to be made, it hurts alias queries (MRR 0.542 against 1.000) and v1-style unrecorded updates, and it adds a model call to every search. So it is off unless you set `RERANK = "on"` on the Worker: the numbers are here for you to decide. The benchmark uses a local int8-quantised copy of the same model; Workers AI runs it unquantised, so production will be close but not identical. The rest of the production path (Workers AI embeddings, Vectorize) has been tested against faithful fakes of the bindings, not a live deployment.
 
 ## What it looks like
 
@@ -335,7 +335,7 @@ v2 serves both protocol eras from one server: 2025-era clients (`initialize`, up
 
 ## Upgrading from v1
 
-Nothing in your memory repo needs to change: v1 files parse and behave as before, and v2 tools only add optional inputs and fields. Deploying v2 without the optional bindings gives you BM25 search, `memory_supersede` and `as_of`; adding three bindings (Workers AI, a Vectorize index and a KV namespace for the index) turns on hybrid search. A machine that only deploys the Worker can skip the local embedding model with `npm ci --omit=optional`. Step by step, with rollback: [docs/upgrade-v2.md](docs/upgrade-v2.md).
+Nothing in your memory repo needs to change: v1 files parse and behave as before, and v2 tools only add optional inputs and fields. Deploying v2 without the optional bindings gives you BM25 search, `memory_supersede` and `as_of`; adding three bindings (Workers AI, a Vectorize index and a KV namespace for the index) turns on hybrid search. A machine that only deploys the Worker can skip the local models with `npm ci --omit=optional`; `npm run build:check` and the deploy still work, but `npm run check` then fails, because its type check and model tests need them. Step by step, with rollback: [docs/upgrade-v2.md](docs/upgrade-v2.md).
 
 ## How I run my own work on this
 

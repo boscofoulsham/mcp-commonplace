@@ -79,7 +79,7 @@ id = "<index-kv-namespace-id>"
 
 All three bindings are needed. With any one missing the Worker stays lexical.
 
-`INDEX_KV` records which lines of each file are indexed (keys starting `idx:`), the last repo commit that was fully indexed (`retrieval:head`) and, for a file that keeps failing to index, a short failure record (`idx-failed:<path>`, expires after 7 days). That is about one KV write per file changed. Rerank stays off unless you also add `RERANK = "on"` under `[vars]`; the benchmark cannot measure it, so it is your call.
+`INDEX_KV` records which lines of each file are indexed (keys starting `idx:`), the last repo commit that was fully indexed (`retrieval:head`) and, for a file that keeps failing to index, a short failure record (`idx-failed:<path>`, expires after 7 days). That is about one KV write per file changed. Rerank stays off unless you also add `RERANK = "on"` under `[vars]`. The benchmark measured a local int8 copy of the same model (see the README); Workers AI's unquantised model is not measured, so it is your call.
 
 ### 4. Deploy
 

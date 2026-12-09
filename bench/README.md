@@ -14,7 +14,7 @@ node bench/run.ts --help
 
 Options: `--suite retrieval|stale|privacy|consolidate|all`, `--split dev|test|all`, `--systems v1,bm25,dense,hybrid,hybrid+rerank`, `--json out`, `--markdown out`, `--thresholds file`, `--no-embed`.
 
-The first run downloads the embedding model (`Xenova/bge-small-en-v1.5`, about 34 MB, into `.cache/models`) and embeds the corpus (into `.cache/embeddings`). Later runs reuse both, keyed by a hash of each line's text, so only changed lines are embedded again. `.cache/` is git-ignored and safe to delete. The model needs the optional dependency `@huggingface/transformers`; without it, dense and hybrid fail with a clear message rather than quietly falling back (`--no-embed` marks them unavailable instead).
+The first run downloads two models into `.cache/models`: the embedding model (`Xenova/bge-small-en-v1.5`, about 34 MB) and, for the `hybrid+rerank` rows, the reranker (`Xenova/bge-reranker-base`, int8-quantised, about 296 MB). It then embeds the corpus (into `.cache/embeddings`). Later runs reuse both, keyed by a hash of each line's text, so only changed lines are embedded again. `.cache/` is git-ignored and safe to delete. The model needs the optional dependency `@huggingface/transformers`; without it, dense and hybrid fail with a clear message rather than quietly falling back (`--no-embed` marks them unavailable instead).
 
 The run prints the tables, writes `bench/results/latest.json` and `bench/results/latest.md` (date, commit, embedder model, Node version, fixed clock, query counts), then checks `bench/thresholds.json`. It exits 1 only if a floor fails or a floor has no measured value (for example a suite you did not run). Targets are printed as MET, MISSED (with the gap) or NOT RUN and never change the exit code.
 
@@ -46,7 +46,7 @@ Systems:
 | `bm25` | v2 lexical: `searchMemory` in `lexical` mode. |
 | `dense` | v2 dense only: bge-small-en-v1.5 embeddings, cosine. |
 | `hybrid` | BM25 and dense fused with reciprocal rank fusion, k = 60. |
-| `hybrid+rerank` | Reported as "not available in Node". The cross-encoder runs only on Workers AI; there is no local one, so no number is produced and none is faked. |
+| `hybrid+rerank` | `hybrid`, then the top 20 rescored by a cross-encoder: a local int8-quantised copy of `bge-reranker-base` (`src/store/index/local-rerank.ts`). Workers AI runs the same model unquantised, which this benchmark does not measure. If the reranker cannot load, the row says why and no number is produced. |
 
 Metrics, per system, overall and per query type: recall@5, MRR and nDCG@10 with binary gains (`src/core/retrieval/metrics.ts`, the same definitions markscheme v2 uses). Each query returns its top 10; temporal queries pass `as_of`. The clock is fixed at 2026-12-01T12:00:00Z, so results do not change with the date.
 
@@ -67,11 +67,11 @@ The write filter (`scanPrivacy`) is run on each labelled text. Positive means re
 
 ## Suite 4: consolidation
 
-`consolidate()` is run on the corpus, once lexical only and once with the embedder. Duplicate pairs are matched order-insensitively. A same-key conflict counts only when its key and its exact set of lines both match. This suite uses the whole corpus (there is no dev/test split).
+`consolidate()` is run on the corpus, once lexical only and once with the embedder. Duplicate pairs are matched order-insensitively. A same-key conflict counts only when its key and its exact set of lines both match. The duplicate thresholds were tuned on corpus slice A (profile, preferences, `people/`, `topics/`); the held-out columns score slice B (`areas/`, `projects/`) only, which tuning never looked at.
 
 ## Thresholds and CI
 
-`bench/thresholds.json` holds every number, in one place, and each check has a `kind`. A **floor** is a regression guard, set a little below the first real run: if it fails, or has no measured value, `npm run bench` exits 1 and CI goes red. A **target** is where we want the system to be, set a clear step above the first real run before checking whether anything met it (hybrid recall@5 0.75, unmarked-update ranking, the privacy filter on government ids, duplicate detection). A miss is reported and never fails CI. A target that did not run, such as `hybrid+rerank` (it only runs on Workers AI), is shown as NOT RUN and is never counted as met.
+`bench/thresholds.json` holds every number, in one place, and each check has a `kind`. A **floor** is a regression guard, set a little below the first real run: if it fails, or has no measured value, `npm run bench` exits 1 and CI goes red. A **target** is where we want the system to be, set a clear step above the first real run before checking whether anything met it (hybrid recall@5 0.75, unmarked-update ranking, the privacy filter on government ids, duplicate detection). A miss is reported and never fails CI. A target that did not run (for example `hybrid+rerank` when the reranker cannot load) is shown as NOT RUN and is never counted as met. One target, `hybrid+rerank` recall@5, scores a feature that is off by default on the Worker.
 
 `markscheme.yml` at the repo root has one case per check, in markscheme v1 format using only `contains` and `exit-code`. Each case runs `node bench/markscheme-case.ts`, which reads `bench/results/latest.json` and prints `PASS` or `FAIL` for a floor and `MET`, `MISSED` or `NOT RUN` for a target. The job runs `npm run bench -- --split test` first, then the markscheme action. The badge percentage is the share of cases that pass, so it is floors held plus targets met out of all checks: it falls if a floor regresses and rises as targets are met. The suite `threshold` is floors divided by all checks, rounded down to two decimals (13 of 21 gives 0.61), so the job passes when every floor holds even if every target is missed, and fails as soon as one floor does. A missing report or an unknown id exits 2, which markscheme scores as an error, never a pass.
 
@@ -90,8 +90,8 @@ It prints exactly that one line on stdout (progress and errors go to stderr, err
 
 - The corpus is fictional and small (tens of files). It shows relative differences between systems, not how any system does on your own memory.
 - One writer pair produced the queries; paraphrases reflect their phrasing.
-- `hybrid+rerank` is not measured here. Rerank quality on Workers AI is untested by this benchmark.
-- Consolidation is scored on the whole corpus, with no held-out split.
+- `hybrid+rerank` is measured with the local int8 copy of the reranker. Workers AI's unquantised model is not measured here.
+- Consolidation has no dev/test split of its own; its thresholds were tuned on slice A and the held-out columns report slice B.
 - The privacy cases are synthetic. A high recall here does not mean every real secret is caught.
 
 ## Latest results
