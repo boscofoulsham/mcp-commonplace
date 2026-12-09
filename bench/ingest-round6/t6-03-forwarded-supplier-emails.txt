@@ -1,0 +1,47 @@
+FW: three supplier emails to file (Alex, Thu 26 Nov)
+FYI Jonah, can you reconcile once you are back from leave? Pasting below.
+
+---------- Forwarded message ---------
+From: Marnie Kell <marnie.kell@plainlydesk.example>
+Date: Wed, 25 Nov 2026 at 09:14
+Subject: Your Plainly Desk account at a glance
+To: Alex Example <alex@snoozly.example>
+
+Hi Alex,
+
+Quick summary ahead of year end. Your plan renews on 17 August 2027 and there are 9 active agent seats on the account. Our records show your team has been live on Plainly Desk since 10 August 2026.
+
+Any questions, just shout.
+Marnie
+Customer Success, Plainly Desk
+Sent from my iPhone
+
+---------- Forwarded message ---------
+From: Kofi Mensah <kofi@brightlineaccountants.example>
+Date: Tue, 24 Nov 2026 at 16:52
+Subject: HMRC repayment and year end
+To: Alex Example <alex@snoozly.example>
+Cc: Jonah Pike
+
+Hi Alex,
+
+Two quick points. HMRC has paid £79,400 against the R&D tax credit claim into your bank account on 20 November. We will keep your books in Xero as usual, so nothing changes on your side.
+
+Kind regards
+Kofi
+Brightline Accountants
+Please consider the environment before printing this email.
+Out of office: back Monday 30 November.
+
+---------- Forwarded message ---------
+From: Jess Adair <billing@tallyfox.example>
+Date: Mon, 23 Nov 2026 at 11:30
+Subject: Pricing update for your account
+To: ap@snoozly.example
+
+Hello,
+
+Your Growth plan moves to £1,150 per month from 1 January 2027. Invoices will continue to go to your accounts payable address.
+
+Thanks,
+Tallyfox Billing

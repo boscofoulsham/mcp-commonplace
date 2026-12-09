@@ -1,0 +1,81 @@
+{
+  "id": "not_T6Legal26Nov01",
+  "object": "note",
+  "title": "Legal and compliance catch-up with Harrow & Finch",
+  "owner": {
+    "name": "Ruth Adebayo",
+    "email": "ruth@snoozly.example"
+  },
+  "created_at": "2026-11-26T14:00:00Z",
+  "updated_at": "2026-11-26T14:42:00Z",
+  "deleted_at": null,
+  "web_url": "https://notes.granola.ai/d/t6example06",
+  "calendar_event": {
+    "event_title": "Legal catch-up",
+    "invitees": [
+      {
+        "email": "anita.verma@harrowfinch.example"
+      }
+    ],
+    "organiser": "ruth@snoozly.example",
+    "calendar_event_id": "t6cal06",
+    "scheduled_start_time": "2026-11-26T14:00:00Z",
+    "scheduled_end_time": "2026-11-26T14:30:00Z"
+  },
+  "attendees": [
+    {
+      "name": "Ruth Adebayo",
+      "email": "ruth@snoozly.example"
+    },
+    {
+      "name": "Anita Verma",
+      "email": "anita.verma@harrowfinch.example"
+    }
+  ],
+  "folder_membership": [],
+  "space_membership": [],
+  "summary_text": "Trademark, deletion requests and Sleep Coach privacy work.",
+  "summary_markdown": "### Trademarks\n- Anita said the UK application for SNOOZLY covers classes 9 and 41 and was filed on 30 September 2026.\n\n### Data protection\n- Anita said deletion requests must legally be answered within one calendar month.\n- Ruth said a separate data protection impact assessment for Sleep Coach has to be finished before 18 January.\n- Ruth decided that Wellway and Loftrest code redemption records are kept for 24 months.\n\n### Next steps\n- Anita to send a draft privacy notice next week.\n- Ruth to book a follow-up for January.",
+  "private_notes_text": "diary retention might be 18 months after last login? check the policy before the DPIA. anita was late, lift was broken",
+  "private_notes_markdown": "- Sleep diary retention might be 18 months after last login? Check the policy before the DPIA.\n- Anita was ten minutes late, lift was broken at her office",
+  "transcript": [
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Hi Anita, can you hear me?",
+      "start_time": "2026-11-26T14:00:04Z",
+      "end_time": "2026-11-26T14:00:06Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Anita Verma"
+      },
+      "text": "Yes, sorry I am late, the lift was broken.",
+      "start_time": "2026-11-26T14:00:07Z",
+      "end_time": "2026-11-26T14:00:10Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Anita Verma"
+      },
+      "text": "On the trademark, the UK application is in classes 9 and 41 and was filed on 30 September.",
+      "start_time": "2026-11-26T14:03:11Z",
+      "end_time": "2026-11-26T14:03:18Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Lovely. Let us do data protection next.",
+      "start_time": "2026-11-26T14:08:40Z",
+      "end_time": "2026-11-26T14:08:43Z"
+    }
+  ]
+}
