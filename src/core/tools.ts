@@ -317,6 +317,8 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
     const prevSucc = prev?.supersededBy ? oldById.get(prev.supersededBy) : undefined;
     const carried =
       prev !== undefined &&
+      prev.key === line.key &&
+      factKey(prev.text) === factKey(line.text) &&
       prev.until === line.until &&
       prev.supersededBy === line.supersededBy &&
       (!line.supersededBy || (succ !== undefined && prevSucc !== undefined && succ.until === prevSucc.until && succ.supersededBy === prevSucc.supersededBy && succ.supersedes === prevSucc.supersedes));
@@ -796,21 +798,28 @@ interface SupersedeHint {
   key: string;
   current_line_id: string;
   current_text: string;
+  /** The planned line already set to replace the current one, when there is one. */
+  planned_line_id?: string;
 }
 
 function supersedeHintText(h: SupersedeHint): string {
-  return (
-    `Line ${h.index} was not written: ${h.key} already has a current value (${h.current_line_id}). ` +
-    `Call memory_supersede with line_id ${h.current_line_id} to replace it.`
-  );
+  const head = `Line ${h.index} was not written: ${h.key} already has a current value (${h.current_line_id}). `;
+  if (h.planned_line_id) {
+    return (
+      head +
+      `It already has a planned change (${h.planned_line_id}); to change that, in one memory_str_replace delete ${h.planned_line_id} ` +
+      `and remove until: and superseded_by: from ${h.current_line_id}, then call memory_supersede with line_id ${h.current_line_id}.`
+    );
+  }
+  return head + `Call memory_supersede with line_id ${h.current_line_id} to replace it.`;
 }
 
 /** First current line per key on asOf, as the value a new line with that key would clash with. */
-function currentValues(facts: FactLine[], asOf: string): Map<string, { id: string; text: string }> {
-  const out = new Map<string, { id: string; text: string }>();
+function currentValues(facts: FactLine[], asOf: string): Map<string, { id: string; text: string; supersededBy?: string }> {
+  const out = new Map<string, { id: string; text: string; supersededBy?: string }>();
   for (const [key, list] of currentByKey(facts, asOf)) {
     const first = list[0];
-    if (first) out.set(key, { id: first.id, text: first.text });
+    if (first) out.set(key, { id: first.id, text: first.text, ...(first.supersededBy ? { supersededBy: first.supersededBy } : {}) });
   }
   return out;
 }
@@ -933,7 +942,13 @@ const memoryAppend = defineTool({
         const key = fact.key;
         const holder = key ? current.get(key) : undefined;
         if (key && holder) {
-          needsSupersede.push({ index, key, current_line_id: holder.id, current_text: holder.text });
+          needsSupersede.push({
+            index,
+            key,
+            current_line_id: holder.id,
+            current_text: holder.text,
+            ...(holder.supersededBy ? { planned_line_id: holder.supersededBy } : {}),
+          });
           return;
         }
         seen.add(factKey(fact.text));

@@ -12,7 +12,7 @@ Claude on a personal account, Claude on a work account, Claude Code and Grok eac
 
 ## v2 against v1, measured
 
-On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable lines, written blind to the search code), 81 held-out queries an agent would really send. The queries split 30% dev and 70% test by a hash of their id; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
+On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries (474 fact lines plus one per file), written blind to the search code), 81 held-out queries an agent would really send. The queries split 30% dev and 70% test by a hash of their id; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
 
 | Search (test split, 81 queries) | recall@5 | MRR | nDCG@10 |
 |---|---|---|---|
@@ -48,7 +48,7 @@ On 9 December 2026 the production adapters, the self-filling index and the searc
 | Hybrid | 0.667 / 0.626 | 0.679 / 0.639 |
 | Hybrid + rerank | 0.802 / 0.692 | 0.802 / 0.711 |
 
-- **The index fills itself.** From empty, 8 reconcile passes indexed all 41 files (515 entries: 474 lines and one per file), each pass within its 40-subrequest budget (at most 37). Vectorize reported all 515 vectors about 3 minutes after the last pass.
+- **The index fills itself.** From empty, 8 reconcile passes indexed all 41 files (515 searchable entries), each pass within its 40-subrequest budget (at most 37). Vectorize reported all 515 vectors about 3 minutes after the last pass.
 - **Embeddings match.** Workers AI and the local model agree to a cosine similarity of 0.992 or more on 60 lines (mean 0.996), so the local benchmark stands in fairly for production.
 - **New facts are found by meaning after about 2 minutes.** A line added with `memory_append` was returned by dense search 117 seconds after the write, the time Vectorize took to apply it. Keyword search reads the committed file, so it finds a new line at once (by design; not timed here).
 - **Not covered:** the code ran in Node and called the bindings over HTTP, so Workers CPU time and the platform's own 50-subrequest limit were not measured; the subrequest counts are the code's own meter. The OAuth and GitHub paths were not part of this check.

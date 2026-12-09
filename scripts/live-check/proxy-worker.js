@@ -7,7 +7,7 @@
 // three when the check is done. With wrangler (any names work; these are the ones used on 9 December 2026):
 //   npx wrangler vectorize create mcp-commonplace-live-check --dimensions=384 --metric=cosine
 //   npx wrangler kv namespace create mcp-commonplace-live-check-INDEX_KV        (note the id it prints)
-//   save scripts/live-check/wrangler.toml (git-ignored is fine) with name = "mcp-commonplace-live-check",
+//   save scripts/live-check/wrangler.toml (git-ignored) with name = "mcp-commonplace-live-check",
 //     main = "proxy-worker.js", compatibility_date = "2026-12-01", [ai] binding = "AI",
 //     [[vectorize]] binding = "VECTORIZE", index_name = "mcp-commonplace-live-check" and
 //     [[kv_namespaces]] binding = "INDEX_KV", id = <the id above>

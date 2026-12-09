@@ -485,6 +485,23 @@ describe("whole-file edits may record history but not hide a current fact", () =
       expect(store.commits).toHaveLength(1);
     });
 
+    it("refuses moving a planned change onto a line with another key or text", async () => {
+      const { closed } = await planned("2027-03-01");
+      const other = "- [stated] Office is in Bristol. <!-- by:grok at:2026-11-02 key:office.location -->";
+      await store.seed({ "areas/snoozly.md": `${await contentOf("areas/snoozly.md")}${other}\n` });
+      const meta = closed.slice(closed.indexOf("<!--"));
+      const moved = (await contentOf("areas/snoozly.md"))
+        .replace(`${closed}\n`, "")
+        .replace(other, `- [stated] Office is in Bristol. ${meta.replace(`key:${KEY}`, "key:office.location").replace("<!-- by:claude-personal", `<!-- by:claude-personal id:${OLD_ID}`)}`);
+      await expectRefused(write(moved));
+    });
+
+    it("points an append that clashes with a planned change at the edit that works", async () => {
+      await planned("2027-03-01");
+      const out = await append(`[stated] Snoozly launches on 9 May 2027. <!-- key:${KEY} -->`);
+      expect(out.text).toMatch(/already has a planned change \(L[0-9a-f]{8}\)/);
+    });
+
     it("refuses closing a current line into a future-dated copy with a successor that points back", async () => {
       const succ = `- [stated] Snoozly launch is on hold. <!-- by:grok at:${TODAY} id:Lcafe0009 key:${KEY} supersedes:${OLD_ID} -->`;
       const closed = `- [stated] ${OLD_TEXT} <!-- by:claude-personal id:${OLD_ID} at:2026-11-02 key:${KEY} from:2099-01-01 until:2199-01-01 superseded_by:Lcafe0009 -->`;
