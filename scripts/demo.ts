@@ -24,6 +24,12 @@ await store.seed(Object.fromEntries(snapshot.files.map((f) => [f.path, f.content
 
 let retrieval: RetrievalDeps | undefined;
 if (!lexical) {
+  try {
+    await import("@huggingface/transformers");
+  } catch {
+    process.stderr.write("The local embedding model needs the optional dependency @huggingface/transformers: run npm ci without --omit=optional, or use node scripts/demo.ts --lexical.\n");
+    process.exit(1);
+  }
   const cacheDir = join(ROOT, ".cache");
   const embedder = new LocalEmbedder({ modelDir: join(cacheDir, "models") });
   const index = new InMemoryVectorIndex();

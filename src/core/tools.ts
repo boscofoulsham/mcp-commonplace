@@ -223,6 +223,8 @@ const SUPPRESSION_HINT = "Use memory_supersede to record a change, or delete the
 function isValidSupersede(line: FactLine, keys: (string | undefined)[], byId: Map<string, FactLine>, asOf: string): boolean {
   const next = line.supersededBy ? byId.get(line.supersededBy) : undefined;
   if (!next || next.supersedes !== line.id || !isLiveAt(next, asOf)) return false;
+  // The closed line must itself have started: a closed copy dated in the future is a hidden plant.
+  if ((line.from ?? line.at ?? "") > asOf) return false;
   return keys.every((k) => k === undefined || next.key === k);
 }
 
@@ -245,8 +247,13 @@ function suppressionReason(line: FactLine, asOf: string): string {
  *   changing at: (both change the id) and closing the line in the same edit would pass as a delete
  *   plus a new history line. A history copy of a fact that also stays live, unchanged, is fine.
  * - Deleting a line stays allowed, as in v1: a deletion is visible in the diff.
- * - New lines may carry history (an until in the past, supersedes), but not a future from:, for
- *   the reason memory_append refuses one: a fact written now must be true now.
+ * - No line may start after today (from:, or at: when there is no from:, since that is when a line
+ *   starts) unless the file already had that exact line: same id, same text and same start. That
+ *   is the only shape that can sit hidden today and surface later, so it is refused for new lines,
+ *   for a reused or claimed id:, for reworded lines and for moved dates alike, for the reason
+ *   memory_append refuses one: a fact written now must be true now. A planned change is written by
+ *   memory_supersede with from, which leaves until: visible on the old line. Creating a file runs
+ *   the same check against an empty file.
  * Rewording a line and closing it in one edit is treated as a delete plus a history line; that is
  * as visible as a deletion.
  */
@@ -265,11 +272,27 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
     else newByText.set(k, [f]);
   }
 
+  const oldById = new Map(old.map((f) => [f.id, f]));
   for (const line of next) {
-    if (oldIds.has(line.id) || !line.from || line.from <= asOf) continue;
-    throw new MemoryError("INVALID_FORMAT", `${path}: new line ${line.id} (line ${line.line}) starts on from:${line.from}, after today (${asOf}).`, {
+    const start = line.from ?? line.at;
+    if (!start || start <= asOf) continue;
+    const prev = oldById.get(line.id);
+    if (prev && factKey(prev.text) === factKey(line.text) && (prev.from ?? prev.at) === start) {
+      // Carried over unchanged. A planned line written by memory_supersede must keep the until: that
+      // announces it on the line it supersedes; otherwise deleting or reopening that line would leave
+      // a hidden line that surfaces later with nothing visible pointing at it.
+      const pred = prev.supersedes ? byId.get(prev.supersedes) : undefined;
+      if (!prev.supersedes || (line.supersedes === prev.supersedes && pred?.supersededBy === line.id && pred.until === start)) continue;
+      throw new MemoryError("INVALID_FORMAT", `${path}: line ${line.id} starts on ${start} and this edit would remove the until: that announces it on ${prev.supersedes}.`, {
+        hint: "Delete the planned line as well, or leave the line it supersedes closed with until and superseded_by.",
+        details: { path, line_id: line.id, line: line.line, supersedes: prev.supersedes },
+      });
+    }
+    const field = line.from ? "from" : "at";
+    const what = prev ? `line ${line.id} (line ${line.line}) would start on` : `new line ${line.id} (line ${line.line}) starts on`;
+    throw new MemoryError("INVALID_FORMAT", `${path}: ${what} ${field}:${start}, after today (${asOf}).`, {
       hint: "A new line records a fact that is true now. For a planned change to a fact, use memory_supersede with from.",
-      details: { path, line_id: line.id, line: line.line, from: line.from, today: asOf },
+      details: { path, line_id: line.id, line: line.line, [field]: start, today: asOf },
     });
   }
 
@@ -322,19 +345,16 @@ function dateInput(value: string, field: string): string {
 
 /**
  * Why a fact is not current on asOf, or null when it is. A line marked superseded_by without an
- * until (written by hand or by an older client) ends where its successor starts (DESIGN 7.3).
+ * until (written by hand or by an older client) is treated as ended on every date, as search
+ * treats it (filter.ts isVisibleAt), so read and search agree.
  */
-function notCurrentReason(fact: FactLine, facts: FactLine[], asOf: string): string | null {
+function notCurrentReason(fact: FactLine, asOf: string): string | null {
   if (!isCurrentAt(fact, asOf)) {
     const start = fact.from ?? fact.at;
     if (start && start > asOf) return `starts ${start}`;
     return fact.supersededBy ? `superseded by ${fact.supersededBy}` : `ended ${fact.until}`;
   }
-  if (fact.supersededBy && !fact.until) {
-    const next = facts.find((f) => f.id === fact.supersededBy);
-    const end = next ? (next.from ?? next.at) : undefined;
-    if (!end || end <= asOf) return `superseded by ${fact.supersededBy}`;
-  }
+  if (fact.supersededBy && !fact.until) return `superseded by ${fact.supersededBy}`;
   return null;
 }
 
@@ -528,7 +548,7 @@ const memoryRead = defineTool({
     const file = await ctx.store.get(path);
     if (!file) throw notFound(path);
     const parsed = parseMemoryFile(file.content);
-    const reasons = new Map(parsed.facts.map((f) => [f.line, notCurrentReason(f, parsed.facts, asOf)]));
+    const reasons = new Map(parsed.facts.map((f) => [f.line, notCurrentReason(f, asOf)]));
     const all = file.content.replace(/\n$/, "").split("\n");
     const total = all.length;
     const offset = input.offset ?? 1;
@@ -705,6 +725,9 @@ const memoryWrite = defineTool({
         return explainConflict(ctx, path, new MemoryError("VERSION_CONFLICT", `${path} has changed since you read it`, { details: { current: existing.version } }), "overwrite it");
       }
       assertNoSuppression(path, existing.content, text, today(ctx));
+    } else {
+      // Creating: nothing can be hidden, but a new file may not plant lines that start after today.
+      assertNoSuppression(path, "", text, today(ctx));
     }
     assertNoPrivateData(text, { path });
     let saved: StoredFile;
@@ -976,18 +999,7 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
         details: { path, line_id: lineId },
       });
     }
-    if (fact.supersededBy) {
-      throw new MemoryError("INVALID_FORMAT", `${lineId} in ${path} was already superseded by ${fact.supersededBy}.`, {
-        hint: `Supersede the current line ${fact.supersededBy} instead (or pass key to pick the current line).`,
-        details: { path, line_id: lineId, superseded_by: fact.supersededBy },
-      });
-    }
-    if (fact.until) {
-      throw new MemoryError("INVALID_FORMAT", `${lineId} in ${path} already has an end date (until ${fact.until}).`, {
-        hint: "A fact with an end date cannot be superseded. Record the new fact with memory_append.",
-        details: { path, line_id: lineId, until: fact.until },
-      });
-    }
+    assertOpen(fact, path);
     return fact;
   }
   const matches = (key ? currentByKey(facts, asOf).get(key) : undefined) ?? [];
@@ -1003,7 +1015,26 @@ function findTarget(facts: FactLine[], path: string, asOf: string, lineId: strin
       details: { path, key, count: matches.length, line_ids: matches.map((f) => f.id) },
     });
   }
+  // A line closed by a planned change is still current until that change starts: refuse it here
+  // too, or a second supersede would rewrite its until: and orphan the planned line.
+  assertOpen(matches[0] as FactLine, path);
   return matches[0] as FactLine;
+}
+
+/** Refuses a line that is already closed, by superseded_by or by an end date. */
+function assertOpen(fact: FactLine, path: string): void {
+  if (fact.supersededBy) {
+    throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} was already superseded by ${fact.supersededBy}.`, {
+      hint: `Supersede ${fact.supersededBy} instead, once it is current, or delete that planned line first.`,
+      details: { path, line_id: fact.id, superseded_by: fact.supersededBy },
+    });
+  }
+  if (fact.until) {
+    throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} already has an end date (until ${fact.until}).`, {
+      hint: "A fact with an end date cannot be superseded. Record the new fact with memory_append.",
+      details: { path, line_id: fact.id, until: fact.until },
+    });
+  }
 }
 
 /** Parses and checks new_line: a tagged fact without the closing metadata the server owns. */
@@ -1066,7 +1097,7 @@ const memorySupersede = defineTool({
         });
       }
       const oldStart = old.from ?? old.at;
-      if (oldStart && from < oldStart) {
+      if (oldStart && (from < oldStart || (oldStart > at && from === oldStart))) {
         throw new MemoryError("INVALID_FORMAT", `from (${from}) is before the old fact began (${oldStart}).`, {
           hint: "Pass a from date on or after the old fact's start, or omit it for today.",
           details: { path, from, old_start: oldStart },
@@ -1140,6 +1171,20 @@ const memorySupersede = defineTool({
           hint: "Read the file with memory_read and edit the line with memory_str_replace instead.",
           details: { path, line_id: old.id },
         });
+      }
+
+      // Backstop: every line that starts after today must still be announced by the line it supersedes.
+      const checkById = new Map(check.map((f) => [f.id, f]));
+      for (const f of check) {
+        const start = f.from ?? f.at;
+        if (!start || start <= at) continue;
+        const pred = f.supersedes ? checkById.get(f.supersedes) : undefined;
+        if (pred?.supersededBy !== f.id || pred.until !== start) {
+          throw new MemoryError("INVALID_FORMAT", `${path}: this supersede would leave ${f.id}, which starts on ${start}, without the until: that announces it.`, {
+            hint: "Delete the planned line first with memory_str_replace, then supersede.",
+            details: { path, line_id: f.id, starts: start },
+          });
+        }
       }
 
       const saved = await ctx.store.put(path, text, file.version, commitInfo("memory_supersede", ctx));

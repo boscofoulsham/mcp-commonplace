@@ -2,6 +2,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseMemoryFile } from "../core/format.ts";
+import { isLiveAt } from "../core/temporal.ts";
 import type { Snapshot, StoredFile } from "../core/types.ts";
 
 export interface BriefOptions {
@@ -41,14 +42,16 @@ export function cleanFactText(raw: string): string {
   return t;
 }
 
-function candidates(file: StoredFile | undefined, order: { n: number }): Candidate[] {
+/** Facts current on asOf, outside a History section: superseded and not-yet-started lines are left out. */
+function candidates(file: StoredFile | undefined, order: { n: number }, asOf: string): Candidate[] {
   if (!file) return [];
   const parsed = parseMemoryFile(file.content);
   const updated = parsed.frontmatter.updated ?? "";
   const out: Candidate[] = [];
   for (const f of parsed.facts) {
     if (f.section && f.section.trim().toLowerCase() === "history") continue;
-    const text = cleanFactText(f.raw);
+    if (!isLiveAt(f, asOf)) continue;
+    const text = cleanFactText(`- ${f.text}`);
     if (text === "") continue;
     out.push({ text, at: f.at ?? updated, updated, order: order.n++ });
   }
@@ -67,7 +70,8 @@ const SECTION_SHARES: Array<[string, number]> = [
 
 export function buildBrief(snapshot: Snapshot, opts: BriefOptions): string {
   const maxChars = opts.maxChars ?? 1500;
-  const header = `About me (from my memory, updated ${opts.now.toISOString().slice(0, 10)}):`;
+  const asOf = opts.now.toISOString().slice(0, 10);
+  const header = `About me (from my memory, as of ${asOf}):`;
   const allowed = (path: string): boolean => !opts.include || opts.include.some((p) => path === p || path.startsWith(p));
   const files = new Map(snapshot.files.filter((f) => allowed(f.path)).map((f) => [f.path, f]));
   const order = { n: 0 };
@@ -75,13 +79,13 @@ export function buildBrief(snapshot: Snapshot, opts: BriefOptions): string {
   const newestFirst = (a: Candidate, b: Candidate): number =>
     b.at.localeCompare(a.at) || b.updated.localeCompare(a.updated) || b.order - a.order;
   const sections: Record<string, Candidate[]> = {
-    profile: candidates(files.get("profile.md"), order),
-    preferences: candidates(files.get("preferences.md"), order),
+    profile: candidates(files.get("profile.md"), order, asOf),
+    preferences: candidates(files.get("preferences.md"), order, asOf),
     areas: [...files.values()]
       .filter((f) => f.path.startsWith("areas/"))
-      .flatMap((f) => candidates(f, order))
+      .flatMap((f) => candidates(f, order, asOf))
       .sort(newestFirst),
-    lessons: candidates(files.get(LESSONS_PATH), order).sort(newestFirst),
+    lessons: candidates(files.get(LESSONS_PATH), order, asOf).sort(newestFirst),
   };
 
   const lines = [header];

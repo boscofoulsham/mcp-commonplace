@@ -498,13 +498,14 @@ describe("memory_read facts and as_of", () => {
     expect(facts.slice(0, 2).map((f) => f.current)).toEqual([true, false]);
   });
 
-  it("ends a hand-written superseded_by without until where the successor starts", async () => {
+  it("treats a hand-written superseded_by without until as ended on every date, as search does", async () => {
     const a = "- [stated] Office is in Leeds. <!-- by:grok at:2026-01-01 superseded_by:Lbeef0002 -->";
     const b = "- [stated] Office is in York. <!-- by:grok at:2026-12-05 id:Lbeef0002 supersedes:Lfeed0001 -->";
     const c = "- [stated] Desk is by the window. <!-- by:grok at:2026-01-01 superseded_by:Lmissing1 -->";
     await store.seed({ "topics/office.md": `---\nname: office\ndescription: Office.\n---\n${a}\n${b}\n${c}\n` });
     const before = await call("memory_read", { path: "topics/office.md", as_of: "2026-12-01" });
-    expect((before.data?.facts as Array<{ current: boolean }>).map((f) => f.current)).toEqual([true, false, false]);
+    expect((before.data?.facts as Array<{ current: boolean }>).map((f) => f.current)).toEqual([false, false, false]);
+    expect(before.text).toContain("[not current on 2026-12-01: superseded by Lbeef0002]");
     const after = await call("memory_read", { path: "topics/office.md", as_of: "2026-12-06" });
     expect((after.data?.facts as Array<{ current: boolean }>).map((f) => f.current)).toEqual([false, true, false]);
     expect(after.text).toContain("[not current on 2026-12-06: superseded by Lbeef0002]");

@@ -72,7 +72,7 @@ describe("duplicates", () => {
 
   it("catches a spelling variant through trigram similarity", async () => {
     const d = await dups({
-      "areas/a.md": [fact("Alex organises the Oxford founders dinner."), fact("Alex organizes Oxford founders dinner.")],
+      "areas/a.md": [fact("Alex organises the Bristol founders dinner."), fact("Alex organizes Bristol founders dinner.")],
     });
     expect(d).toHaveLength(1);
   });

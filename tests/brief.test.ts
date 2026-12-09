@@ -36,7 +36,7 @@ describe("buildBrief on the synthetic repo", () => {
   it("orders profile, preferences, areas by recency, then lessons", async () => {
     const brief = buildBrief(await snapshotFromDir(REPO), { now: NOW });
     const lines = brief.split("\n");
-    expect(lines[0]).toBe("About me (from my memory, updated 2026-12-05):");
+    expect(lines[0]).toBe("About me (from my memory, as of 2026-12-05):");
     const idx = (s: string) => lines.findIndex((l) => l.includes(s));
     expect(idx("solo founder")).toBe(1);
     expect(idx("Keep answers short")).toBeGreaterThan(idx("Prefers British"));
@@ -107,3 +107,30 @@ describe("brief budgets (lead additions)", () => {
     expect(buildBrief(snap, { maxChars: 800, now: new Date("2026-12-05"), includeContact: true })).toContain("alex@example.com");
   });
 });
+
+describe("buildBrief and v2 dates", () => {
+  it("leaves out superseded lines and lines that start after today", () => {
+    const profile = file(
+      "2026-12-05",
+      "- [stated] Snoozly launches on 3 March 2027. <!-- by:x at:2026-11-02 until:2026-12-01 superseded_by:Lb0000001 -->",
+      "- [stated] Snoozly launches on 14 April 2027. <!-- by:x at:2026-12-01 id:Lb0000001 supersedes:La0000001 -->",
+      "- [stated] Office moves to York. <!-- by:x at:2026-12-01 from:2027-01-01 -->",
+      "- [stated] Old desk note. <!-- by:x at:2026-01-01 superseded_by:Lmissing1 -->",
+    );
+    const brief = buildBrief(snap({ "profile.md": profile }), { now: NOW });
+    expect(brief).toContain("14 April 2027");
+    expect(brief).not.toContain("3 March 2027");
+    expect(brief).not.toContain("York");
+    expect(brief).not.toContain("Old desk note");
+  });
+});
+
+describe("buildBrief text", () => {
+  it("uses the parsed fact text, so a note after an inline comment is not shown", () => {
+    const profile = file("2026-12-05", "- [stated] Alpha <!-- note --> beta gamma. <!-- by:a at:2026-11-02 -->");
+    const brief = buildBrief(snap({ "profile.md": profile }), { now: NOW });
+    expect(brief).toContain("- Alpha");
+    expect(brief).not.toContain("beta gamma");
+  });
+});
+

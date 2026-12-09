@@ -1,6 +1,6 @@
 # Personal AI infrastructure: design
 
-Status: v1, 5 Dec 2026. Owner: Bosco Foulsham.
+Status: v1 design, 5 Dec 2026; section 7 is the v2 design and supersedes earlier sections where they differ. Owner: Bosco Foulsham.
 Two public repos (method) and one private repo (data):
 
 | Repo | Visibility | What |
@@ -9,7 +9,7 @@ Two public repos (method) and one private repo (data):
 | `markscheme` | public, MIT | Eval harness: CI score badge, agent handback scoring, copy-and-claims checks |
 | `memory` (suggested name) | private | Markdown memory files, handback logs, weekly reports |
 
-Names checked on 5 Dec 2026: `mcp-commonplace` and `markscheme` were free on npm and PyPI and did not clash with existing repos. A commonplace book is the Renaissance (and Oxford) habit of keeping one notebook of everything worth remembering; a mark scheme is what examiners grade against.
+Names checked on 5 Dec 2026: `mcp-commonplace` and `markscheme` were free on npm and PyPI and did not clash with existing repos. A commonplace book is the Renaissance habit of keeping one notebook of everything worth remembering; a mark scheme is what examiners grade against.
 
 ## 1. Research findings that shape the design
 
@@ -17,7 +17,7 @@ The full research notes are not part of these repos. Key facts, checked against 
 
 1. **Claude custom connectors.** Streamable HTTP (SSE is deprecated). OAuth 2.1 with PKCE S256 and the RFC 8707 `resource` parameter. Client registration by CIMD (preferred), DCR, or a pre-registered client. The server must answer an unauthenticated request with `401` and `WWW-Authenticate: Bearer resource_metadata=...`; Claude discovers `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`. Hosted callback: `https://claude.ai/api/mcp/auth_callback`; Claude Code uses `http://localhost:<port>/callback`. The server must be IPv4 reachable (workers.dev is). Tool results cap at about 150,000 characters on claude.ai and 25,000 tokens in Claude Code (which also saves text results over 50,000 characters to a file), so every read and search result is paginated and truncated with a clear marker.
 2. **Two Claude accounts.** Pro/Max: Customize > Connectors > + Add > Add custom connector. Team/Enterprise: an Owner adds it under Organization settings > Connectors > Add > Custom > Web, then each member clicks Connect under Customize > Connectors. Same URL in both accounts is fine: each does its own OAuth flow and gets its own grant. Claude Code: `claude mcp add --transport http --scope user commonplace https://<worker>/mcp`, then `/mcp` to sign in.
-3. **Cloudflare.** `McpAgent` is now deprecated (feature-frozen in `agents` 0.35). The current path is the stateless `createMcpHandler` from `agents/mcp/server` with MCP SDK v2 (`@modelcontextprotocol/server` 2.4.0): Streamable HTTP at `/mcp`, no Durable Objects. It sits behind `@cloudflare/workers-oauth-provider` 1.4.0, which issues our own tokens after an upstream GitHub OAuth login and now ships consent and upstream-state helpers (`beginConsent`, `approveConsent`, `beginUpstream`, `finishUpstream`) that close the MCP "confused deputy" hole. Cloudflare's own GitHub demo still hand-rolls this; we use the library helpers. Free tier fits (section 6).
+3. **Cloudflare.** `McpAgent` is now deprecated (feature-frozen in `agents` 0.35). The current path is the stateless `createMcpHandler` from `agents/mcp/server` with MCP SDK v2 (`@modelcontextprotocol/server` 2.4.0): Streamable HTTP at `/mcp`, no Durable Objects. It sits behind `@cloudflare/workers-oauth-provider` 1.4.0, which issues our own tokens after an upstream GitHub OAuth login and now ships consent and upstream-state helpers (`beginConsent`, `approveConsent`, `beginUpstream`, `finishUpstream`) that close the MCP "confused deputy" hole. Cloudflare's own GitHub demo still hand-rolls this; we use the library helpers. Requests and KV fit the free tier (section 6); CPU is discussed in the README's Limits.
 4. **Grok.** xAI documents custom MCP connectors, added at grok.com/connectors (New Connector > Custom) and "available to all Grok users" (untested by us). So Grok gets the same connector URL as primary path. The memory brief (paste into Customize Grok, target 1,500 characters because no limit is published) stays as the fallback and for the mobile app if it lacks connectors.
 5. **Evals.** promptfoo (74 direct deps, now owned by OpenAI), Inspect AI and DeepEval (Python, heavy) all model one-shot prompt evals well, but none models loop (b) (scoring past work once outcomes arrive) and loop (c) is custom code anywhere. Decision: a small TypeScript harness with two runtime deps (`yaml`, `zod`), a pluggable judge, and a promptfoo export for interop.
 
@@ -72,6 +72,8 @@ review_after: 2027-03-05
 
 ### 2.4 Tools
 
+v1 tools. v2 keeps all of them, adds `memory_supersede` and optional `as_of`, `include_history` and `mode` inputs (section 7).
+
 | Tool | Purpose | Key inputs |
 |---|---|---|
 | `memory_list` | Files with name, description, version, updated, line count; filter by prefix; `stale_only` | `prefix?`, `stale_only?` |
@@ -81,6 +83,7 @@ review_after: 2027-03-05
 | `memory_append` | Add fact lines to a file (creates it with frontmatter if missing) | `path`, `lines[]`, `description?` |
 | `memory_str_replace` | Replace one exact, unique occurrence | `path`, `old`, `new`, `version` |
 | `memory_delete` | Delete a file | `path`, `version` |
+| `memory_supersede` (v2) | Close a fact and record its replacement in one commit | `path`, `key` or `line_id`, `new_line`, `from?` |
 | `log_handback` | Append a `markscheme.handback/v1` record | handback fields |
 | `log_outcome` | Append a `markscheme.outcome/v1` record | outcome fields |
 
@@ -91,6 +94,8 @@ Every tool result that returns memory content is prefixed with a one-line notice
 Limits: string inputs are capped at 4 times the 64 KB file limit, results at 45,000 characters (paginated), and each monthly eval log at 1 MB.
 
 ### 2.5 Search
+
+This is v1 search. v2 replaces the ranking with BM25F and optional hybrid retrieval (sections 7.3 and 7.4); the single GraphQL fetch below is unchanged.
 
 One GitHub GraphQL request fetches the whole tree with blob text (nested to depth 4), so search, list and the brief cost a single subrequest regardless of file count (the free tier allows 50 subrequests per invocation). The snapshot is cached in the Worker isolate for 30 seconds and dropped after any write. Ranking: token overlap with boosts for file name, aliases and description; ties broken by recency (`at:` date). Results are capped and paginated.
 
@@ -184,13 +189,13 @@ Shared contracts (`src/types.ts` in markscheme, `src/core/types.ts` in mcp-commo
 
 ## 7. Version 2: from shared memory to a knowledge system
 
-Status: v2 design, 9 Dec 2026. v1 remembered; v2 knows. Four additions, each measured against v1 on a benchmark that ships in this repo: hybrid retrieval, facts that know when they stopped being true, a consolidation pass that proposes fixes as a pull request, and the benchmark itself. Git stays the source of truth for everything; every index is a rebuildable cache.
+Status: v2 design, 9 Dec 2026. Four additions, each measured against v1 on a benchmark that ships in this repo: hybrid retrieval, facts that know when they stopped being true, a consolidation pass that proposes fixes as a pull request, and the benchmark itself. Git stays the source of truth for everything; every index is a rebuildable cache.
 
 ### 7.1 Compatibility rules
 
-1. Every v1 file parses and behaves as before. New metadata is optional and lives in the same trailing comment as `by:` and `at:`.
+1. Every v1 file parses as before, with two exceptions: a v1 line whose `at:` is after today is hidden from default search until that date, because `at:` is its start, and a v1 comment that already holds a v2 field name is now read as metadata (see upgrade-v2.md). New metadata is optional and lives in the same trailing comment as `by:` and `at:`.
 2. Every v1 tool keeps its name, input and output fields. New inputs are optional; new outputs are added fields.
-3. Without an embedder (no Workers AI binding, or Node without the optional model), search falls back to lexical BM25, which already beats v1 token overlap or matches it (7.7 reports the real numbers).
+3. Without an embedder (no Workers AI binding, or Node without the optional model), search falls back to lexical BM25, which beats v1 overall on the test split (recall@5 0.660 against 0.469; see the README), though v1 is ahead on alias and keyword MRR and on unmarked updates.
 4. Clients on the 2025-11-25 protocol keep working (7.9).
 
 ### 7.2 Line metadata and stable ids
@@ -198,7 +203,7 @@ Status: v2 design, 9 Dec 2026. v1 remembered; v2 knows. Four additions, each mea
 A fact line may carry, in its trailing comment and in this order: `by:`, `at:`, `id:`, `key:`, `from:`, `until:`, `supersedes:`, `superseded_by:`.
 
 ```
-- [stated] Snoozly launches on 3 March 2027. <!-- by:claude at:2026-11-02 id:L5c1e02aa key:snoozly.launch-date from:2026-11-02 until:2026-12-09 superseded_by:L0b7d93f1 -->
+- [stated] Snoozly launches on 3 March 2027. <!-- by:claude at:2026-11-02 id:L5c1e02aa key:snoozly.launch-date from:2026-11-02 until:2026-12-09 superseded_by:L6c1d2885 -->
 - [stated] Snoozly launches on 14 April 2027. <!-- by:claude at:2026-12-09 key:snoozly.launch-date from:2026-12-09 supersedes:L5c1e02aa -->
 ```
 
@@ -246,15 +251,15 @@ Gold labels name a file and a substring of the fact (`{ path, contains }`); the 
 
 ### 7.6 Consolidation (`src/core/consolidate/*`, `consolidate` CLI)
 
-A deterministic "sleep-time" pass over a clone of the memory repo. No model writes anything: without `--dense` nothing is embedded; with it the embedding model only scores how alike two lines are, and lines matched only that way are reported, never edited. `--apply` requires HEAD to be the tip of the base branch. It finds near-duplicate lines (lexical similarity, plus embedding similarity when an embedder is available), same-key conflicts, likely unrecorded updates and lines past review, writes a plain-English report and the proposed diff, and opens a pull request. It never writes to the default branch, and it only edits near-exact duplicates and same-file key conflicts; everything else is reported for a human. Thresholds were tuned on the benchmark's slice A labels (profile, preferences, people/, topics/) and are reported on the held-out slice B (areas/, projects/).
+A deterministic "sleep-time" pass over a clone of the memory repo. No model writes anything: without `--dense` nothing is embedded; with it the embedding model only scores how alike two lines are, and lines matched only that way are reported, never edited. `--apply` requires HEAD to be the tip of the base branch. It finds near-duplicate lines (lexical similarity, plus embedding similarity when an embedder is available), same-key conflicts, likely unrecorded updates and lines past review, writes a plain-English report and the proposed diff, and, with `--open-pr`, opens a pull request. It never writes to the default branch, and it only edits near-exact duplicates and same-file key conflicts; everything else is reported for a human. Thresholds were tuned on the benchmark's slice A labels (profile, preferences, people/, topics/) and are reported on the held-out slice B (areas/, projects/).
 
 ### 7.7 Honesty rules for numbers
 
-Every number in the README comes from `npm run bench` on the committed corpus, with the date, the embedder model and the commit. If hybrid loses somewhere, the README says so.
+Every benchmark number in the README comes from `npm run bench` on the committed corpus, with the date, the embedder model and the commit. Other figures (CPU, quotas, model sizes) name their source. If hybrid loses somewhere, the README says so.
 
 ### 7.8 Workers limits
 
-The retrieval code is plain TypeScript with no new runtime dependencies in the Worker bundle. transformers.js is an optional dependency (npm installs it by default; a failed or skipped install leaves stdio and the CLI on lexical search), imported only by the Node embedder and never bundled into the Worker. The Workers AI, Vectorize and INDEX_KV bindings are optional: a Worker without them serves lexical search exactly as before.
+The retrieval code is plain TypeScript with no new runtime dependencies in the Worker bundle. transformers.js is an optional dependency (npm installs it by default; a failed or skipped install leaves stdio and the CLI on lexical search), imported only by the Node embedder and never bundled into the Worker. The Workers AI, Vectorize and INDEX_KV bindings are optional: a Worker without them serves lexical (BM25) search with no calls beyond GitHub.
 
 ### 7.9 MCP spec currency (`src/mcp/*`)
 

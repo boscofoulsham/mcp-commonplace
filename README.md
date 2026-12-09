@@ -8,17 +8,17 @@ One shared memory for every AI agent you use: an MCP server on Cloudflare Worker
 
 Claude on a personal account, Claude on a work account, Claude Code and Grok each forget what the others learned. This gives them one memory, as files you can read, diff and revert. It is for people who run several agents and want them to share what they know without handing it to a vendor. (A commonplace book is the old habit of keeping one notebook of everything worth remembering.)
 
-**v1 remembered. v2 knows:** search that finds facts phrased differently from the question, facts that know when they stopped being true, a tidy-up pass that proposes fixes as a pull request, and a benchmark that measures each step against v1. Built by Bosco Foulsham, December 2026.
+**What v2 adds:** search that finds facts phrased differently from the question, facts that know when they stopped being true, a tidy-up pass that proposes fixes as a pull request, and a benchmark that measures each step against v1. Built by Bosco Foulsham, December 2026.
 
 ## v2 against v1, measured
 
-On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable lines, written blind to the search code), 81 held-out queries an agent would really send. The queries split 30% dev and 70% test by a hash of their id; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. One target scores rerank, which is opt-in on the Worker.
+On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable lines, written blind to the search code), 81 held-out queries an agent would really send. The queries split 30% dev and 70% test by a hash of their id; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
 
 | Search (test split, 81 queries) | recall@5 | MRR | nDCG@10 |
 |---|---|---|---|
 | v1: weighted token overlap | 0.469 | 0.408 | 0.413 |
 | v2 lexical: BM25F (no model; what a Worker without the optional bindings serves) | 0.660 | 0.603 | 0.615 |
-| v2 dense: bge-small-en-v1.5 | **0.728** | 0.575 | 0.621 |
+| v2 dense: bge-small-en-v1.5 | 0.728 | 0.575 | 0.621 |
 | v2 hybrid: BM25F + dense, reciprocal rank fusion (the default once the optional bindings are added) | 0.667 | 0.626 | 0.649 |
 | v2 hybrid + rerank: bge-reranker-base over the top 20 (opt-in) | **0.802** | **0.692** | **0.726** |
 
@@ -26,15 +26,16 @@ On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable lines, wr
 |---|---|---|
 | v1, updates recorded with `memory_supersede` (25 queries) | 0.600 | 0.720 |
 | v2 hybrid, same queries | **0.800** | **0.000** |
-| v2 hybrid, updates written as a plain new line (17 queries) | 0.529 | 0.882 |
+| v1, updates written as a plain new line (17 queries) | 0.588 | 0.882 |
+| v2 hybrid, same queries | 0.529 | 0.882 |
 
 What the numbers say, including where v2 does not win:
 
-- **Plain hybrid barely beats BM25, and loses paraphrases.** On these 81 queries hybrid is within noise of BM25 (0.667 against 0.660 recall@5), and it finds a third fewer paraphrased answers than dense alone (0.405 against 0.608 recall@5). On the dev split the cause was clear: reciprocal rank fusion rewards a line that sits middling in both lists over one that dense ranks first. Pruning weak BM25 matches before fusion and weighting the channels did not help beyond noise on dev, so I left fusion alone rather than tune it on the test set. With 81 queries, a difference under about 0.05 is two or three queries.
-- **Stale facts are solved only when the update is recorded as one.** `memory_supersede` closes the old line, and search stops showing it unless you ask for history or for an earlier date. The 0% is that date filter doing its job, for BM25 and dense alike: the fix is in how facts are written, not in clever ranking. If an agent writes a new value as a plain line, no ranking trick reliably hides the old one: 88% of those queries still show it. That is why `memory_append` now holds back a second current value for the same `key:` in a file and points the agent at `memory_supersede`, and why `consolidate` flags likely updates across files.
+- **Plain hybrid barely beats BM25, and loses paraphrases.** On these 81 queries hybrid is within noise of BM25 (0.667 against 0.660 recall@5), and it finds a third fewer paraphrased answers than dense alone (0.405 against 0.608 recall@5). On the dev split the cause was clear: reciprocal rank fusion rewards a line that sits middling in both lists over one that dense ranks first. Pruning weak BM25 matches before fusion and weighting the channels did not help beyond noise on dev, so I left fusion alone rather than tune it on the test set. With 81 queries, a difference under about 0.05 is three or four queries.
+- **Stale facts are solved only when the update is recorded as one.** `memory_supersede` closes the old line, and search stops showing it unless you ask for history or for an earlier date. The 0% is that date filter doing its job, for BM25 and dense alike: the fix is in how facts are written, not in clever ranking. If an agent writes a new value as a plain line, no ranking trick reliably hides the old one: 88% of those queries still show it, and v2 is no better than v1 there (one query worse at rank 1). That is why `memory_append` now holds back a second current value for the same `key:` in a file and points the agent at `memory_supersede`, and why `consolidate` flags likely updates across files.
 - **Duplicate detection is weak.** Same-key conflicts are found perfectly (8 of 8), but paraphrased duplicates mostly are not (recall 0.19, precision 0.50 to 0.57). Without a model to judge meaning, a threshold cannot separate "says the same thing" from "is about the same thing". Some of the "false" pairs are arguably real duplicates the gold labels missed ("App v2 adds the redesigned onboarding..." and "App v2 scope is redesigned onboarding..."), so precision is if anything understated. Consolidation reports these and only ever edits near-exact copies.
 - **The privacy filter misses some things.** On 107 labelled lines it never refused a harmless one (precision 1.000) but caught 82% of what it should (government ids 4 of 7, personal health 7 of 10). It is a safety net, not a guarantee.
-- **Rerank wins on test, but I did not turn it on.** The cross-encoder fixes most of the paraphrase gap (0.676 recall@5 on paraphrases) and gives the best scores overall. But it was within noise on the dev split, where the decision had to be made, it hurts alias queries (MRR 0.542 against 1.000) and v1-style unrecorded updates, and it adds a model call to every search. So it is off unless you set `RERANK = "on"` on the Worker: the numbers are here for you to decide. The benchmark uses a local int8-quantised copy of the same model; Workers AI runs it unquantised, so production will be close but not identical. The rest of the production path (Workers AI embeddings, Vectorize) has been tested against faithful fakes of the bindings, not a live deployment.
+- **Rerank wins on test, but I did not turn it on.** The cross-encoder fixes most of the paraphrase gap (0.676 recall@5 on paraphrases) and gives the best scores overall. But it was within noise on the dev split, where the decision had to be made, it hurts alias queries (MRR 0.542 against 1.000) and v1-style unrecorded updates, and it adds a model call to every search. So it is off unless you set `RERANK = "on"` on the Worker: the numbers are here for you to decide. The benchmark uses a local int8-quantised copy of the same model; Workers AI runs it unquantised, so production will be close but not identical. The rest of the production path (Workers AI embeddings, Vectorize) has been tested against hand-written fakes of the bindings, not a live deployment.
 
 ## What it looks like
 
@@ -72,13 +73,13 @@ Memory-Tool: memory_supersede
 
 ## Try v2 in five minutes, no account and no key
 
-Node 22.18 or later. The first run downloads two models into `.cache/`: the embedding model (34 MB) and the reranker (296 MB), so allow a few minutes on a slow connection.
+Node 22.18 or later. The first run downloads two models into `.cache/`: the embedding model (34 MB) and the reranker (296 MB), so allow a few minutes on a slow connection. `consolidate --dense` keeps its own copy of the embedding model in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), a second 34 MB download.
 
 ```sh
 git clone https://github.com/boscofoulsham/mcp-commonplace
 cd mcp-commonplace
 npm ci
-npm run bench               # all four suites; rewrites bench/results/latest.md (tracked, so git shows it changed)
+npm run bench               # all four suites; rewrites bench/results/latest.md and latest.json (both tracked)
 node scripts/demo.ts        # the transcript above
 node src/cli/main.ts consolidate --dir bench/corpus --dense   # the tidy-up report, as a dry run
 ```
@@ -89,7 +90,7 @@ To run your own server, see the [Quick start](#quick-start-about-15-minutes) bel
 
 - **Public method, private data.** This repository is the code. Your memory lives in a separate private repo that you own and can read without any special tooling.
 - **Memory you can audit.** Every write is a git commit. You can diff it, revert it and run `git log --grep "Memory-Client: grok"` to see what one client wrote.
-- **Cheap to run.** Sized to fit the Cloudflare Workers and KV free plans for one person (estimates under [Limits](#limits)).
+- **Cheap to run.** Request, KV and storage use fit the Cloudflare Workers and KV free plans for one person; CPU per request has not been measured on Workers (estimates and caveats under [Limits](#limits)).
 - **Small attack surface.** An allowlist of GitHub user ids, one storage repo, no admin surface (see [SECURITY.md](SECURITY.md)).
 
 ## Architecture
@@ -122,7 +123,7 @@ flowchart LR
   MCP -.-> VEC
 ```
 
-Clients speak OAuth 2.1 with PKCE to the Worker, which is its own authorisation server. GitHub OAuth is used only to learn who you are, once per sign-in. Memory stays in Git: KV holds hashed tokens, grants and registered clients. Hybrid search is optional and needs three more bindings (Workers AI, a Vectorize index and a second KV namespace for index manifests); without them the Worker serves lexical search and costs exactly what v1 did. What hybrid search sends to Cloudflare is spelled out in [SECURITY.md](SECURITY.md#v2-hybrid-search-and-consolidation).
+Clients speak OAuth 2.1 with PKCE to the Worker, which is its own authorisation server. GitHub OAuth is used only to learn who you are, once per sign-in. Memory stays in Git: KV holds hashed tokens, grants and registered clients. Hybrid search is optional and needs three more bindings (Workers AI, a Vectorize index and a second KV namespace for index manifests); without them the Worker serves lexical search, makes the same GitHub calls as v1 apart from one extra read before a `memory_write` overwrite, and needs no new bindings. What hybrid search sends to Cloudflare is spelled out in [SECURITY.md](SECURITY.md#v2-hybrid-search-and-consolidation).
 
 ## How v2 search works
 
@@ -136,7 +137,7 @@ lines not current on as_of (default today) are filtered out first ────�
 - **Lexical** is BM25F with field weights (a match on a file's name or alias counts twice a match in a fact; descriptions count half) and v1's alias synonyms, so "CS" finds the customer-support file. It needs no model and is what a Worker without the AI binding serves.
 - **Dense** uses the same model in both places: Workers AI `@cf/baai/bge-small-en-v1.5` on the Worker and its ONNX copy through transformers.js in Node (CLI, stdio, tests, benchmark). One caveat: the Node copy uses quantised weights, so its vectors are close to production's but not identical.
 - **Fusion** is reciprocal rank fusion, which merges rankings without pretending BM25 scores and cosines are comparable. Ranking features (provenance, recency, a stale penalty) can only reorder results whose fused scores are within about 5% of each other.
-- **Indexing is incremental.** After each write only the changed lines are re-embedded; embeddings are cached by content hash. On the Worker, a fresh deployment fills its own index a few files per request, so nobody has to run a command. Git is canonical and every index can be thrown away and rebuilt.
+- **Indexing is incremental.** After each write only the changed lines are re-embedded; embeddings are cached by content hash. On the Worker, a fresh deployment fills its own index a few files a minute while it is being searched, so nobody has to run a command. Git is canonical and every index can be thrown away and rebuilt.
 - **Consolidation** (`mcp-commonplace consolidate --dir <clone>`) is a deterministic "sleep-time" pass: duplicates, same-key conflicts, likely updates and lines past review, written up in plain English. No model is used unless you pass `--dense`, which uses the embedding model only to compare lines for similar meaning, never to write text; the report and commit message name it. With `--apply` it commits proposed edits on a new branch cut from the tip of the base branch (HEAD must be at that tip), with `--open-pr` it opens a pull request; it never writes to the base branch.
 
 The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](docs/DESIGN.md); the sources behind it are in [docs/research-v2.md](docs/research-v2.md).
@@ -176,16 +177,16 @@ review_after: 2027-03-05
 - [stated] Previously named Dozey (renamed September 2026).
 ```
 
-One fact per line, each tagged `[stated]`, `[inferred]` or `[observed]`. The server rejects untagged fact lines and adds the trailing `by:` and `at:` metadata when it is missing.
+One fact per line, each tagged `[stated]`, `[inferred]` or `[observed]`. The server rejects untagged fact lines, and `memory_append` adds the trailing `by:` and `at:` metadata when it is missing.
 
-v2 adds optional fields to the same comment, so a fact can say when it stopped being true. This is what `memory_supersede` leaves behind:
+v2 adds optional fields to the same comment, so a fact can say when it stopped being true. This is what `memory_supersede` leaves behind (text shortened; the ids are those of the full lines in `bench/corpus/projects/app-v2-launch/profile.md`):
 
 ```markdown
 - [stated] App v2 launches on 29 September 2026. <!-- by:claude-work at:2026-05-12 key:app-v2.launch-date from:2026-05-12 until:2026-10-27 superseded_by:L348c7fec -->
 - [stated] App v2 launches on 9 February 2027. <!-- by:claude-work at:2026-10-27 key:app-v2.launch-date from:2026-10-27 supersedes:L9c4fa4de -->
 ```
 
-Every fact has a stable id (`L` plus 8 hex characters, a hash of its text and date) that search and read show. v1 files need no changes and read exactly as before. See [docs/memory-format.md](docs/memory-format.md).
+Every fact has a stable id (`L` plus 8 hex characters, a hash of its text and date) that search and read show. v1 files need no changes and parse as before, with two exceptions: a v1 line dated after today, and a v1 line whose comment already holds a v2 field name such as `until:` (see the [upgrade guide](docs/upgrade-v2.md)). See [docs/memory-format.md](docs/memory-format.md).
 
 ## Quick start (about 15 minutes)
 
@@ -292,6 +293,7 @@ Each connection signs in separately and gets a label on the consent page (`claud
 | Tool results | Capped here at 45,000 characters and paginated. That keeps results inline in Claude Code, which moves text over 50,000 characters to a file; claude.ai accepts about 150,000 |
 | File size | 64 KB per memory file, 2,000 characters per line |
 | GitHub API | 5,000 requests an hour per token; a write is about 2 calls, a search 1 |
+| CPU per request | Not measured on Workers. `node scripts/cpu-search.ts` measures a lexical search locally: on the 41-file benchmark corpus (Node 22.23, x64 Xeon) the first search after a write (or in a fresh Worker isolate, or on a new UTC day) took a median of about 33 to 37 ms of CPU across runs (single searches from 31 to 76 ms), and a cached search about 0.4 ms. A `memory_write` of a 61 KB file took a median of about 11 ms. So that first search can exceed the free plan's 10 ms, and more so on larger repos; the paid plan's limit is far higher |
 | Hybrid search (optional) | Workers AI free allowance is 10,000 neurons a day; Vectorize free tier stores 5 million dimensions, about 13,000 lines at 384 dimensions (both checked 9 Dec 2026, see [docs/research-v2.md](docs/research-v2.md)) |
 
 Search, list and the brief use one GitHub GraphQL request for the whole tree, cached in the Worker for 30 seconds and dropped after any write. The parsed search index is cached per snapshot, so repeated searches do not re-parse the tree.
@@ -320,7 +322,7 @@ node src/cli/main.ts brief --dir ../memory --max-chars 1500
 `import` accepts a Claude memory export as it is and runs the privacy filter. It skips files it refuses, says so in the report, and supports `--dry-run`. `brief` also takes `--repo owner/name` instead of `--dir`, leaves out lines with contact details unless you pass `--include-contact`, and `--copy` copies it to the clipboard on macOS. Run `node src/cli/main.ts --help` for every option. Brief output for the example repo:
 
 ```text
-About me (from my memory, updated 2026-12-05):
+About me (from my memory, as of 2026-12-05):
 - Alex Example is a solo founder and developer based in Bristol, UK.
 - Works in TypeScript, mostly on Cloudflare Workers and Expo/React Native.
 - Runs one product company, Snoozly, alongside a part-time consulting day.
@@ -335,7 +337,7 @@ v2 serves both protocol eras from one server: 2025-era clients (`initialize`, up
 
 ## Upgrading from v1
 
-Nothing in your memory repo needs to change: v1 files parse and behave as before, and v2 tools only add optional inputs and fields. Deploying v2 without the optional bindings gives you BM25 search, `memory_supersede` and `as_of`; adding three bindings (Workers AI, a Vectorize index and a KV namespace for the index) turns on hybrid search. A machine that only deploys the Worker can skip the local models with `npm ci --omit=optional`; `npm run build:check` and the deploy still work, but `npm run check` then fails, because its type check and model tests need them. Step by step, with rollback: [docs/upgrade-v2.md](docs/upgrade-v2.md).
+Nothing in your memory repo needs to change: v1 files parse as before, with two exceptions (see the upgrade guide), and v2 tools add optional inputs and fields. Some writes are stricter and lines dated after today are hidden until that date (see the upgrade guide). Deploying v2 without the optional bindings gives you BM25 search, `memory_supersede` and `as_of`; adding three bindings (Workers AI, a Vectorize index and a KV namespace for the index) turns on hybrid search. A machine that only deploys the Worker can skip the local models with `npm ci --omit=optional`; `npm run build:check` and the deploy still work, but `npm run check` then fails, because its type check and model tests need them. Step by step, with rollback: [docs/upgrade-v2.md](docs/upgrade-v2.md).
 
 ## How I run my own work on this
 
@@ -352,7 +354,7 @@ This is the shared memory behind my own agents: Claude on two accounts, Claude C
 - **Our own OAuth server in front of GitHub.** MCP clients need an authorisation server with discovery, dynamic client registration and PKCE, which GitHub OAuth apps do not offer. Fronting GitHub also lets the server issue short-lived tokens, re-check the allowlist on every request and use the library's consent helpers instead of hand-rolled ones.
 
 - **Update on write, not ranking magic.** Stale facts are where memory systems fail. Closing the old line when the new one is written is cheap and exact; hoping ranking buries it is neither (the benchmark shows the difference: 0% against 88% stale leaks).
-- **The benchmark before the features.** The corpus and queries were written by agents that never saw the search code, tuning used only the dev split, and every number in this README comes from `npm run bench`.
+- **The benchmark before the features.** The corpus and queries were written by agents that never saw the search code, tuning used only the dev split, and every benchmark number in this README comes from `npm run bench`.
 - **No model in the write path, and none in consolidation unless you pass `--dense`**, which uses an embedding model only to compare lines. Date arithmetic and similarity thresholds are deterministic and testable. Where only a model could do better (paraphrased duplicates), the README says so rather than pretending.
 
 More: [docs/architecture.md](docs/architecture.md) and the full design note, [docs/DESIGN.md](docs/DESIGN.md).

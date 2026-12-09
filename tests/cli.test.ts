@@ -132,7 +132,7 @@ describe("brief command", () => {
   it("prints a brief from a directory and respects --max-chars", async () => {
     const a = makeIo();
     expect(await main(["brief", "--dir", REPO, "--max-chars", "300"], a.io)).toBe(0);
-    expect(a.out().startsWith("About me (from my memory, updated 2026-12-05):")).toBe(true);
+    expect(a.out().startsWith("About me (from my memory, as of 2026-12-05):")).toBe(true);
     expect(a.out().trimEnd().length).toBeLessThanOrEqual(300);
   });
 
