@@ -1,0 +1,28 @@
+Call with Plainly Desk account manager (Joss Hartley)
+Date: 2026-11-27
+Recorded by Hana Sato. "Me" is Hana, "Them" is Joss.
+
+[00:00:04] Them: Hi Hana, can you hear me? You're on mute, I think.
+[00:00:09] Me: Sorry, sorry. Yes, I'm here. My train was delayed and now the wifi in the carriage has gone.
+[00:00:21] Them: No problem at all. I'm in the car park at my kid's school, so we're both glamorous.
+[00:00:30] Me: Ha. Right. Thanks for making time on a Friday.
+[00:00:36] Them: Of course. So I wanted to do a quick health check before renewal. First, your CSAT for September 2026 came out at 91 percent on our report.
+[00:00:52] Me: Yes, that matches what I have. Mm-hm.
+[00:00:57] Them: And this month your dashboard shows failed purchase restores at 19 percent of tickets, which is still your top reason.
+[00:01:08] Me: Okay, that's lower than it was. I thought it was in the twenties.
+[00:01:14] Them: Might be the fix that shipped, I'd guess, but I can't say for sure.
+[00:01:22] Me: Understood. Since we are talking numbers, our first response SLA goes to 4 working hours from 1 December. We decided that last week with Ruth.
+[00:01:35] Them: Great, I can set the timers in the helpdesk to match. Does that cover weekends?
+[00:01:42] Me: No, Monday to Friday only.
+[00:01:48] Them: Good. And can I check the history on our side? You moved over to us on 17 August 2026, and Kestrel Desk was shut down that day?
+[00:02:01] Me: Yes, we moved on 17 August 2026 and Kestrel Desk was shut down. It was a long weekend of macros, I'd rather not repeat it.
+[00:02:12] Them: Understood. On pricing, your plan is £11 per agent per month, and that rises to £14 on renewal on 1 February 2027.
+[00:02:26] Me: That is quite a jump. Is that negotiable?
+[00:02:30] Them: I'd have to ask, I think there might be a loyalty discount, but nothing is agreed.
+[00:02:40] Me: Okay. One more thing from our side. We've decided to switch on in-app chat for Premium users only, starting 18 January 2027.
+[00:02:55] Them: Lovely. I think chat needs a separate widget licence, but I'll check and include it in the quote if so.
+[00:03:02] Me: We might also trial a satisfaction survey after every reply, but Ruth hasn't signed that off.
+[00:03:10] Them: Sure. Joss to send the renewal quote by Wednesday.
+[00:03:16] Me: And I'll check with Ruth about the survey and come back to you.
+[00:03:22] Them: Perfect. Do you want me to keep the weekly digest going?
+[00:03:27] Me: Yes please. Thanks Joss, have a good weekend. Bye.

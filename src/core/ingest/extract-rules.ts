@@ -21,9 +21,22 @@ export function hasHardSignal(text: string): boolean {
 const STATUS_WORDS =
   /\b(?:agreed|decided|approved|signed|launch(?:ed|es)?|released|ship(?:s|ped)?|extended|moved|raised|priced|costs?|pays|charges|hired|joined|promoted|appointed|renamed|cancell?ed|paused|stopped|switched|chose|chosen|replaced|dropped|passed|completed|closed|policy|price|fee|contract|deal|role|head of|covers?|owns|leads|runs to)\b/i;
 
-/** A hard signal or a decision, status or role word: what a transcript sentence needs to be a fact. */
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const DATE_NAME = new RegExp(`\\b(?:${MONTH}|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b`, "gi");
+
+/**
+ * A hard signal that still holds once the call is over. A weekday or month named on its own ("Facilities
+ * say Wednesday", "the November cut") points at a moment relative to the conversation, so it counts
+ * only with a day number or a year beside it, or as a schedule ("every Thursday").
+ */
+export function hasLastingValue(text: string): boolean {
+  const bare = text.replace(DATE_NAME, (name, offset: number) => (/\b(?:every|each)\s+$/i.test(text.slice(0, offset)) ? name : " "));
+  return hasHardSignal(bare);
+}
+
+/** A lasting value or a decision, status or role word: what a transcript sentence needs to be a fact. */
 export function hasDurableSignal(text: string): boolean {
-  return hasHardSignal(text) || STATUS_WORDS.test(text);
+  return hasLastingValue(text) || STATUS_WORDS.test(text);
 }
 
 // ---------------------------------------------------------------------------
@@ -58,7 +71,15 @@ const QUESTION =
   /\?|^(?:did|do|does|can|could|would|should|shall|is|are|whether|who|why|how|which)\b|\b(?:asked (?:whether|if)|wondered (?:whether|if)|open question|unresolved|unanswered|to be confirmed)\b/i;
 
 const SMALL_TALK =
-  /\b(?:weekend|weather|rain(?:ing|y)?|sunny|snow(?:ing)?|traffic|commute|train home|mulled wine|mince pies?|christmas market|coffee|lunch|birthday|football|lol|haha|moan(?:ing)?|nightmare|errands?|dry cleaning|how are you|how was|happy (?:friday|monday|new year)|sorry (?:i['’]m|we['’]re|for|if|about)|thanks? (?:you )?for (?:making|having|joining|your time)|nice to (?:meet|see)|good to (?:see|hear)|have a (?:good|great|nice|lovely)|speak soon|talk soon|congratulations|congrats|survived?|(?:have|need|got) to (?:run|go|dash|jump))\b/i;
+  /^(?:sorry|apologies)\b|\b(?:weekend|weather|rain(?:ing|y)?|sunny|snow(?:ing)?|traffic|commute|train home|mulled wine|mince pies?|christmas market|coffee|lunch|birthday|football|lol|haha|moan(?:ing)?|nightmare|errands?|dry cleaning|how are you|how was|happy (?:friday|monday|new year)|sorry (?:i['’]m|we['’]re|for|if|about)|thanks? (?:you )?for (?:making|having|joining|your time)|nice to (?:meet|see)|good to (?:see|hear)|have a (?:good|great|nice|lovely)|speak soon|talk soon|congratulations|congrats|survived?|(?:have|need|got) to (?:run|go|dash|jump))\b/i;
+
+/**
+ * Talk about the conversation itself (what it will cover, that something was talked through) and
+ * acknowledgements of what the other person just said ("that matches what I have"): neither is a
+ * claim about the world.
+ */
+const META_TALK =
+  /\b(?:(?:wanted|want|going|like) to (?:go|run|walk|talk) (?:through|over|about)|(?:let['’]s|shall we) (?:start|begin|do|go|move|talk|turn|cover|look)|talked (?:it|this|that) (?:through|over)|(?:quick|short) (?:one|items?|call|update) today|on the agenda|that (?:matches|tallies)(?: with)?(?: what (?:i|we) (?:have|had))?|(?:that['’]s|that is) (?:in|on) my (?:notes|list)|we see that too)\b/i;
 
 /** Marketing and enthusiasm; only skipped when nothing hard (a number or date) comes with it. */
 const HYPE =
@@ -95,16 +116,28 @@ const HEDGE_RULES: readonly RegExp[] = [
   /\b(?:undecided|tbc|tbd|unconfirmed|tentative(?:ly)?|provisional(?:ly)?)\b/i,
   /\bno (?:commitment|promises?|decision)\b/i,
   /\b(?:not to be counted on|(?:wouldn['’]t|don['’]t|can['’]t|not) count on it)\b/i,
-  /\b(?:would like to|['’]d like to|wants? to|hop(?:e|es|ing) to|plan(?:s|ning)? to|aim(?:s|ing)? to|intend(?:s|ing)? to|considering|exploring|thinking about)\b/i,
+  /\b(?:hop(?:e|es|ing) to|considering|exploring|thinking about)\b/i,
 ];
+
+/** An intention: a hedge unless the same span fixes a date for it (see isHedge). */
+const INTENTION = /\b(?:would like to|['’]d like to|wants? to|plan(?:s|ning)? to|aim(?:s|ing)? to|intend(?:s|ing)? to)\b/i;
+
+/** A calendar date with a day or a year: "11 January 2027", "January 11", "March 2027", "2027-01-11". */
+const FIXED_DATE = new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}\\b|\\b${MONTH}\\s+\\d{1,4}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b`, "i");
 
 /** "if" is speculation unless it states a fixed condition ("only ... if"). */
 function conditionalHedge(text: string): boolean {
   return /\bif\b/i.test(text) && !/\bonly\b[^.;]{0,80}\bif\b/i.test(text);
 }
 
+/**
+ * Hedges: maybes, beliefs, things not yet agreed and conditions. An intention ("we want to trial
+ * chat") is a hedge on its own, but a plan once the same span fixes a date for it ("... it will run
+ * for three weeks from 11 January 2027").
+ */
 export function isHedge(text: string): boolean {
-  return HEDGE_RULES.some((re) => re.test(text)) || conditionalHedge(text);
+  if (HEDGE_RULES.some((re) => re.test(text)) || conditionalHedge(text)) return true;
+  return INTENTION.test(text) && !FIXED_DATE.test(text);
 }
 
 /** "Sam to resend ...", "Priya and Tom to review ...": capitalised words, then "to" and a verb. */
@@ -128,12 +161,19 @@ export function isActionItem(text: string): boolean {
   return isNameToVerb(text) || ACTION_RULES.some((re) => re.test(text));
 }
 
+/**
+ * "You moved to Plainly Desk back in the summer": telling the other person what they did invites
+ * them to confirm it; their answer, not the prompt, is the claim.
+ */
+const PROMPT = /^(?:(?:and|so|now)\s*,?\s+)?you(?:['’](?:re|ve))?\s+(?!(?:need|have|should|must|can|could|will|['’]ll)\b)[a-z]/i;
+
 export function isQuestion(text: string): boolean {
-  return QUESTION.test(text.trim());
+  const t = text.trim();
+  return QUESTION.test(t) || PROMPT.test(t);
 }
 
 export function isSmallTalk(text: string): boolean {
-  return SMALL_TALK.test(text) || (HYPE.test(text) && !hasHardSignal(text));
+  return SMALL_TALK.test(text.trim()) || META_TALK.test(text) || (HYPE.test(text) && !hasHardSignal(text));
 }
 
 /**

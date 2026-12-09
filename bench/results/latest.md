@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-09T13:42:42.917Z
-- Commit: 5ffebcea0c0a3aa55dd69cdd8031b7b3267afdcc
+- Date: 2026-12-09T14:10:07.853Z
+- Commit: 9a6611fd2cedac8b87373770bbc90fecf6b6d334
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.23.5
@@ -179,51 +179,55 @@ Gold: 21 duplicate pairs and 8 same-key conflicts. The duplicate thresholds were
 
 ## Suite 5: ingest
 
-Each fictional note is run through `ingestNote` against the corpus at the bench clock. A gold fact is found when a candidate holds all its key words. A candidate that matches no gold fact, or that is made from a span labelled as not a fact, is a false positive. Classification and provenance are scored over found facts. The invariant counts edits that delete a line or change a fact other than by superseding it. Notes split dev and test by a hash of the file name; only dev was read while building.
+Each fictional note is run through `ingestNote` against the corpus at the bench clock. A gold fact is found when a candidate holds all its key words. A candidate that matches no gold fact, or that is made from a span labelled as not a fact, is a false positive. Classification and provenance are scored over found facts. The invariant counts edits that delete a line or change a fact other than by superseding it. Round 1 notes (`01` to `10`) were measured once as dev and test by a hash of the file name, then used to improve the rules, so they are all dev now; round 2 notes (`t2-`) were written afterwards, blind to the code and to round 1, and are the held-out test set.
 
 | Variant | Split | Notes | Gold facts | Precision | Recall | Negatives leaked | Class. accuracy | Provenance accuracy | Invariant violations |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| lexical | dev | 3 | 13 | 1.000 | 1.000 | 0/9 | 1.000 | 1.000 | 0 |
-| lexical | test | 7 | 32 | 0.560 | 0.844 | 2/22 | 0.519 | 0.926 | 0 |
-| hybrid | dev | 3 | 13 | 1.000 | 1.000 | 0/9 | 1.000 | 1.000 | 0 |
-| hybrid | test | 7 | 32 | 0.560 | 0.844 | 2/22 | 0.556 | 0.926 | 0 |
+| lexical | dev | 10 | 45 | 0.824 | 0.956 | 0/31 | 0.907 | 0.930 | 0 |
+| lexical | test | 6 | 28 | 0.565 | 0.929 | 2/23 | 0.654 | 0.885 | 0 |
+| hybrid | dev | 10 | 45 | 0.824 | 0.956 | 0/31 | 0.907 | 0.930 | 0 |
+| hybrid | test | 6 | 28 | 0.565 | 0.929 | 2/23 | 0.654 | 0.885 | 0 |
 
 lexical dev, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 6 | 6 | 6 |
-| update | 3 | 3 | 3 |
-| contradiction | 0 | 0 | 0 |
-| new | 4 | 4 | 4 |
+| duplicate | 12 | 11 | 10 |
+| update | 12 | 12 | 12 |
+| contradiction | 6 | 6 | 4 |
+| new | 15 | 14 | 13 |
+
+Missed (lexical dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android.
 
 lexical test, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 6 | 5 | 2 |
-| update | 9 | 9 | 4 |
-| contradiction | 6 | 6 | 3 |
-| new | 11 | 7 | 5 |
+| duplicate | 6 | 5 | 4 |
+| update | 7 | 7 | 5 |
+| contradiction | 4 | 3 | 1 |
+| new | 11 | 11 | 7 |
 
-Missed (lexical test): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 07-support-catchup-transcript-2026-11-30.txt: Support runs a three week in-app chat trial from 11 January 2027; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 fixes the failed purchase restore bug for users who upgraded from older iOS versions; 09-decision-sleep-coach-pricing.md: Partner codes unlock Premium only and do not include Sleep Coach.
+Missed (lexical test): t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update..
 
 hybrid dev, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 6 | 6 | 6 |
-| update | 3 | 3 | 3 |
-| contradiction | 0 | 0 | 0 |
-| new | 4 | 4 | 4 |
+| duplicate | 12 | 11 | 10 |
+| update | 12 | 12 | 12 |
+| contradiction | 6 | 6 | 4 |
+| new | 15 | 14 | 13 |
+
+Missed (hybrid dev): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android.
 
 hybrid test, by class (gold, found, correct):
 
 | Class | Gold | Found | Correct |
 | --- | --- | --- | --- |
-| duplicate | 6 | 5 | 2 |
-| update | 9 | 9 | 5 |
-| contradiction | 6 | 6 | 3 |
-| new | 11 | 7 | 5 |
+| duplicate | 6 | 5 | 4 |
+| update | 7 | 7 | 5 |
+| contradiction | 4 | 3 | 1 |
+| new | 11 | 11 | 7 |
 
-Missed (hybrid test): 04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension; 07-support-catchup-transcript-2026-11-30.txt: Support runs a three week in-app chat trial from 11 January 2027; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android; 08-snoozly-2.3-release-notes.md: Snoozly 2.3 fixes the failed purchase restore bug for users who upgraded from older iOS versions; 09-decision-sleep-coach-pricing.md: Partner codes unlock Premium only and do not include Sleep Coach.
+Missed (hybrid test): t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.; t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update..

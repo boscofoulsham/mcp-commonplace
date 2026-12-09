@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { MatchClass } from "../src/core/ingest/types.ts";
 import type { Snapshot } from "../src/core/types.ts";
 import { BenchDataError, parseJsonl } from "./load.ts";
-import { splitOf, type Split } from "./split.ts";
+import type { Split } from "./split.ts";
 
 export const IngestGoldSchema = z.strictObject({
   file: z.string().min(1),
@@ -57,8 +57,21 @@ export interface IngestBench {
   fixtures: IngestFixture[];
 }
 
-/** Numbered fixtures are "NN-name.ext"; FIXTURES.md, gold.jsonl and negatives.jsonl are not notes. */
-const NUMBERED = /^\d{2}-.+\.(json|md|txt)$/;
+/**
+ * Note fixtures are "NN-name.ext" (round 1) or "t2-name.ext" (round 2); FIXTURES.md, gold.jsonl and
+ * negatives.jsonl are not notes.
+ */
+const NUMBERED = /^(?:\d{2}|t2)-.+\.(json|md|txt)$/;
+
+/**
+ * Which split a note belongs to. Round 1 notes were split by a hash of the file name and measured
+ * once; the rules were then improved using all of them, so they are all dev now. Round 2 notes
+ * ("t2-") were written afterwards by a writer who never saw the code or round 1, and are the
+ * held-out test set.
+ */
+export function ingestSplitOf(file: string): Split {
+  return file.startsWith("t2-") ? "test" : "dev";
+}
 
 function fileHasText(content: string, needle: string): boolean {
   return content.toLowerCase().includes(needle.toLowerCase());
@@ -85,7 +98,7 @@ export async function loadIngestBench(root: string, snapshot: Snapshot, splits: 
   const memory = new Map(snapshot.files.map((f) => [f.path, f.content]));
   const fixtures: IngestFixture[] = [];
   for (const file of names) {
-    const split = splitOf(file);
+    const split = ingestSplitOf(file);
     if (!splits.includes(split)) continue;
     const text = await readFile(join(dir, file), "utf8");
     const rows = gold.filter((g) => g.file === file);

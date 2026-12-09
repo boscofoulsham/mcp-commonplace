@@ -85,10 +85,33 @@ describe("matchCandidates: duplicates", () => {
     expect(m.targetPath).toBeUndefined();
   });
 
-  it("finds a restatement by its identifying value and a shared word", async () => {
-    const m = await one(cand("Launch is still 9 February 2027"));
+  it("finds a restatement by its identifying value and two shared words", async () => {
+    // As the extractor writes it under an "App v2 status" heading.
+    const m = await one(cand("App v2: Launch is still 9 February 2027"));
     expect(m.class).toBe("duplicate");
     expect(m.memory?.path).toBe("projects/app-v2-launch/profile.md");
+  });
+
+  it("does not call a shared date and one shared word a duplicate", async () => {
+    const snap: Snapshot = {
+      head: "d",
+      files: [file("projects/seed-extension/profile.md", [], ["- [stated] The target close for the extension is 31 January 2027. <!-- by:t at:2026-11-17 -->"])],
+    };
+    const m = await one(cand("The buying committee approved extending the pilot to 31 January 2027"), snap);
+    expect(m.class).toBe("new");
+  });
+
+  it("ignores a negation about something memory does not mention", async () => {
+    const snap: Snapshot = {
+      head: "n",
+      files: [file("areas/marketing.md", [], ["- [stated] The paid acquisition budget is £22,000 per month, split between search and social. <!-- by:t at:2026-06-23 -->"])],
+    };
+    const same = await one(cand("Paid budget stays at £22,000 per month, no change for December", { asOf: "2026-11-23" }), snap);
+    expect(same.class).toBe("duplicate");
+    // A negation of what memory says still counts.
+    const flipped = await one(cand("The paid acquisition budget is not split between search and social any more", { asOf: "2026-11-23" }), snap);
+    expect(flipped.class).toBe("update");
+    expect(flipped.reason).toContain("memory says it is so and the note says it is not");
   });
 
   it("treats a partial date as the same date (14 September and 14 September 2026)", async () => {
@@ -169,6 +192,92 @@ describe("matchCandidates: updates and contradictions", () => {
   it("never updates or contradicts a line in a History section", async () => {
     const m = await one(cand("The founding team met in a Hackney garage with 5 sofas"));
     expect(m.class).toBe("new");
+  });
+
+  it("lowers the update bar when one value with the same unit and the same measure word changed", async () => {
+    const stores = await one(cand("Wave 4 went live last week, 110 stores in total"));
+    expect(stores.class).toBe("update");
+    expect(stores.memory?.text).toBe("The Wellway pilot is live in 85 stores.");
+    expect(stores.confidence).toBeGreaterThanOrEqual(SUBJECT_SAME);
+    const snap: Snapshot = {
+      head: "q",
+      files: [
+        file("projects/wellway-pilot/profile.md", ["Wellway pilot"], [
+          "- [stated] Wellway pays Snoozly £2.50 for each activated code after the buyer asked for a lower price. <!-- by:t at:2026-09-30 -->",
+        ]),
+      ],
+    };
+    const price = await one(cand("Price drops to £2.20 per activated code from 1 December 2026"), snap);
+    expect(price.class).toBe("update");
+    expect(price.reason).toContain("Memory says £2.50");
+    // A price per something else is not the same quantity, so the match stays uncertain.
+    const other = await one(cand("Price drops to £2.20 per printed leaflet from 1 December 2026"), snap);
+    expect(other.class).not.toBe("update");
+  });
+
+  it("compares clock times", async () => {
+    const snap: Snapshot = {
+      head: "t",
+      files: [file("people/hana-sato.md", [], ["- [stated] Support is open 08:00 to 18:00 UK time, Monday to Friday. <!-- by:t at:2026-10-01 -->"])],
+    };
+    const later = await one(cand("Support is open 08:00 to 20:00 UK time, Monday to Friday, from 4 January 2027", { asOf: "2026-11-26" }), snap);
+    expect(later.class).toBe("update");
+    expect(later.reason).toContain("Memory says 18:00");
+    expect(later.reason).toContain("says 20:00.");
+    const same = await one(cand("Support is open 8am to 6pm UK time, Monday to Friday", { asOf: "2026-11-26" }), snap);
+    expect(same.class).toBe("duplicate");
+  });
+
+  it("reads a number straight after a name as part of the name, not a quantity", async () => {
+    const snap: Snapshot = {
+      head: "v",
+      files: [file("areas/snoozly-product.md", [], ["- [stated] Snoozly has 52,000 registered users across iOS and Android. <!-- by:t at:2026-11-16 -->"])],
+    };
+    const m = await one(cand("Minimum supported versions are now iOS 17 and Android 10", { asOf: "2026-12-01" }), snap);
+    expect(m.class).toBe("new");
+  });
+
+  it("compares a total, not the parts that make it up", async () => {
+    const snap: Snapshot = { head: "p", files: [file("areas/sales-partnerships.md", [], ["- [stated] Loftrest has 38 showrooms. <!-- by:t at:2026-03-18 -->"])] };
+    const m = await one(cand("Loftrest opened 5 showrooms in Leeds, 43 showrooms in total", { asOf: "2026-11-24" }), snap);
+    expect(m.class).toBe("update");
+    expect(m.reason).toContain("the note from 24 Nov 2026 says 43 showrooms.");
+  });
+
+  it("never compares a limit with a plain value: a goal is not the current state", async () => {
+    const snap: Snapshot = {
+      head: "l",
+      files: [
+        file("areas/fundraising.md", [], [
+          "- [stated] Runway is now 10 months at the current burn without the extension. <!-- by:t at:2026-11-12 -->",
+          "- [stated] Alex wants the extension to give at least 18 months of runway. <!-- by:t at:2026-11-18 -->",
+        ]),
+      ],
+    };
+    const state = await one(cand("Runway is now 9 months at current burn without the extension"), snap);
+    expect(state.class).toBe("update");
+    expect(state.memory?.text).toContain("10 months");
+    const goal = await one(cand("Alex now wants the extension to give at least 24 months of runway"), snap);
+    expect(goal.memory?.text).toContain("at least 18 months");
+  });
+
+  it("also searches each clause that holds a value, so chatter cannot hide the line about it", async () => {
+    const snap: Snapshot = {
+      head: "c",
+      files: [
+        file("areas/customer-support.md", [], [
+          "- [stated] Good news first: the new office kettle arrived this morning. <!-- by:t at:2026-10-12 -->",
+          "- [stated] The new agent started this morning on the night rota. <!-- by:t at:2026-10-12 -->",
+          "- [stated] The support team is 8 people. <!-- by:t at:2026-10-12 -->",
+        ]),
+      ],
+    };
+    const [m] = await matchCandidates([cand("Good news first, we're at 9 people in support now, the new agent started this morning", { asOf: "2026-11-30" })], snap, {
+      now: NOW,
+      topK: 1,
+    });
+    expect(m?.class).toBe("update");
+    expect(m?.memory?.text).toBe("The support team is 8 people.");
   });
 
   it("only compares like with like: a percentage never contradicts a price", async () => {

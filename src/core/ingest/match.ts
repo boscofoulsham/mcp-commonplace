@@ -7,13 +7,13 @@ import { LEXICAL_THRESHOLD } from "../consolidate/index.ts";
 import { parseMemoryFile } from "../format.ts";
 import { isMemoryPath } from "../paths.ts";
 import { searchMemory } from "../retrieval/index.ts";
-import { stem } from "../search.ts";
+import { stem, tokenise } from "../search.ts";
 import { isLiveAt, isoDay } from "../temporal.ts";
 import type { FactLine, RetrievalDeps, RetrievalDoc, ScoredDoc, Snapshot } from "../types.ts";
 import type { Candidate, Match, MemoryRef } from "./types.ts";
 
 // ---------------------------------------------------------------------------
-// Thresholds. Chosen on hand-made cases and the three dev notes only (see tests/ingest-*.test.ts).
+// Thresholds. Chosen on hand-made cases and the ten round-1 notes (see tests/ingest-*.test.ts).
 // ---------------------------------------------------------------------------
 
 /** Memory lines retrieved per candidate. The right line is nearly always in the first few; more only adds noise. */
@@ -62,6 +62,11 @@ export const SUBJECT_BONUS = {
   changeWord: 0.1,
   /** The candidate's "from X to Y" names memory's value as X: the strongest sign of an update. */
   previousValue: 0.25,
+  /**
+   * The same quantity (see isSameQuantity): applied only from SUBJECT_UNSURE, and exactly the
+   * gap to SUBJECT_SAME, so it lowers the update bar to SUBJECT_UNSURE for such lines and no further.
+   */
+  sameQuantity: SUBJECT_SAME - SUBJECT_UNSURE,
 } as const;
 
 /**
@@ -84,10 +89,10 @@ export const MAX_ENTITY_FILES = 4;
 export const INBOX_PATH = "topics/inbox.md";
 
 // ---------------------------------------------------------------------------
-// Values: numbers, money, percentages and dates, typed so only like is compared with like
+// Values: numbers, money, percentages, clock times and dates, typed so only like is compared with like
 // ---------------------------------------------------------------------------
 
-type ValueKind = "count" | "money" | "percent" | "date";
+type ValueKind = "count" | "money" | "percent" | "date" | "time";
 
 interface Value {
   kind: ValueKind;
@@ -101,6 +106,12 @@ interface Value {
   unit?: string;
   /** "three more showrooms": a change, not a state, so it is never compared. */
   delta?: boolean;
+  /** "at least 18 months", "above 6 percent": a limit, compared only with another limit. */
+  bound?: boolean;
+  /** Stemmed noun a price or share is of: "£2.20 per activated code" and "11 percent of codes" give "code". */
+  per?: string;
+  /** Stemmed content words just before the value and in its unit phrase, other than the unit: what the value measures. */
+  near: string[];
   y?: number;
   m?: number;
   d?: number;
@@ -134,12 +145,24 @@ function num(s: string): number {
 
 interface Rule {
   re: RegExp;
-  make: (m: RegExpExecArray) => Omit<Value, "raw" | "start" | "end">;
+  make: (m: RegExpExecArray) => Omit<Value, "raw" | "start" | "end" | "near">;
+}
+
+/** "8pm" as 20:00, in minutes after midnight. */
+function clockMinutes(h: number, min: number, half?: string): number {
+  const hour = half ? (h % 12) + (half.toLowerCase() === "pm" ? 12 : 0) : h;
+  return hour * 60 + min;
 }
 
 // Order matters: each rule masks what it matched, so "1 January 2027" is one date, not a count and a year.
 const RULES: Rule[] = [
   { re: /\b(\d{4})-(\d{2})-(\d{2})\b/g, make: (m) => ({ kind: "date", y: num(m[1]!), m: num(m[2]!), d: num(m[3]!) }) },
+  // Clock times ("08:00", "8pm", "8.30am"): opening hours and deadlines change like any other value.
+  { re: /\b([01]?\d|2[0-3]):([0-5]\d)\b/g, make: (m) => ({ kind: "time", n: clockMinutes(num(m[1]!), num(m[2]!)) }) },
+  {
+    re: /\b(1[0-2]|0?[1-9])(?:[.:]([0-5]\d))?\s?(am|pm)\b/gi,
+    make: (m) => ({ kind: "time", n: clockMinutes(num(m[1]!), m[2] ? num(m[2]) : 0, m[3]!) }),
+  },
   {
     re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${FULL}|${ABBR})\\.?(?:,?\\s+(\\d{4}))?\\b`, "gi"),
     make: (m) => ({ kind: "date", d: num(m[1]!), m: monthNumber(m[2]!), ...(m[3] ? { y: num(m[3]) } : {}) }),
@@ -162,8 +185,44 @@ const RULES: Rule[] = [
 ];
 
 const UNIT_AFTER = /^\s+(?:(more|fewer|extra|additional|new|further|less)\s+)?([a-z][a-z-]*)/i;
+/** The phrase a price or a share is of: "per activated code", "for each card", "of codes issued". */
+const PER_AFTER = /^\s*(?:per|for each|for every|each|a|an|of)\s+((?:[a-z][a-z-]*\s+){0,2}[a-z][a-z-]*)/i;
+/** Words that make a value a limit rather than a state. */
+const BOUND_BEFORE = /\b(?:at least|at most|more than|less than|fewer than|no more than|no less than|no fewer than|a minimum of|a maximum of|above|below|under)\s+$/i;
+/** Words that never say what a value measures. */
+const NOT_NEAR = new Set([
+  ...NOT_UNIT, "has", "have", "had", "be", "been", "about", "around", "roughly", "nearly", "almost", "just", "only", "still",
+  "its", "their", "our", "his", "her", "it", "we", "they", "i", "you", "up", "down", "over", "under", "least", "most", "some",
+]);
+/** Capitalised words that can stand before a number without naming anything ("At 85 stores", "Over 600"). */
+const NOT_A_NAME = new Set([...NOT_NEAR, "approximately", "all", "now"]);
 
-/** The values in a line, in order of position. Counts carry the noun after them as their unit. */
+/** Content words among the two words before a value, within its clause: "live in 85 stores" gives "live". */
+function nearBefore(lead: string): string[] {
+  const clause = lead.split(/[.;:,!?](?=\s|$)/).pop() ?? "";
+  return contentStems(clause.match(/\p{L}[\p{L}'’-]*/gu)?.slice(-2) ?? []);
+}
+
+/** Stemmed content words, function words left out. */
+function contentStems(words: string[]): string[] {
+  return words.map((w) => w.toLowerCase()).filter((w) => !NOT_NEAR.has(w)).map((w) => stem(w));
+}
+
+/**
+ * True when a number is written straight after a capitalised name ("iOS 17", "Wave 4", "Snoozly
+ * 2.3"): it is part of that name, a version or a label, not a quantity that can change.
+ */
+function followsName(before: string): boolean {
+  const word = /(?:^|[^\p{L}\p{N}])(\p{L}[\p{L}\p{N}-]*)\s+$/u.exec(before)?.[1];
+  if (!word || !/\p{Lu}/u.test(word)) return false;
+  const lower = word.toLowerCase();
+  return !NOT_A_NAME.has(lower) && monthNumber(lower) === 0 && !WEEKDAYS.has(lower);
+}
+
+/**
+ * The values in a line, in order of position. Counts carry the noun after them as their unit; prices
+ * and shares carry the noun they are per or of; every value notes the words around it.
+ */
 function extractValues(text: string): Value[] {
   let masked = text;
   const out: Value[] = [];
@@ -172,7 +231,23 @@ function extractValues(text: string): Value[] {
     for (let m = rule.re.exec(masked); m; m = rule.re.exec(masked)) {
       const start = m.index;
       let end = start + m[0].length;
-      const v: Value = { ...rule.make(m), raw: text.slice(start, end), start, end };
+      const lead = text.slice(Math.max(0, start - 60), start);
+      const v: Value = { ...rule.make(m), raw: text.slice(start, end), start, end, near: nearBefore(lead) };
+      if (v.kind === "count" && followsName(lead)) {
+        masked = masked.slice(0, start) + " ".repeat(m[0].length) + masked.slice(start + m[0].length);
+        continue;
+      }
+      if (BOUND_BEFORE.test(lead)) v.bound = true;
+      if (v.kind === "money" || v.kind === "percent") {
+        const words = PER_AFTER.exec(text.slice(end))?.[1]?.split(/\s+/) ?? [];
+        const cut = words.findIndex((w) => NOT_NEAR.has(w.toLowerCase()));
+        const phrase = cut >= 0 ? words.slice(0, cut) : words;
+        const head = phrase[phrase.length - 1];
+        if (head) {
+          v.per = stem(head.toLowerCase());
+          v.near.push(...contentStems(phrase.slice(0, -1)));
+        }
+      }
       if (v.kind === "count") {
         const after = UNIT_AFTER.exec(text.slice(end));
         const word = after?.[2]?.toLowerCase();
@@ -210,9 +285,25 @@ function previousValues(text: string, values: Value[]): Set<Value> {
   return prev;
 }
 
-/** Whether two values can be the same quantity: same kind, same currency, and for counts the same unit or no unit. */
+/**
+ * Counts that are parts of a total the line also gives: in "25 stores in the South East and Wales,
+ * 110 stores in total" the line's state is the 110, and the 25 is how many were added.
+ */
+function partsOfTotal(text: string, values: Value[]): Set<Value> {
+  const total = values.find(
+    (v) => v.kind === "count" && (/^\s+(?:[a-z-]+\s+)?(?:in total|altogether|overall)\b/i.test(text.slice(v.end)) || /\b(?:a total of|total of|in total)\s+$/i.test(text.slice(0, v.start))),
+  );
+  if (!total) return new Set();
+  return new Set(values.filter((v) => v !== total && v.kind === "count" && v.unit === total.unit));
+}
+
+/**
+ * Whether two values can be the same quantity: same kind, both limits or both states, same currency,
+ * and for counts the same unit or no unit. A goal ("at least 18 months of runway") is not the state
+ * ("runway is 9 months"), so a limit never conflicts with a plain value.
+ */
 function comparable(a: Value, b: Value): boolean {
-  if (a.kind !== b.kind) return false;
+  if (a.kind !== b.kind || Boolean(a.bound) !== Boolean(b.bound)) return false;
   if (a.kind === "money") return a.currency === b.currency;
   if (a.kind === "count") return !a.unit || !b.unit || a.unit === b.unit;
   return true;
@@ -227,14 +318,14 @@ function agree(a: Value, b: Value): boolean {
   return a.n === b.n;
 }
 
-/** Full dates, month and year, money, percentages and counts of something or of 10 and over: values that identify a fact. */
+/** Full dates, month and year, times, money, percentages and counts of something or of 10 and over: values that identify a fact. */
 function distinctive(v: Value): boolean {
   if (v.kind === "date") return v.m !== undefined && (v.d !== undefined || v.y !== undefined);
   if (v.kind === "count") return Boolean(v.unit) || (v.n ?? 0) >= 10;
   return true;
 }
 
-const KIND_ORDER: ValueKind[] = ["count", "money", "percent", "date"];
+const KIND_ORDER: ValueKind[] = ["count", "money", "percent", "time", "date"];
 
 interface ValueComparison {
   relation: "same" | "compatible" | "conflict";
@@ -242,7 +333,7 @@ interface ValueComparison {
   memoryValues: Value[];
   /** The note's side of the clearest conflict. */
   noteValues: Value[];
-  /** The candidate adds no value that memory lacks. */
+  /** The candidate adds no identifying value (see distinctive) that memory lacks. */
   covered: boolean;
   /** The candidate's "from X" value is one memory holds. */
   previousMatches: boolean;
@@ -258,7 +349,8 @@ function compareValues(cand: Analysis, mem: Analysis): ValueComparison {
     const m = mem.current.filter((v) => v.kind === kind);
     const candOnly = c.filter((x) => !m.some((y) => agree(x, y)));
     const memOnly = m.filter((y) => !c.some((x) => agree(x, y)));
-    if (candOnly.length > 0) covered = false;
+    // "No change for December" adds a month, not a value that tells facts apart.
+    if (candOnly.some(distinctive)) covered = false;
     if (candOnly.length > 0 || memOnly.length > 0) extra = true;
     const note = candOnly.filter((x) => memOnly.some((y) => comparable(x, y)));
     if (note.length > 0 && conflictNote.length === 0) {
@@ -299,6 +391,20 @@ interface Analysis {
   current: Value[];
   units: Set<string>;
   changeWord: boolean;
+  /** Stemmed words a "not", "no" or "never" applies to (up to three after it). */
+  negatedWords: Set<string>;
+}
+
+/**
+ * A negation and the words it applies to. "Without" is left out: "9 months without the extension"
+ * states a condition, it does not deny anything about the extension.
+ */
+const NEGATION_SCOPE = /\b(?:not|no|never|none|nor|neither|cannot|[a-z]+n['’]t)\b((?:\s+[a-z][a-z'’-]*){1,3})/gi;
+
+function negatedWordsOf(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of text.matchAll(NEGATION_SCOPE)) for (const t of tokenise(m[1]!)) if (!FILLER.has(t)) out.add(t);
+  return out;
 }
 
 function analyse(text: string): Analysis {
@@ -306,9 +412,10 @@ function analyse(text: string): Analysis {
   const subject = new Set([...prep.content].filter((t) => !FILLER.has(t)));
   const values = extractValues(text);
   const prev = previousValues(text, values);
-  const current = values.filter((v) => !v.delta && !prev.has(v));
+  const parts = partsOfTotal(text, values);
+  const current = values.filter((v) => !v.delta && !prev.has(v) && !parts.has(v));
   const units = new Set(values.flatMap((v) => (v.kind === "count" && v.unit ? [v.unit] : [])));
-  return { prep, subject, previous: [...prev], current, units, changeWord: CHANGE.test(text) };
+  return { prep, subject, previous: [...prev], current, units, changeWord: CHANGE.test(text), negatedWords: negatedWordsOf(text) };
 }
 
 /** Two stems are the same word when equal, or when both are long and share their first five letters ("extension", "extended"). */
@@ -484,6 +591,36 @@ interface CandidateContext {
   entities: Set<string>;
 }
 
+/** Same unit: counts of the same noun, prices per the same thing, shares of the same thing, or two clock times. */
+function sameUnit(a: Value, b: Value): boolean {
+  if (!comparable(a, b)) return false;
+  if (a.kind === "count") return Boolean(a.unit) && a.unit === b.unit;
+  if (a.kind === "money" || a.kind === "percent") return Boolean(a.per) && a.per === b.per;
+  return a.kind === "time";
+}
+
+/**
+ * The lines differ in exactly one value each, of the same kind and unit, and a word that says what
+ * memory's value measures ("live in 85 stores", "£2.50 for each activated code") is in the candidate
+ * too: both give the same quantity, so less overlap elsewhere is needed to call it the same fact.
+ */
+function isSameQuantity(values: ValueComparison, candSubject: Set<string>): boolean {
+  if (values.relation !== "conflict" || values.noteValues.length !== 1 || values.memoryValues.length !== 1) return false;
+  const [note, mem] = [values.noteValues[0]!, values.memoryValues[0]!];
+  if (!sameUnit(note, mem)) return false;
+  return mem.near.some((w) => [...candSubject].some((x) => sameWord(w, x)));
+}
+
+/**
+ * True when one line negates something the other line talks about. A negation elsewhere in a line
+ * ("no change for December", "I don't miss the old tool") says nothing against the other line.
+ */
+function negationConflict(a: Analysis, b: Analysis): boolean {
+  if (a.prep.negated === b.prep.negated) return false;
+  const [negated, plain] = a.prep.negated ? [a, b] : [b, a];
+  return [...negated.negatedWords].some((w) => [...plain.subject].some((x) => sameWord(w, x)));
+}
+
 function compare(c: CandidateContext, hit: ScoredDoc, mem: Analysis, memEntities: Set<string>): Comparison {
   const a = c.analysis;
   const shared = sharedWords(a.subject, mem.subject);
@@ -502,6 +639,7 @@ function compare(c: CandidateContext, hit: ScoredDoc, mem: Analysis, memEntities
     if ([...a.units].some((u) => mem.units.has(u))) subject += SUBJECT_BONUS.sharedUnit;
     if (values.relation === "conflict" && a.changeWord) subject += SUBJECT_BONUS.changeWord;
     if (values.previousMatches) subject += SUBJECT_BONUS.previousValue;
+    if (subject >= SUBJECT_UNSURE && isSameQuantity(values, a.subject)) subject += SUBJECT_BONUS.sameQuantity;
     subject = Math.max(0, Math.min(1, subject));
   }
   return {
@@ -510,7 +648,7 @@ function compare(c: CandidateContext, hit: ScoredDoc, mem: Analysis, memEntities
     lexical: lexicalSimilarity(a.prep, mem.prep),
     dense: hit.channels.dense?.score,
     values,
-    negationDiffers: a.prep.negated !== mem.prep.negated,
+    negationDiffers: negationConflict(a, mem),
     shared,
     subject,
     overlap,
@@ -524,10 +662,11 @@ function duplicateScore(x: Comparison, cand: Analysis): number {
   let score = 0;
   // 1. Near-identical wording.
   if (x.lexical >= DUPLICATE_LEXICAL) score = x.lexical;
-  // 2. Same identifying values and some of the same words: "Launch is still 9 February 2027" and
-  //    "App v2 launches on 9 February 2027, after ...".
+  // 2. Same identifying values and some of the same words: "App v2: Launch is still 9 February 2027"
+  //    and "App v2 launches on 9 February 2027, after ...". One shared word is not enough: a date
+  //    alone ("31 January 2027") ties a pilot extension to a funding round's target close.
   const valueDup =
-    x.values.covered && cand.current.some(distinctive) && x.shared >= 1 && x.overlap >= DUPLICATE_VALUE_OVERLAP;
+    x.values.covered && cand.current.some(distinctive) && x.shared >= MIN_SHARED_SUBJECT && x.overlap >= DUPLICATE_VALUE_OVERLAP;
   if (valueDup) score = Math.max(score, Math.min(0.95, 0.6 + 0.35 * x.overlap));
   // 3. Same meaning by embedding, adding no value memory lacks.
   if (x.dense !== undefined && x.dense >= DUPLICATE_DENSE && x.values.covered) score = Math.max(score, x.dense);
@@ -690,6 +829,18 @@ function chooseTarget(c: Candidate, comparisons: Comparison[], index: MemoryInde
   return byName(false) ?? { path: INBOX_PATH, why: `No file fits, so it goes to ${INBOX_PATH} for you to file.` };
 }
 
+/**
+ * The clauses of a candidate that hold a value, when it has more than one clause: "we're at 9 people
+ * in support now" out of "Good news first, we're at 9 people in support now, the new agent started
+ * this morning". Each is searched as well as the whole text, so chatter around a value cannot push
+ * the memory line about that value out of the results.
+ */
+function valueClauses(text: string): string[] {
+  const clauses = text.split(/[,;:]\s+|\.\s+/).map((x) => x.trim()).filter((x) => x.split(/\s+/).length >= 3);
+  if (clauses.length < 2) return [];
+  return clauses.filter((x) => extractValues(x).length > 0);
+}
+
 export interface MatchOptions {
   now: Date;
   deps?: RetrievalDeps;
@@ -723,11 +874,16 @@ export async function matchCandidates(candidates: Candidate[], snapshot: Snapsho
     const analysis = analyse(c.text);
     const entities = distinctiveEntities(new Set([...entitiesOf(c.text, index.known), ...entitiesOf(c.origin.label, index.known)]), index);
     const ctx: CandidateContext = { analysis, entities };
-    const { results } = await searchMemory(
-      snapshot,
-      { text: c.text, asOf, limit: opts.topK ?? MATCH_TOP_K, now: opts.now },
-      opts.deps,
-    );
+    const results: ScoredDoc[] = [];
+    const seen = new Set<string>();
+    for (const query of [c.text, ...valueClauses(c.text)]) {
+      const found = await searchMemory(snapshot, { text: query, asOf, limit: opts.topK ?? MATCH_TOP_K, now: opts.now }, opts.deps);
+      for (const r of found.results) {
+        if (seen.has(r.doc.id)) continue;
+        seen.add(r.doc.id);
+        results.push(r);
+      }
+    }
     const comparisons = results
       .filter((r) => !r.doc.fileLevel && isTargetPath(r.doc.path))
       .map((r) => {

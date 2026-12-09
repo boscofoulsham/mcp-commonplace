@@ -1,9 +1,31 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DeterministicExtractor } from "../src/core/ingest/extract.ts";
-import { headingKind, injectionLabels, isActionItem, isHedge, isQuestion, isSmallTalk, isTooShort, statementReason, substanceReason } from "../src/core/ingest/extract-rules.ts";
+import {
+  hasLastingValue,
+  headingKind,
+  injectionLabels,
+  isActionItem,
+  isHedge,
+  isQuestion,
+  isSmallTalk,
+  isTooShort,
+  statementReason,
+  substanceReason,
+} from "../src/core/ingest/extract-rules.ts";
 import { attributedProvenance, buildSides, parsePerson, partyOf } from "../src/core/ingest/extract-sides.ts";
-import { cleanFactText, collectProperNouns, coveredBy, signature, splitClauses, splitSentences, withHeadingTopic } from "../src/core/ingest/extract-text.ts";
+import {
+  cleanFactText,
+  collectProperNouns,
+  coveredBy,
+  joinPointingBack,
+  releaseTopic,
+  signature,
+  splitClauses,
+  splitSentences,
+  valueKeys,
+  withHeadingTopic,
+} from "../src/core/ingest/extract-text.ts";
 import { parseNote } from "../src/core/ingest/parse.ts";
 import type { NoteDoc, TranscriptTurn } from "../src/core/ingest/types.ts";
 
@@ -113,6 +135,30 @@ describe("splitting", () => {
   });
 });
 
+describe("joinPointingBack", () => {
+  const always = () => true;
+
+  it("joins a sentence that opens by pointing back to the one before", () => {
+    expect(joinPointingBack(["Fixed the restore bug.", "This was the top cause of tickets."], always)).toEqual([
+      "Fixed the restore bug. This was the top cause of tickets.",
+    ]);
+    expect(joinPointingBack(["We want to trial chat.", "It will run from 11 January 2027."], always)).toEqual([
+      "We want to trial chat. It will run from 11 January 2027.",
+    ]);
+  });
+
+  it("leaves the first sentence, other sentences and replies such as \"That's fine\" alone", () => {
+    expect(joinPointingBack(["It is, which is why we want it closed."], always)).toEqual(["It is, which is why we want it closed."]);
+    expect(joinPointingBack(["Price is £5.", "The fee is £2."], always)).toEqual(["Price is £5.", "The fee is £2."]);
+    expect(joinPointingBack(["Price is £5.", "That's fine with me."], always)).toEqual(["Price is £5.", "That's fine with me."]);
+  });
+
+  it("does not join a pointing-back sentence that is not a statement, so a hedge cannot sink a fact", () => {
+    const sentences = ["The price is £5.", "It might go up next year."];
+    expect(joinPointingBack(sentences, (s) => statementReason(s) === undefined)).toEqual(sentences);
+  });
+});
+
 describe("cleanFactText", () => {
   const names = new Set(["sam", "sam okafor", "fiona"]);
   it("strips speaker labels for Me, Them and known names only", () => {
@@ -155,8 +201,19 @@ describe("statement rules", () => {
     "The launch moved to 3 May 2027",
     "Pilot runs to 28 February 2027",
     "The fee is £4.50 from January and you can count on it",
+    "We want to trial the in-app chat. It will run for three weeks from 11 January 2027",
+    "Snoozly plans to open the Leeds office in March 2027",
   ])("not a hedge: %s", (s) => {
     expect(isHedge(s)).toBe(false);
+  });
+
+  it("treats an intention as a plan only when the same span fixes a date for it", () => {
+    expect(isHedge("We want to trial the in-app chat next year")).toBe(true);
+    expect(isHedge("We plan to open the Leeds office in March")).toBe(true);
+    // Hope stays a hedge even with a date: it is not a commitment.
+    expect(isHedge("We hope to launch on 9 February 2027")).toBe(true);
+    // Other hedge words win over the date.
+    expect(isHedge("We might want to trial chat from 11 January 2027")).toBe(true);
   });
 
   it.each([
@@ -164,8 +221,16 @@ describe("statement rules", () => {
     "dev rao?? check spelling",
     "Can you send the spec by Wednesday",
     "Alex asked whether anyone is bringing mince pies; unresolved",
+    "You moved to the new helpdesk back in the summer",
+    "And you've switched the payroll provider",
   ])("question: %s", (s) => {
     expect(isQuestion(s)).toBe(true);
+  });
+
+  it("does not treat a task for the listener or a plain statement as a prompt", () => {
+    expect(isQuestion("You need to send the contract by Friday")).toBe(false);
+    expect(isActionItem("You need to send the contract by Friday")).toBe(true);
+    expect(isQuestion("Your team moved to the new helpdesk on 3 March")).toBe(false);
   });
 
   it.each([
@@ -197,8 +262,22 @@ describe("statement rules", () => {
     "Right, I have to run to a store visit",
     "Our best release ever!",
     "Customers love it",
+    "Sorry, my bus was cancelled so I'm dialling in from a café",
+    "Apologies, the line keeps dropping",
+    "I wanted to go through hiring, the budget and the Q1 numbers",
+    "Let's start with the extension",
+    "On pricing, Priya and I talked it through after your email in March",
+    "40, yes, that matches what I have",
+    "Yes, that's in my notes",
+    "We see that too, same as last month",
   ])("small talk: %s", (s) => {
     expect(isSmallTalk(s)).toBe(true);
+  });
+
+  it("does not take an ordinary statement for talk about the meeting", () => {
+    expect(isSmallTalk("The shuttle was cancelled for good on 3 March, so staff now drive")).toBe(false);
+    expect(isSmallTalk("The support team matches every ticket to a customer record")).toBe(false);
+    expect(isSmallTalk("We went through 40 applications for the role")).toBe(false);
   });
 
   it("keeps enthusiasm that carries a number", () => {
@@ -222,6 +301,16 @@ describe("statement rules", () => {
     expect(substanceReason("Happy to hear a proposal when you have one", true)).toBe("chit-chat");
     expect(substanceReason("Happy to hear a proposal when you have one", false)).toBeUndefined();
     expect(substanceReason("Dev Rao will cover the buying desk", true)).toBeUndefined();
+    expect(substanceReason("Facilities say the heating gets fixed on Wednesday", true)).toBe("chit-chat");
+  });
+
+  it("does not count a weekday or month on its own as a lasting value", () => {
+    expect(hasLastingValue("Facilities say Wednesday")).toBe(false);
+    expect(hasLastingValue("Our data team ran the November cut")).toBe(false);
+    expect(hasLastingValue("The board meets every Thursday")).toBe(true);
+    expect(hasLastingValue("Renewal is on 14 March")).toBe(true);
+    expect(hasLastingValue("Renewal is in March 2027")).toBe(true);
+    expect(hasLastingValue("We hired two engineers")).toBe(true);
   });
 });
 
@@ -323,6 +412,25 @@ describe("dedupe within a note", () => {
     expect(r.candidates[1]?.origin).toEqual({ part: "transcript", label: "Fiona Marsh", quote: "Our buying team moved the review to 14 January." });
   });
 
+  it("does not treat facts that share only names as the same fact", async () => {
+    const nouns = new Set(["premium", "sleep", "coach"]);
+    const kept = signature("Premium subscribers keep 30 percent off Sleep Coach for three months", nouns);
+    expect(coveredBy(signature("Partner codes unlock Premium only; they do not include Sleep Coach", nouns), kept)).toBe(false);
+    expect(coveredBy(signature("Premium subscribers keep their Sleep Coach discount", nouns), kept)).toBe(true);
+    const r = await run(
+      note({
+        format: "decision-note",
+        sections: [
+          {
+            heading: "Decision",
+            items: ["Premium subscribers keep 30 percent off Sleep Coach for three months.", "Partner codes unlock Premium only; they do not include Sleep Coach."],
+          },
+        ],
+      })
+    );
+    expect(texts(r)).toHaveLength(2);
+  });
+
   it("does not treat one shared number as the same fact", () => {
     const nouns = new Set<string>();
     expect(coveredBy(signature("We have 14 stores", nouns), signature("Activation is 14 percent", nouns))).toBe(false);
@@ -332,6 +440,55 @@ describe("dedupe within a note", () => {
   it("finds proper nouns written mid-sentence only", () => {
     const nouns = collectProperNouns(["Busy! We opened stores in Scotland.", "Scotland leads."], ["Fiona Marsh"]);
     expect([...nouns].sort()).toEqual(["fiona", "marsh", "scotland"]);
+  });
+});
+
+describe("a note with a summary and a transcript", () => {
+  const summary = [{ heading: "Recap", items: ["Wellway is live in 110 stores", "Price drops to £2.20 per activated code from 1 December 2026"] }];
+
+  it("treats transcript lines that repeat a summary value as support, not new facts", async () => {
+    const r = await run(
+      note({
+        sections: summary,
+        transcript: [
+          turn("them", "Right. 110, yes, which is what head office told me too.", "Fiona Marsh"),
+          turn("me", "We're happy to go to £2.20 for each activated code, as long as the display stays up.", "Sam Okafor"),
+        ],
+      })
+    );
+    expect(texts(r)).toEqual(["Wellway is live in 110 stores", "Price drops to £2.20 per activated code from 1 December 2026"]);
+    expect(r.skipped.filter((s) => s.kind === "duplicate-in-note").map((s) => s.text)).toEqual([
+      "110, yes, which is what head office told me too.",
+      "We're happy to go to £2.20 for each activated code, as long as the display stays up.",
+    ]);
+  });
+
+  it("drops transcript lines with no lasting value, even with a status word", async () => {
+    const r = await run(
+      note({
+        sections: summary,
+        transcript: [
+          turn("me", "It is, which is why we want it closed.", "Sam Okafor"),
+          turn("them", "Our data team ran the November cut on Tuesday.", "Fiona Marsh"),
+        ],
+      })
+    );
+    expect(texts(r)).toEqual(["Wellway is live in 110 stores", "Price drops to £2.20 per activated code from 1 December 2026"]);
+    expect(r.skipped.map((s) => s.kind)).toEqual(["chit-chat", "chit-chat"]);
+  });
+
+  it("keeps a transcript line that gives a value the summary lacks", async () => {
+    const r = await run(note({ sections: summary, transcript: [turn("them", "Our Leeds store sold 42 codes last week.", "Fiona Marsh")] }));
+    expect(texts(r)).toEqual(["Wellway is live in 110 stores", "Price drops to £2.20 per activated code from 1 December 2026", "Our Leeds store sold 42 codes last week"]);
+  });
+
+  it("asks only for a durable signal when the note has no summary", async () => {
+    const r = await run(note({ transcript: [turn("them", "Dev Rao will cover the buying desk while I'm away.", "Fiona Marsh")] }));
+    expect(texts(r)).toEqual(["Dev Rao will cover the buying desk while I'm away"]);
+  });
+
+  it("counts number words as values", () => {
+    expect(valueKeys(signature("We hired two engineers on 3 March", new Set()))).toEqual(["two", "3"]);
   });
 });
 
@@ -466,6 +623,36 @@ describe("other formats", () => {
     expect(r.skipped).toEqual([{ kind: "chit-chat", text: "Our best release ever!" }]);
   });
 
+  it("names the release in every release note item, and does not count the version as a value", async () => {
+    const r = await run(
+      note({
+        format: "release-note",
+        sourceId: "note/snoozly-2-4-release-notes",
+        title: "Snoozly 2.4 release notes",
+        owner: undefined,
+        attendees: [],
+        sections: [
+          { heading: "", items: ["2.4 is a magical release for your mornings."] },
+          {
+            heading: "Fixes",
+            items: ["Fixed the alarm that rang twice after a time zone change. This was the top cause of alarm tickets.", "Snoozly 2.4 drops support for iOS 15."],
+          },
+        ],
+      })
+    );
+    expect(texts(r)).toEqual([
+      "Snoozly 2.4: Fixed the alarm that rang twice after a time zone change. This was the top cause of alarm tickets",
+      "Snoozly 2.4 drops support for iOS 15",
+    ]);
+    expect(r.skipped).toEqual([{ kind: "chit-chat", text: "2.4 is a magical release for your mornings." }]);
+  });
+
+  it("reads the release from a release note's title", () => {
+    expect(releaseTopic("Snoozly 2.3 release notes")).toEqual({ topic: "Snoozly 2.3", version: "2.3" });
+    expect(releaseTopic("Snoozly v3 - Changelog")).toEqual({ topic: "Snoozly v3", version: "v3" });
+    expect(releaseTopic("What we shipped in November")).toBeUndefined();
+  });
+
   it("reads a decision note, splitting paragraphs into sentences", async () => {
     const r = await run(
       note({
@@ -535,10 +722,11 @@ describe("dev fixtures through the parser", () => {
     expect(r.skipped.map((s) => s.kind)).toEqual(["hedge", "action-item", "action-item", "chit-chat", "question"]);
   });
 
-  it("never invents words: every candidate word is in its quote or its heading", async () => {
-    for (const file of ["02-wellway-checkin-call-2026-11-27.json", "03-loftrest-bundle-call-2026-11-24.json", "06-product-sync-2026-11-26.md"]) {
-      for (const c of (await fixture(file)).candidates) {
-        const source = `${c.origin.quote} ${c.origin.label}`.toLowerCase();
+  it("never invents words: every candidate word is in its quote, its heading or (for a release note) the title", async () => {
+    for (const file of ["02-wellway-checkin-call-2026-11-27.json", "03-loftrest-bundle-call-2026-11-24.json", "06-product-sync-2026-11-26.md", "08-snoozly-2.3-release-notes.md"]) {
+      const parsed = parseNote(readFileSync(new URL(file, dir), "utf8"), file);
+      for (const c of (await run(parsed)).candidates) {
+        const source = `${c.origin.quote} ${c.origin.label} ${parsed.format === "release-note" ? parsed.title : ""}`.toLowerCase();
         for (const w of c.text.toLowerCase().match(/[a-z0-9£.]+/g) ?? []) expect(source).toContain(w.replace(/\.$/, ""));
       }
     }

@@ -1,0 +1,241 @@
+{
+  "id": "not_Ab12Cd34Ef56Gh",
+  "object": "note",
+  "title": "Snoozly x Ironvale Gyms: corporate wellbeing bundle",
+  "owner": {
+    "name": "Alex Example",
+    "email": "alex@snoozly.example"
+  },
+  "created_at": "2026-11-24T10:00:00Z",
+  "updated_at": "2026-11-24T10:50:00Z",
+  "deleted_at": null,
+  "web_url": "https://notes.granola.ai/d/ironvale-example",
+  "calendar_event": {
+    "event_title": "Snoozly x Ironvale Gyms: corporate wellbeing bundle",
+    "invitees": [
+      {
+        "email": "dani@ironvale.example"
+      },
+      {
+        "email": "sam@snoozly.example"
+      }
+    ],
+    "organiser": "alex@snoozly.example",
+    "calendar_event_id": "evt_ironvale_01",
+    "scheduled_start_time": "2026-11-24T10:00:00Z",
+    "scheduled_end_time": "2026-11-24T10:30:00Z"
+  },
+  "attachments": [],
+  "attendees": [
+    {
+      "name": "Dani Whitcombe",
+      "email": "dani@ironvale.example"
+    },
+    {
+      "name": "Sam Okafor",
+      "email": "sam@snoozly.example"
+    }
+  ],
+  "folder_membership": [],
+  "space_membership": [],
+  "summary_text": "Intro call with Ironvale Gyms about a corporate wellbeing bundle. Ironvale has about 70 sites. Snoozly offered four months of free Premium per new annual membership; the per code price is not agreed.",
+  "summary_markdown": "### Ironvale Gyms\n- Ironvale Gyms has about 70 sites across the UK\n- Dani is the contact; her finance lead Curtis will want a cap\n\n### Offer\n- Snoozly offered four months of free Premium with every new annual membership\n- Per code price not agreed yet\n- Snoozly for Teams is £2.50 per seat per month from 1 November\n- Wellway live in 85 stores used as the reference\n\n### Numbers quoted\n- 150,000 registered users, from the 10 November update (may be out of date)\n\n### Next steps\n- Sam to send the deck by Friday\n- Alex to send draft terms next week\n- Dani to reply by Friday\n- Alex to check offline support",
+  "links": [],
+  "private_notes_text": "offline mode?? curtis = finance lead. dont promise price",
+  "private_notes_markdown": "offline mode?? curtis = finance lead. dont promise price",
+  "transcript": [
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Hi Dani, can you hear me? Sorry, the wifi in this station is dreadful. My train from Walthamstow was cancelled so I'm in a waiting room with a coffee.",
+      "start_time": "2026-11-24T10:00:05Z",
+      "end_time": "2026-11-24T10:00:17Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Dani Whitcombe"
+      },
+      "text": "Loud and clear. No worries at all, we have all been there. Is Sam joining?",
+      "start_time": "2026-11-24T10:00:21Z",
+      "end_time": "2026-11-24T10:00:29Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Sam Okafor"
+      },
+      "text": "Here, here. Morning all. Sorry, I was on mute, classic.",
+      "start_time": "2026-11-24T10:00:32Z",
+      "end_time": "2026-11-24T10:00:39Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Dani Whitcombe"
+      },
+      "text": "Great. Thanks for making time. For context, Ironvale Gyms has about 70 sites across the UK now, we opened four more in October.",
+      "start_time": "2026-11-24T10:00:41Z",
+      "end_time": "2026-11-24T10:00:52Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Brilliant. Mm-hm. So just to recap what we sent over, the idea is a corporate wellbeing bundle, so people on a corporate gym membership get Snoozly Premium on top.",
+      "start_time": "2026-11-24T10:00:56Z",
+      "end_time": "2026-11-24T10:01:09Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Dani Whitcombe"
+      },
+      "text": "Yes, that matches what I read. How was your weekend, by the way? Mine was a five a side tournament and my knee is wrecked.",
+      "start_time": "2026-11-24T10:01:13Z",
+      "end_time": "2026-11-24T10:01:23Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Ha, mine was mostly sleeping, which feels on brand. Anyway.",
+      "start_time": "2026-11-24T10:01:27Z",
+      "end_time": "2026-11-24T10:01:34Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Sam Okafor"
+      },
+      "text": "To give you a feel for how this runs elsewhere, we're live in 85 Wellway stores at the moment, so we know the code mechanics hold up at that scale.",
+      "start_time": "2026-11-24T10:01:37Z",
+      "end_time": "2026-11-24T10:01:49Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Dani Whitcombe"
+      },
+      "text": "That's helpful. Right. What would this cost us?",
+      "start_time": "2026-11-24T10:01:53Z",
+      "end_time": "2026-11-24T10:01:59Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "For employers we sell Snoozly for Teams, and from 1 November the price is £2.50 per seat per month, up from £2. For a gym I would want to do something different though.",
+      "start_time": "2026-11-24T10:02:02Z",
+      "end_time": "2026-11-24T10:02:15Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Dani Whitcombe"
+      },
+      "text": "Different how?",
+      "start_time": "2026-11-24T10:02:20Z",
+      "end_time": "2026-11-24T10:02:24Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Sam Okafor"
+      },
+      "text": "We would give four months of free Premium with every new annual membership, and you pay us per activated code. Nothing is agreed on the per code price yet.",
+      "start_time": "2026-11-24T10:02:27Z",
+      "end_time": "2026-11-24T10:02:39Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Dani Whitcombe"
+      },
+      "text": "I think four months is generous. Our finance lead, Curtis, will want a cap on it. I'll come back to you by Friday.",
+      "start_time": "2026-11-24T10:02:44Z",
+      "end_time": "2026-11-24T10:02:54Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Sure. And just so you have a number, the last figure I have is from the update I sent on 10 November, 150,000 registered users. It might be out of date.",
+      "start_time": "2026-11-24T10:02:58Z",
+      "end_time": "2026-11-24T10:03:10Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Dani Whitcombe"
+      },
+      "text": "Fine, that's the right order of magnitude. Does the app work offline, by the way?",
+      "start_time": "2026-11-24T10:03:14Z",
+      "end_time": "2026-11-24T10:03:22Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Mostly, yes. I'll check and write to you.",
+      "start_time": "2026-11-24T10:03:25Z",
+      "end_time": "2026-11-24T10:03:31Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Dani Whitcombe"
+      },
+      "text": "We think our members skew between 25 and 40, but I would not quote me on that.",
+      "start_time": "2026-11-24T10:03:33Z",
+      "end_time": "2026-11-24T10:03:41Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Sam Okafor"
+      },
+      "text": "Yeah, yeah. Okay. Sam to send the deck by Friday, and Alex will send draft terms next week.",
+      "start_time": "2026-11-24T10:03:44Z",
+      "end_time": "2026-11-24T10:03:53Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Sorry, my train has just been announced so I'm going to have to run. Thanks Dani, really appreciate it.",
+      "start_time": "2026-11-24T10:03:56Z",
+      "end_time": "2026-11-24T10:04:05Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Dani Whitcombe"
+      },
+      "text": "Safe travels. Speak soon.",
+      "start_time": "2026-11-24T10:04:09Z",
+      "end_time": "2026-11-24T10:04:14Z"
+    }
+  ]
+}

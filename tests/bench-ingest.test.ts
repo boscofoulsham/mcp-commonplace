@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BenchDataError } from "../bench/load.ts";
 import { loadIngestBench, type IngestBench, type IngestFixture } from "../bench/load-ingest.ts";
 import { parseMemoryFile } from "../src/core/format.ts";
-import { splitOf, type Split } from "../bench/split.ts";
+import type { Split } from "../bench/split.ts";
+import { ingestSplitOf } from "../bench/load-ingest.ts";
 import { checkFile, checkInvariant, distinctiveWords, leaks, runIngest, scoreOutcomes, type IngestFns } from "../bench/suites/ingest.ts";
 import type { Candidate, ChangeSet, Match, MatchClass, ProposedEdit } from "../src/core/ingest/types.ts";
 import type { Snapshot } from "../src/core/types.ts";
@@ -13,7 +14,7 @@ import type { Snapshot } from "../src/core/types.ts";
 const NOW = new Date("2026-12-01T12:00:00Z");
 
 function fileIn(split: Split, ext = "md"): string {
-  for (let i = 10; ; i++) if (splitOf(`${i}-note.${ext}`) === split) return `${i}-note.${ext}`;
+  return split === "test" ? `t2-note.${ext}` : `10-note.${ext}`;
 }
 
 function cand(text: string, over: Partial<Candidate> = {}, quote = text): Candidate {
@@ -296,5 +297,12 @@ describe("loading the fixtures", () => {
     await mkdir(join(root, "ingest"));
     await writeFile(join(root, "ingest", "gold.jsonl"), "");
     await expect(loadIngestBench(root, SNAPSHOT, ["dev"])).rejects.toThrow("no numbered note fixtures");
+  });
+});
+
+describe("ingestSplitOf", () => {
+  it("holds out round 2 notes and keeps round 1 as dev", () => {
+    expect(ingestSplitOf("t2-gym-chain-call.json")).toBe("test");
+    expect(ingestSplitOf("01-wellway-pilot-call-2026-11-20.json")).toBe("dev");
   });
 });

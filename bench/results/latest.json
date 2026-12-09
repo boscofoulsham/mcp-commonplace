@@ -1,7 +1,7 @@
 {
   "meta": {
-    "date": "2026-12-09T13:42:42.917Z",
-    "commit": "5ffebcea0c0a3aa55dd69cdd8031b7b3267afdcc",
+    "date": "2026-12-09T14:10:07.853Z",
+    "commit": "9a6611fd2cedac8b87373770bbc90fecf6b6d334",
     "embedder": "Xenova/bge-small-en-v1.5",
     "reranker": "Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)",
     "node": "v22.23.5",
@@ -1098,125 +1098,125 @@
         "variant": "lexical",
         "splits": {
           "dev": {
-            "files": 3,
-            "goldFacts": 13,
-            "candidates": 13,
+            "files": 10,
+            "goldFacts": 45,
+            "candidates": 51,
             "extraction": {
-              "tp": 13,
-              "fp": 0,
-              "fn": 0,
-              "precision": 1,
-              "recall": 1
+              "tp": 42,
+              "fp": 9,
+              "fn": 2,
+              "precision": 0.8235294117647058,
+              "recall": 0.9555555555555556
             },
             "negatives": {
-              "total": 9,
+              "total": 31,
               "leaked": 0
             },
             "classification": {
-              "found": 13,
-              "correct": 13,
-              "accuracy": 1
+              "found": 43,
+              "correct": 39,
+              "accuracy": 0.9069767441860465
             },
             "provenance": {
-              "found": 13,
-              "correct": 13,
-              "accuracy": 1
+              "found": 43,
+              "correct": 40,
+              "accuracy": 0.9302325581395349
             },
             "byClass": {
               "duplicate": {
-                "gold": 6,
-                "found": 6,
-                "correct": 6
+                "gold": 12,
+                "found": 11,
+                "correct": 10
               },
               "update": {
-                "gold": 3,
-                "found": 3,
-                "correct": 3
+                "gold": 12,
+                "found": 12,
+                "correct": 12
               },
               "contradiction": {
-                "gold": 0,
-                "found": 0,
-                "correct": 0
+                "gold": 6,
+                "found": 6,
+                "correct": 4
               },
               "new": {
-                "gold": 4,
-                "found": 4,
-                "correct": 4
+                "gold": 15,
+                "found": 14,
+                "correct": 13
               }
             },
             "newTarget": {
-              "found": 4,
-              "correct": 3,
-              "accuracy": 0.75
+              "found": 14,
+              "correct": 5,
+              "accuracy": 0.35714285714285715
             },
             "invariant": {
-              "checked": 3,
+              "checked": 10,
               "violations": []
             },
-            "missed": []
+            "missed": [
+              "04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension",
+              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android"
+            ]
           },
           "test": {
-            "files": 7,
-            "goldFacts": 32,
-            "candidates": 50,
+            "files": 6,
+            "goldFacts": 28,
+            "candidates": 46,
             "extraction": {
-              "tp": 28,
-              "fp": 22,
-              "fn": 5,
-              "precision": 0.56,
-              "recall": 0.84375
+              "tp": 26,
+              "fp": 20,
+              "fn": 2,
+              "precision": 0.5652173913043478,
+              "recall": 0.9285714285714286
             },
             "negatives": {
-              "total": 22,
+              "total": 23,
               "leaked": 2
             },
             "classification": {
-              "found": 27,
-              "correct": 14,
-              "accuracy": 0.5185185185185185
+              "found": 26,
+              "correct": 17,
+              "accuracy": 0.6538461538461539
             },
             "provenance": {
-              "found": 27,
-              "correct": 25,
-              "accuracy": 0.9259259259259259
+              "found": 26,
+              "correct": 23,
+              "accuracy": 0.8846153846153846
             },
             "byClass": {
               "duplicate": {
                 "gold": 6,
                 "found": 5,
-                "correct": 2
-              },
-              "update": {
-                "gold": 9,
-                "found": 9,
                 "correct": 4
               },
+              "update": {
+                "gold": 7,
+                "found": 7,
+                "correct": 5
+              },
               "contradiction": {
-                "gold": 6,
-                "found": 6,
-                "correct": 3
+                "gold": 4,
+                "found": 3,
+                "correct": 1
               },
               "new": {
                 "gold": 11,
-                "found": 7,
-                "correct": 5
+                "found": 11,
+                "correct": 7
               }
             },
             "newTarget": {
-              "found": 7,
-              "correct": 2,
-              "accuracy": 0.2857142857142857
+              "found": 11,
+              "correct": 4,
+              "accuracy": 0.36363636363636365
             },
             "invariant": {
-              "checked": 7,
+              "checked": 6,
               "violations": []
             },
             "missed": [
-              "04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension",
-              "07-support-catchup-transcript-2026-11-30.txt: Support runs a three week in-app chat trial from 11 January 2027",
-              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android",
-              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 fixes the failed purchase restore bug for users who upgraded from older iOS versions",
-              "09-decision-sleep-coach-pricing.md: Partner codes unlock Premium only and do not include Sleep Coach"
+              "t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.",
+              "t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update."
             ]
           }
         }
@@ -1225,125 +1225,125 @@
         "variant": "hybrid",
         "splits": {
           "dev": {
-            "files": 3,
-            "goldFacts": 13,
-            "candidates": 13,
+            "files": 10,
+            "goldFacts": 45,
+            "candidates": 51,
             "extraction": {
-              "tp": 13,
-              "fp": 0,
-              "fn": 0,
-              "precision": 1,
-              "recall": 1
+              "tp": 42,
+              "fp": 9,
+              "fn": 2,
+              "precision": 0.8235294117647058,
+              "recall": 0.9555555555555556
             },
             "negatives": {
-              "total": 9,
+              "total": 31,
               "leaked": 0
             },
             "classification": {
-              "found": 13,
-              "correct": 13,
-              "accuracy": 1
+              "found": 43,
+              "correct": 39,
+              "accuracy": 0.9069767441860465
             },
             "provenance": {
-              "found": 13,
-              "correct": 13,
-              "accuracy": 1
+              "found": 43,
+              "correct": 40,
+              "accuracy": 0.9302325581395349
             },
             "byClass": {
               "duplicate": {
-                "gold": 6,
-                "found": 6,
-                "correct": 6
+                "gold": 12,
+                "found": 11,
+                "correct": 10
               },
               "update": {
-                "gold": 3,
-                "found": 3,
-                "correct": 3
+                "gold": 12,
+                "found": 12,
+                "correct": 12
               },
               "contradiction": {
-                "gold": 0,
-                "found": 0,
-                "correct": 0
+                "gold": 6,
+                "found": 6,
+                "correct": 4
               },
               "new": {
-                "gold": 4,
-                "found": 4,
-                "correct": 4
+                "gold": 15,
+                "found": 14,
+                "correct": 13
               }
             },
             "newTarget": {
-              "found": 4,
-              "correct": 3,
-              "accuracy": 0.75
+              "found": 14,
+              "correct": 5,
+              "accuracy": 0.35714285714285715
             },
             "invariant": {
-              "checked": 3,
+              "checked": 10,
               "violations": []
             },
-            "missed": []
+            "missed": [
+              "04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension",
+              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android"
+            ]
           },
           "test": {
-            "files": 7,
-            "goldFacts": 32,
-            "candidates": 50,
+            "files": 6,
+            "goldFacts": 28,
+            "candidates": 46,
             "extraction": {
-              "tp": 28,
-              "fp": 22,
-              "fn": 5,
-              "precision": 0.56,
-              "recall": 0.84375
+              "tp": 26,
+              "fp": 20,
+              "fn": 2,
+              "precision": 0.5652173913043478,
+              "recall": 0.9285714285714286
             },
             "negatives": {
-              "total": 22,
+              "total": 23,
               "leaked": 2
             },
             "classification": {
-              "found": 27,
-              "correct": 15,
-              "accuracy": 0.5555555555555556
+              "found": 26,
+              "correct": 17,
+              "accuracy": 0.6538461538461539
             },
             "provenance": {
-              "found": 27,
-              "correct": 25,
-              "accuracy": 0.9259259259259259
+              "found": 26,
+              "correct": 23,
+              "accuracy": 0.8846153846153846
             },
             "byClass": {
               "duplicate": {
                 "gold": 6,
                 "found": 5,
-                "correct": 2
+                "correct": 4
               },
               "update": {
-                "gold": 9,
-                "found": 9,
+                "gold": 7,
+                "found": 7,
                 "correct": 5
               },
               "contradiction": {
-                "gold": 6,
-                "found": 6,
-                "correct": 3
+                "gold": 4,
+                "found": 3,
+                "correct": 1
               },
               "new": {
                 "gold": 11,
-                "found": 7,
-                "correct": 5
+                "found": 11,
+                "correct": 7
               }
             },
             "newTarget": {
-              "found": 7,
-              "correct": 2,
-              "accuracy": 0.2857142857142857
+              "found": 11,
+              "correct": 4,
+              "accuracy": 0.36363636363636365
             },
             "invariant": {
-              "checked": 7,
+              "checked": 6,
               "violations": []
             },
             "missed": [
-              "04-northlight-investor-call-2026-11-20.json: Northlight is only taking its pro rata and Orchard Row Capital is leading the seed extension",
-              "07-support-catchup-transcript-2026-11-30.txt: Support runs a three week in-app chat trial from 11 January 2027",
-              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 ships on 1 December 2026 on iOS and Android",
-              "08-snoozly-2.3-release-notes.md: Snoozly 2.3 fixes the failed purchase restore bug for users who upgraded from older iOS versions",
-              "09-decision-sleep-coach-pricing.md: Partner codes unlock Premium only and do not include Sleep Coach"
+              "t2-granola-ironvale-call.json: The Wellway pilot is live in 85 stores.",
+              "t2-granola-ironvale-call.json: Snoozly has 150,000 registered users, per the 10 November investor update."
             ]
           }
         }

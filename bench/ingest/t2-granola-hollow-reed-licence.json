@@ -1,0 +1,231 @@
+{
+  "id": "not_Qr78St90Uv12Wx",
+  "object": "note",
+  "title": "Hollow Reed Audio: sleep sound licence",
+  "owner": {
+    "name": "Alex Example",
+    "email": "alex@snoozly.example"
+  },
+  "created_at": "2026-11-26T14:00:00Z",
+  "updated_at": "2026-11-26T14:50:00Z",
+  "deleted_at": null,
+  "web_url": "https://notes.granola.ai/d/hollowreed-example",
+  "calendar_event": {
+    "event_title": "Hollow Reed Audio: sleep sound licence",
+    "invitees": [
+      {
+        "email": "elin@hollowreed.example"
+      }
+    ],
+    "organiser": "alex@snoozly.example",
+    "calendar_event_id": "evt_hollowreed_01",
+    "scheduled_start_time": "2026-11-26T14:00:00Z",
+    "scheduled_end_time": "2026-11-26T14:30:00Z"
+  },
+  "attachments": [],
+  "attendees": [
+    {
+      "name": "Elin Barrow",
+      "email": "elin@hollowreed.example"
+    }
+  ],
+  "folder_membership": [],
+  "space_membership": [],
+  "summary_text": "Supplier call with Hollow Reed Audio about licensing their sleep sound library. Quoted £1,800 per month for 120 tracks. Snoozly wants a twelve month term.",
+  "summary_markdown": "### Licence terms\n- Hollow Reed Audio quoted £1,800 per month for the full library of 120 tracks, per app\n- Launch discount possible, not agreed\n- Snoozly decided on a twelve month term with an option to extend\n- 30 day exit clause might be requested, pending a word with Jonah\n\n### Context given\n- 58 percent of weekly active users use the wind-down soundscape\n- Dr Maya Lindqvist reviews content; her retainer goes up to £2,000 per month from 1 January\n- Runway 12 months, from the sheet dated 9 November (not refreshed)\n\n### Next steps\n- Elin to send the draft licence by Tuesday\n- Alex to send usage numbers; Priya to pull them\n- Open: is the sample pack royalty free for marketing?",
+  "links": [],
+  "private_notes_text": "royalty free?? exit clause. ask jonah",
+  "private_notes_markdown": "royalty free?? exit clause. ask jonah",
+  "transcript": [
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "Hello? Alex? I think you're on mute. Oh, there you are.",
+      "start_time": "2026-11-26T14:00:05Z",
+      "end_time": "2026-11-26T14:00:12Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Sorry Elin, wrong button. Also sorry I'm a few minutes late, the line was down on my train and then my laptop decided to update.",
+      "start_time": "2026-11-26T14:00:14Z",
+      "end_time": "2026-11-26T14:00:25Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "No problem, my dog is barking at the postman so we're even.",
+      "start_time": "2026-11-26T14:00:29Z",
+      "end_time": "2026-11-26T14:00:36Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Ha. Right, so, the sleep sound licence. Where did you get to on pricing?",
+      "start_time": "2026-11-26T14:00:39Z",
+      "end_time": "2026-11-26T14:00:47Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "So our standard licence for the full library of 120 tracks is £1,800 per month. That covers in-app streaming and offline download.",
+      "start_time": "2026-11-26T14:00:50Z",
+      "end_time": "2026-11-26T14:01:01Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Okay. Yes, that matches what Sam had from your sales page. Is that per app or per user?",
+      "start_time": "2026-11-26T14:01:05Z",
+      "end_time": "2026-11-26T14:01:13Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "Per app. Not per user. I think we could do a launch discount but I'd have to check, nothing is agreed.",
+      "start_time": "2026-11-26T14:01:17Z",
+      "end_time": "2026-11-26T14:01:26Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Understood. For volume, 58 percent of our weekly active users use the wind-down soundscape, so it's a core feature rather than a nice to have.",
+      "start_time": "2026-11-26T14:01:30Z",
+      "end_time": "2026-11-26T14:01:41Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "That's a big share. Good. Mm-hm. And how long do you want to commit for?",
+      "start_time": "2026-11-26T14:01:46Z",
+      "end_time": "2026-11-26T14:01:54Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "We've decided on a twelve month term with an option to extend. We don't want to be locked in for longer than that.",
+      "start_time": "2026-11-26T14:01:57Z",
+      "end_time": "2026-11-26T14:02:07Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "Twelve months is fine with me. Could you maybe do 30 days notice as well?",
+      "start_time": "2026-11-26T14:02:11Z",
+      "end_time": "2026-11-26T14:02:19Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "We might ask for a 30 day exit clause, I'll need to talk to Jonah first.",
+      "start_time": "2026-11-26T14:02:22Z",
+      "end_time": "2026-11-26T14:02:30Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "Does anyone clinical look at the track descriptions? Our lawyers get nervous about sleep claims.",
+      "start_time": "2026-11-26T14:02:33Z",
+      "end_time": "2026-11-26T14:02:42Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Dr Maya Lindqvist reviews all of it before it ships. Her retainer goes up to £2,000 per month from 1 January, we signed that this week.",
+      "start_time": "2026-11-26T14:02:45Z",
+      "end_time": "2026-11-26T14:02:56Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "Good to know. Are you paying upfront or monthly? We ask because some customers worry about cash.",
+      "start_time": "2026-11-26T14:03:00Z",
+      "end_time": "2026-11-26T14:03:09Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Monthly. Cash is fine but not loose. The figures I have are from my sheet dated 9 November, which says 12 months of runway. I haven't refreshed it since.",
+      "start_time": "2026-11-26T14:03:12Z",
+      "end_time": "2026-11-26T14:03:24Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "Understood. Is the sample pack royalty free for your marketing videos?",
+      "start_time": "2026-11-26T14:03:28Z",
+      "end_time": "2026-11-26T14:03:35Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "Good question, I don't know. Can you send the terms?",
+      "start_time": "2026-11-26T14:03:39Z",
+      "end_time": "2026-11-26T14:03:45Z"
+    },
+    {
+      "speaker": {
+        "source": "speaker",
+        "attribution": "them",
+        "name": "Elin Barrow"
+      },
+      "text": "Yes, Elin to send the draft licence by Tuesday. And you'll send the usage numbers?",
+      "start_time": "2026-11-26T14:03:48Z",
+      "end_time": "2026-11-26T14:03:56Z"
+    },
+    {
+      "speaker": {
+        "source": "microphone",
+        "attribution": "me"
+      },
+      "text": "I will, I'll ask Priya to pull them. Thanks Elin, speak Tuesday. Bye, bye.",
+      "start_time": "2026-11-26T14:03:59Z",
+      "end_time": "2026-11-26T14:04:07Z"
+    }
+  ]
+}

@@ -136,7 +136,7 @@ function ingestSection(r: IngestResult, splits: Split[]): string {
   const out = [
     "## Suite 5: ingest",
     "",
-    "Each fictional note is run through `ingestNote` against the corpus at the bench clock. A gold fact is found when a candidate holds all its key words. A candidate that matches no gold fact, or that is made from a span labelled as not a fact, is a false positive. Classification and provenance are scored over found facts. The invariant counts edits that delete a line or change a fact other than by superseding it. Notes split dev and test by a hash of the file name; only dev was read while building.",
+    "Each fictional note is run through `ingestNote` against the corpus at the bench clock. A gold fact is found when a candidate holds all its key words. A candidate that matches no gold fact, or that is made from a span labelled as not a fact, is a false positive. Classification and provenance are scored over found facts. The invariant counts edits that delete a line or change a fact other than by superseding it. Round 1 notes (`01` to `10`) were measured once as dev and test by a hash of the file name, then used to improve the rules, so they are all dev now; round 2 notes (`t2-`) were written afterwards, blind to the code and to round 1, and are the held-out test set.",
     "",
   ];
   const cell = (s: IngestScore): string[] => [

@@ -48,6 +48,25 @@ export function splitSentences(text: string): string[] {
   return out;
 }
 
+/** A sentence that opens by pointing back at the one before ("This was the top cause of ..."). */
+const POINTS_BACK = /^(?:it|this|that|these|those|they)\b(?!['’]s (?:fine|great|good|right|ok|okay)\b)/i;
+
+/**
+ * Joins a sentence that opens by pointing back ("It will run for three weeks from 11 January", "This
+ * was the top cause of restore tickets") to the sentence before it, when `standsAsStatement` says
+ * the joined sentence states something on its own: a pronoun cannot stand alone as a stored fact,
+ * so the two are one fact. The first sentence of a list has nothing to point back at and stays as it is.
+ */
+export function joinPointingBack(sentences: readonly string[], standsAsStatement: (s: string) => boolean): string[] {
+  const out: string[] = [];
+  for (const s of sentences) {
+    const prev = out[out.length - 1];
+    if (prev !== undefined && POINTS_BACK.test(s) && standsAsStatement(s)) out[out.length - 1] = `${prev} ${s}`;
+    else out.push(s);
+  }
+  return out;
+}
+
 /** Words that point back to the other half of a sentence, so that half cannot stand alone. */
 const ANAPHORA = /\b(?:it|its|they|them|their|he|she|her|his|him|this|that|these|those|which)\b/i;
 /** A half that starts like a subject: an article, a first-person or possessive word, a name or a number. */
@@ -137,11 +156,14 @@ function contentStems(text: string): Set<string> {
  */
 export interface Signature {
   keys: Set<string>;
+  /** The keys that are proper nouns: they say who or what a span is about, not which value it gives. */
+  names: Set<string>;
   content: Set<string>;
 }
 
 export function signature(text: string, properNouns: ReadonlySet<string>): Signature {
   const keys = new Set<string>();
+  const names = new Set<string>();
   const content = new Set<string>();
   for (const m of text.matchAll(TOKEN_RE)) {
     const raw = m[0];
@@ -150,10 +172,18 @@ export function signature(text: string, properNouns: ReadonlySet<string>): Signa
       continue;
     }
     const w = raw.toLowerCase();
-    if (DATE_WORDS.has(w) || NUMBER_WORDS.has(w) || (/^[A-Z]/.test(raw) && properNouns.has(w))) keys.add(w);
-    else if (w.length >= 3 && !STOP.has(w)) content.add(stem(w));
+    if (DATE_WORDS.has(w) || NUMBER_WORDS.has(w)) keys.add(w);
+    else if (/^[A-Z]/.test(raw) && properNouns.has(w)) {
+      keys.add(w);
+      names.add(w);
+    } else if (w.length >= 3 && !STOP.has(w)) content.add(stem(w));
   }
-  return { keys, content };
+  return { keys, names, content };
+}
+
+/** The values a span gives (numbers, amounts, percentages and number words), as signature keys; not names or month and day names. */
+export function valueKeys(sig: Signature): string[] {
+  return [...sig.keys].filter((k) => /\d/.test(k) || NUMBER_WORDS.has(k));
 }
 
 /** Number of content words that are not dates, numbers or function words. */
@@ -164,12 +194,15 @@ export function contentWordCount(text: string): number {
 /**
  * True when `span` states nothing that `kept` does not: every key token of the span appears in the
  * kept fact (with at least two keys, or one key plus a shared content word), or, for a span with no
- * key tokens, at least 60 percent of its content words do.
+ * key tokens, at least 60 percent of its content words do. Names alone are not values: a span whose
+ * keys are all names ("Partner codes unlock Premium only; they do not include Sleep Coach") must
+ * also share most of its words, or every fact about Sleep Coach would cover every other.
  */
 export function coveredBy(span: Signature, kept: Signature): boolean {
-  if (span.keys.size > 0) {
-    for (const k of span.keys) if (!kept.keys.has(k)) return false;
-    if (span.keys.size >= 2) return true;
+  for (const k of span.keys) if (!kept.keys.has(k)) return false;
+  const valueKeys = span.keys.size - span.names.size;
+  if (valueKeys >= 2 || (valueKeys === 1 && span.keys.size >= 2)) return true;
+  if (valueKeys === 1) {
     for (const c of span.content) if (kept.content.has(c)) return true;
     return false;
   }
@@ -206,6 +239,21 @@ export function collectProperNouns(texts: readonly string[], names: readonly str
     }
   }
   return out;
+}
+
+/** Words at the end of a release note's title that name the document, not the release. */
+const RELEASE_TITLE_TAIL = /[\s:,-]*(?:release notes?|changelog|change log|what['’]s new|update notes?)\s*$/i;
+const VERSION = /(?<![\w.])v?\d+(?:\.\d+)+(?![\w.])|(?<![\w.])v\d+(?![\w.])/i;
+
+/**
+ * The release a release note is about, from its title: "Snoozly 2.3 release notes" gives the topic
+ * "Snoozly 2.3" and the version "2.3". Undefined when the title names no version, because then
+ * there is nothing that ties an item to one release.
+ */
+export function releaseTopic(title: string): { topic: string; version: string } | undefined {
+  const topic = title.replace(RELEASE_TITLE_TAIL, "").trim();
+  const version = VERSION.exec(topic)?.[0];
+  return version ? { topic, version } : undefined;
 }
 
 /** Words at the end of a heading that name the kind of section, not its subject ("App v2 status"). */

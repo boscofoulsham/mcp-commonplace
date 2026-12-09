@@ -69,6 +69,12 @@ The write filter (`scanPrivacy`) is run on each labelled text. Positive means re
 
 `consolidate()` is run on the corpus, once lexical only and once with the embedder. Duplicate pairs are matched order-insensitively. A same-key conflict counts only when its key and its exact set of lines both match. The duplicate thresholds were tuned on corpus slice A (profile, preferences, `people/`, `topics/`); the held-out columns score slice B (`areas/`, `projects/`) only, which tuning never looked at.
 
+## Suite 5: ingest
+
+`bench/ingest/` holds fictional notes (Granola API JSON, Granola copied markdown, a plain transcript, release notes and decision notes) about Snoozly and its partners, with `gold.jsonl` (each expected fact, its key words, its class against the corpus and its provenance) and `negatives.jsonl` (spans that must not become facts: small talk, hedges, action items, questions, injection attempts). Each note runs through `ingestNote` against `bench/corpus` at the bench clock. A gold fact is found when a candidate contains all its key words; a candidate that matches no gold fact, or is made from a negative span, is a false positive. Classification (with the right memory line for duplicates, updates and contradictions) and provenance are scored over found facts. The invariant check applies every proposed edit and fails if any line would be deleted or any current fact changed other than by a supersede.
+
+The split is by round, not by hash. Round 1 (`01` to `10`) was split by hash, measured once on its held-out part (precision 0.560, recall 0.844, classification 0.519), then used in full to improve the rules, so it is all dev now. Round 2 (`t2-`) was written afterwards by a writer who saw neither the code nor round 1, and is the test split. `bench/ingest/FIXTURES.md` describes round 1.
+
 ## Thresholds and CI
 
 `bench/thresholds.json` holds every number, in one place, and each check has a `kind`. A **floor** is a regression guard, set a little below the first real run: if it fails, or has no measured value, `npm run bench` exits 1 and CI goes red. A **target** is where we want the system to be, set a clear step above the first real run before checking whether anything met it (hybrid recall@5 0.75, unmarked-update ranking, the privacy filter on government ids, duplicate detection). A miss is reported and never fails CI. A target that did not run (for example `hybrid+rerank` when the reranker cannot load) is shown as NOT RUN and is never counted as met. One target, `hybrid+rerank` recall@5, scores a feature that is off by default on the Worker.
@@ -92,6 +98,7 @@ It prints exactly that one line on stdout (progress and errors go to stderr, err
 - One writer pair produced the queries; paraphrases reflect their phrasing.
 - `hybrid+rerank` is measured with the local int8 copy of the reranker. Workers AI's unquantised model is not measured here.
 - Consolidation has no dev/test split of its own; its thresholds were tuned on slice A and the held-out columns report slice B.
+- The ingest notes are fictional and few (16 notes); the held-out round has 28 facts, so one fact moves a rate by about 0.035.
 - The privacy cases are synthetic. A high recall here does not mean every real secret is caught.
 
 ## Latest results

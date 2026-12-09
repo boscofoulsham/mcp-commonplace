@@ -85,6 +85,31 @@ node src/cli/main.ts consolidate --dir bench/corpus --dense   # the tidy-up repo
 
 To run your own server, see the [Quick start](#quick-start-about-15-minutes) below.
 
+## Ingest a meeting note (v2.1)
+
+`mcp-commonplace ingest <notes-file> --dir <clone>` turns a meeting note, a call transcript, a release note or a decision note into a proposed change to memory. Granola comes first: its API note export (summary, your own typed notes and a transcript that says who spoke), its copied markdown, and plain `Me:`/`Them:` transcripts. Each fact it finds keeps its source (`src:granola/<id>`) and the quote it came from, is tagged `[stated]` when your side said it and `[observed]` when the other side did, and is sorted into one of four piles against what memory already holds:
+
+```text
+3 new facts, 1 update, 1 for your judgement, 1 already known, 53 passages not taken.
+
+## Updates (1)
+1. `areas/sales-partnerships.md:25`: `Snoozly for Teams has four employer pilots at £2 per seat per month.`
+   -> `Snoozly for Teams is £2.50 per seat per month from 1 November`
+   Why: Memory says £2 (written 19 Aug 2026); the note from 24 Nov 2026 says £2.50. The note is newer,
+   so the old line would be kept as history and closed.
+```
+
+(Real output on the fictional note `bench/ingest/t2-granola-ironvale-call.json`, trimmed.) A dry run writes nothing. `--apply` puts the change on a new branch, `--open-pr` opens a pull request, and the only edits it can make are appends and supersedes, so nothing is ever deleted or silently overwritten; contradictions and uncertain matches are listed for you and never edited. Extraction and matching are deterministic. A model-backed extractor would slot into the same interface, but it is not built, because there was no model access to build or measure it with.
+
+Measured on fictional notes for Snoozly's partner and internal calls (suite 5 in [bench/results/latest.md](bench/results/latest.md)):
+
+| Ingest, lexical | Notes | Facts | Precision | Recall | Classification | Provenance | Bad edits |
+|---|---|---|---|---|---|---|---|
+| Round 1 held-out (first version) | 7 | 32 | 0.560 | 0.844 | 0.519 | 0.926 | 0 |
+| Round 2 held-out (after one improvement round) | 6 | 28 | 0.565 | 0.929 | 0.654 | 0.885 | 0 |
+
+Round 1's notes were measured once, then used to improve the rules; round 2's notes were written afterwards by a writer who saw neither the code nor round 1. Recall and classification improved on unseen notes; precision did not: about four in ten proposed facts are still noise, mostly small talk from transcripts ("my knee is wrecked"). That is tolerable only because everything is a proposal you review, and it is the main thing to fix next. "Bad edits" counts any proposed edit that would delete a line or hide a current fact; it has been zero on every run.
+
 ## Why
 
 - **Public method, private data.** This repository is the code. Your memory lives in a separate private repo that you own and can read without any special tooling.

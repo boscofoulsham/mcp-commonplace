@@ -11,20 +11,27 @@
 //  4. A span that is a question, small talk, an action item or a hedge is skipped with that reason.
 //  5. A span that states nothing a kept candidate does not is skipped as "duplicate-in-note".
 //  6. A fragment, or a transcript sentence with no durable signal, is skipped; the rest are
-//     cleaned into candidates (a bullet gains its heading's subject when it does not name it).
+//     cleaned into candidates (a bullet gains its heading's subject when it does not name it, and a
+//     release note's item gains the release's name and version from the title).
+//  When the note has a summary as well as a transcript, the summary is the record and the transcript
+//  only backs it up: a transcript sentence is kept only when it gives a lasting value (a number, an
+//  amount or a date) and shares none with the summary.
 // Runtime-agnostic: no Node or Workers imports.
 import { scanPrivacy } from "../privacy.ts";
 import type { Provenance } from "../types.ts";
 import type { Candidate, CandidateOrigin, Extractor, NoteDoc, NoteSection, Skipped, SkipKind, TranscriptTurn } from "./types.ts";
-import { headingKind, injectionLabels, statementReason, substanceReason } from "./extract-rules.ts";
+import { hasLastingValue, headingKind, injectionLabels, statementReason, substanceReason } from "./extract-rules.ts";
 import { buildSides, sectionProvenance, turnProvenance, type Sides } from "./extract-sides.ts";
 import {
   cleanFactText,
   collectProperNouns,
   coveredBy,
+  joinPointingBack,
+  releaseTopic,
   signature,
   splitClauses,
   splitSentences,
+  valueKeys,
   withHeadingTopic,
   type Signature,
 } from "./extract-text.ts";
@@ -48,6 +55,10 @@ interface Context {
   turns: { turn: TranscriptTurn; sig: Signature }[];
   kept: Kept[];
   skipped: Skipped[];
+  /** The values the note's summary gives, when it has a summary beside its transcript; else undefined. */
+  summaryValues?: Set<string>;
+  /** A release note's name and version ("Snoozly 2.3"), from its title. */
+  release?: { topic: string; version: string };
 }
 
 /** Why an item may not be read at all: a privacy or injection finding, or undefined if it is clean. */
@@ -70,15 +81,40 @@ interface SpanSource {
   origin: Omit<CandidateOrigin, "quote">;
   /** The sentence the span came from, kept verbatim as the candidate's quote. */
   quote: string;
-  /** Transcript sentences need a durable signal (see substanceReason). */
-  requireSignal: boolean;
+  /**
+   * What a span needs beyond being a statement: nothing (summary bullets, typed notes), a durable
+   * signal (transcript sentences, see substanceReason), or a value the summary does not give
+   * (transcript sentences in a note that has a summary).
+   */
+  signal: "none" | "durable" | "new-value";
   /** Heading whose subject is added to a bullet that does not name it (sections only). */
   heading?: string;
   provenance: (sig: Signature) => Provenance;
 }
 
+/**
+ * The span as the skip rules should read it: a release note's version names the release ("2.3 is our
+ * biggest release yet"), it is not a value, so it is read as the words "this release".
+ */
+function withoutVersion(ctx: Context, span: string): string {
+  return ctx.release ? span.split(ctx.release.version).join("this release") : span;
+}
+
+/** Why a transcript sentence in a note with a summary adds nothing, or undefined if it adds a value. */
+function summaryReason(ctx: Context, span: string, sig: Signature): SkipKind | undefined {
+  const values = valueKeys(sig);
+  if (values.some((v) => ctx.summaryValues?.has(v))) return "duplicate-in-note";
+  if (values.length === 0 || !hasLastingValue(span)) return "chit-chat";
+  return undefined;
+}
+
+function isStatement(ctx: Context, span: string): boolean {
+  return statementReason(withoutVersion(ctx, span)) === undefined;
+}
+
 function addSpan(ctx: Context, span: string, src: SpanSource): void {
-  const statement = statementReason(span);
+  const plain = withoutVersion(ctx, span);
+  const statement = statementReason(plain);
   if (statement) {
     ctx.skipped.push({ kind: statement, text: span });
     return;
@@ -88,7 +124,7 @@ function addSpan(ctx: Context, span: string, src: SpanSource): void {
     ctx.skipped.push({ kind: "duplicate-in-note", text: span });
     return;
   }
-  const substance = substanceReason(span, src.requireSignal);
+  const substance = substanceReason(plain, src.signal !== "none") ?? (src.signal === "new-value" ? summaryReason(ctx, span, sig) : undefined);
   if (substance) {
     ctx.skipped.push({ kind: substance, text: span });
     return;
@@ -97,13 +133,19 @@ function addSpan(ctx: Context, span: string, src: SpanSource): void {
   ctx.kept.push({
     sig,
     candidate: {
-      text: src.heading === undefined ? text : withHeadingTopic(text, src.heading, ctx.properNouns),
+      text: topical(ctx, text, src.heading),
       provenance: src.provenance(sig),
       source: ctx.note.sourceId,
       asOf: ctx.note.decidedAt ?? ctx.note.date,
       origin: { ...src.origin, quote: src.quote },
     },
   });
+}
+
+/** The candidate text with the subject it needs to stand alone: the release's name, else the heading's. */
+function topical(ctx: Context, text: string, heading: string | undefined): string {
+  if (ctx.release) return text.includes(ctx.release.version) ? text : `${ctx.release.topic}: ${text}`;
+  return heading === undefined ? text : withHeadingTopic(text, heading, ctx.properNouns);
 }
 
 function addSections(ctx: Context, sections: readonly NoteSection[], part: "section" | "private"): void {
@@ -120,12 +162,12 @@ function addSections(ctx: Context, sections: readonly NoteSection[], part: "sect
         ctx.skipped.push({ kind: byHeading, text: item.trim() });
         return;
       }
-      for (const sentence of splitSentences(item)) {
+      for (const sentence of joinPointingBack(splitSentences(item), (s) => isStatement(ctx, s))) {
         for (const clause of splitClauses(sentence)) {
           addSpan(ctx, clause, {
             origin: { part, label: section.heading },
             quote: sentence,
-            requireSignal: false,
+            signal: "none",
             ...(part === "section" ? { heading: section.heading } : {}),
             provenance: (sig) => (part === "private" ? "stated" : sectionProvenance(clause, sig, ctx.turns, ctx.sides)),
           });
@@ -150,12 +192,12 @@ function addTranscript(ctx: Context): void {
       return;
     }
     const provenance = turnProvenance(turn, ctx.sides);
-    for (const sentence of splitSentences(turn.text)) {
+    for (const sentence of joinPointingBack(splitSentences(turn.text), (s) => isStatement(ctx, s))) {
       for (const clause of splitClauses(sentence)) {
         addSpan(ctx, clause, {
           origin: { part: "transcript", label },
           quote: sentence,
-          requireSignal: true,
+          signal: ctx.summaryValues ? "new-value" : "durable",
           provenance: () => provenance,
         });
       }
@@ -176,6 +218,8 @@ export class DeterministicExtractor implements Extractor {
   extract(note: NoteDoc): Promise<{ candidates: Candidate[]; skipped: Skipped[] }> {
     const sides = buildSides(note);
     const properNouns = collectProperNouns(allText(note), [...sides.names]);
+    const hasSummary = note.transcript.length > 0 && note.sections.some((s) => s.items.length > 0);
+    const release = note.format === "release-note" ? releaseTopic(note.title) : undefined;
     const ctx: Context = {
       note,
       sides,
@@ -183,6 +227,8 @@ export class DeterministicExtractor implements Extractor {
       turns: note.transcript.map((turn) => ({ turn, sig: signature(turn.text, properNouns) })),
       kept: [],
       skipped: [],
+      ...(hasSummary ? { summaryValues: new Set(note.sections.flatMap((s) => s.items.flatMap((i) => valueKeys(signature(i, properNouns))))) } : {}),
+      ...(release ? { release } : {}),
     };
     addSections(ctx, note.sections, "section");
     addSections(ctx, note.privateNotes, "private");
