@@ -300,7 +300,7 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
         continue;
       }
       if (unchanged && announced) {
-        throw new MemoryError("INVALID_FORMAT", `${path}: ${line.id} is planned to replace ${prev.supersedes} and must keep the same key (${pred?.key ?? "none"}).`, {
+        throw new MemoryError("INVALID_FORMAT", `${path}: ${line.id} and ${prev.supersedes} must carry the same key (now ${line.key ?? "none"} and ${pred?.key ?? "none"}).`, {
           hint: "Change the key on both lines in the same edit, or leave both as they are.",
           details: { path, line_id: line.id, supersedes: prev.supersedes, key: line.key ?? null, expected_key: pred?.key ?? null },
         });
@@ -320,8 +320,8 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
     const field = line.from ? "from" : "at";
     const what = prev ? `line ${line.id} (line ${line.line}) would start on` : `new line ${line.id} (line ${line.line}) starts on`;
     throw new MemoryError("INVALID_FORMAT", `${path}: ${what} ${field}:${start}, after today (${asOf}).`, {
-      hint: prev?.supersedes
-        ? `To change a planned line, in one memory_str_replace delete it and remove until: and superseded_by: from ${prev.supersedes}, then supersede that line again.`
+      hint: (prev?.supersedes ?? line.supersedes)
+        ? `To change a planned line, in one memory_str_replace delete it and remove until: and superseded_by: from ${prev?.supersedes ?? line.supersedes}, then supersede that line again.`
         : "A new line records a fact that is true now. For a planned change to a fact, use memory_supersede with from.",
       details: { path, line_id: line.id, line: line.line, [field]: start, today: asOf },
     });

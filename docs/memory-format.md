@@ -89,7 +89,7 @@ Every fact line has an id, shown in read and search results and used by `memory_
 - Computed ids are `L` followed by 8 hexadecimal characters: a 32-bit FNV-1a hash over the line's text and its `at:` date. The text is normalised first: surrounding space trimmed, runs of whitespace collapsed to one space and letters lower-cased. The provenance tag and the comment are not part of it. To compute one by hand, for example when editing a file in a clone, run `node scripts/line-id.ts "<fact text>" <at-date>`.
 - Adding or changing metadata (`until`, `superseded_by`, `key`, `from`) keeps the id. Editing the fact's text, or its `at:` date, makes a new fact with a new id.
 - An explicit `id:` in the comment always wins.
-- Ids are unique within a file. If the same computed id appears twice (same text and date), the second gets `-2`, the third `-3`, and so on.
+- Ids are unique within a file. A repeated id (same text and date, or an `id:` written on more than one line) gets the first of `-2`, `-3`, ... that no other line in the file uses.
 - The retrieval id used by the benchmark and by markscheme is `<path>#<line id>`, for example `areas/snoozly.md#L6c1d2885`. A hit on a file as a whole, rather than on a line, is `<path>#file`.
 
 ### The temporal rule

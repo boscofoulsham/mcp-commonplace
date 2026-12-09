@@ -71,6 +71,11 @@ describe("parseFactLine v2 metadata", () => {
 });
 
 describe("parseMemoryFile ids", () => {
+  it("suffixes the base id, so a repeated suffixed id stays inside the id grammar", () => {
+    const ids = parseMemoryFile("- [stated] One. <!-- id:L0000aaaa-2 -->\n- [stated] Two. <!-- id:L0000aaaa-2 -->\n").facts.map((f) => f.id);
+    expect(ids).toEqual(["L0000aaaa-2", "L0000aaaa-3"]);
+  });
+
   it("never gives two lines the same id, even when a claimed id collides with a suffixed one", () => {
     const body = [
       "- [stated] Office is in Leeds. <!-- by:a at:2026-11-02 -->",

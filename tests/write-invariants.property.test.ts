@@ -6,7 +6,9 @@
 //   B. no fact current today ends on a later date without such a successor;
 //   C. memory_supersede and memory_append never add a second current value for a key;
 //   D. no line current today is hidden by an edit, except by a valid supersede.
-// Each seed is fixed, so a failure reproduces exactly; the failing call sequence is printed.
+// Two files, so lines can be moved between them; whole-file writes also duplicate and reorder lines, edit the
+// frontmatter and switch to CRLF. Each seed is fixed, so a failure reproduces exactly; the failing call sequence
+// is printed.
 import { describe, expect, it } from "vitest";
 import { factKey, parseMemoryFile } from "../src/core/format.ts";
 import { currentByKey, isCurrentAt, isLiveAt } from "../src/core/temporal.ts";
@@ -18,7 +20,7 @@ const NOW = new Date("2026-12-09T10:00:00Z");
 const TODAY = "2026-12-09";
 const DATES = ["2026-01-01", "2026-12-01", "2026-12-09", "2026-12-10", "2027-01-15", "2027-03-01", "2099-01-01"];
 const KEYS = ["k.one", "k.two", "k.three"];
-const PATH = "areas/x.md";
+const PATHS = ["areas/x.md", "areas/y.md"];
 const BASE = `---
 name: x
 description: Fictional test file.
@@ -34,7 +36,8 @@ description: Fictional test file.
 function random(seed: number): () => number {
   let s = seed;
   return () => {
-    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    // Math.imul keeps the multiply in 32 bits; a plain * loses low bits past 2^53 and collapses the sequence.
+    s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff;
     return s / 0x7fffffff;
   };
 }
@@ -65,7 +68,7 @@ function liveKeyCounts(content: string): Map<string, number> {
 /** Lines memory_supersede wrote with a future start, by id, with the text and start it wrote. */
 type Planned = Map<string, { text: string; start: string }>;
 
-function violations(content: string, before: string | undefined, op: string, plannedBySupersede: Planned): string[] {
+function violations(path: string, content: string, before: string | undefined, op: string, plannedBySupersede: Planned): string[] {
   const out: string[] = [];
   const facts = parseMemoryFile(content).facts;
   const byId = new Map(facts.map((f) => [f.id, f]));
@@ -74,7 +77,7 @@ function violations(content: string, before: string | undefined, op: string, pla
     if (start && start > TODAY) {
       const p = f.supersedes ? byId.get(f.supersedes) : undefined;
       if (!p || !isCurrentAt(p, TODAY) || p.until !== start || p.supersededBy !== f.id || p.key !== f.key) out.push(`A unannounced: ${f.raw}`);
-      const written = plannedBySupersede.get(f.id);
+      const written = plannedBySupersede.get(`${path}#${f.id}`);
       if (!written || written.text !== factKey(f.text) || written.start !== start) out.push(`A not written by memory_supersede: ${f.raw}`);
     }
     if (isCurrentAt(f, TODAY) && f.until && f.until > TODAY) {
@@ -87,13 +90,23 @@ function violations(content: string, before: string | undefined, op: string, pla
     for (const [k, n] of liveKeyCounts(content)) if (n > 1 && n > (b.get(k) ?? 0)) out.push(`C ${op} key clash: ${k} has ${n}`);
   }
   if (before !== undefined) {
-    for (const w of parseMemoryFile(before).facts) {
+    const oldFacts = parseMemoryFile(before).facts;
+    const oldTextById = new Map(oldFacts.map((f) => [f.id, factKey(f.text)]));
+    for (const w of oldFacts) {
       if (!isLiveAt(w, TODAY)) continue;
-      for (const c of facts.filter((f) => f.id === w.id || factKey(f.text) === factKey(w.text))) {
-        if (isLiveAt(c, TODAY)) continue;
+      // A copy of w after the edit: the line that kept its id, or a line with its text under an id that did not
+      // carry that text before (a new id, or one claimed from another line). Old lines that already had this text
+      // under their own id are separate facts, not w.
+      const copies = facts.filter((f) => f.id === w.id || (factKey(f.text) === factKey(w.text) && oldTextById.get(f.id) !== factKey(f.text)));
+      // The fact is fine if some copy is still current, or some copy was closed by a valid supersede (its
+      // successor points back, is current and has the same key). Otherwise it was hidden (or deleted, which
+      // leaves no copy and is allowed: it shows in the diff).
+      const replaced = (c: (typeof copies)[number]): boolean => {
         const s = c.supersededBy ? byId.get(c.supersededBy) : undefined;
-        if (!(s && s.supersedes === c.id && isLiveAt(s, TODAY) && s.key === (w.key ?? s.key))) out.push(`D hidden: ${w.raw} -> ${c.raw}`);
-      }
+        return s !== undefined && s.supersedes === c.id && isLiveAt(s, TODAY) && (w.key === undefined || s.key === w.key) && (c.key === undefined || s.key === c.key);
+      };
+      if (copies.length === 0 || copies.some((c) => isLiveAt(c, TODAY) || replaced(c))) continue;
+      out.push(`D hidden: ${w.raw} -> ${copies.map((c) => c.raw).join(" | ")}`);
     }
   }
   return out;
@@ -121,35 +134,66 @@ async function runSeed(seed: number, runs: number): Promise<string[]> {
     return line;
   };
 
+  // Whole-file rewrites: mutate lines, and sometimes duplicate, reorder, move a line in from the other file,
+  // edit the frontmatter or switch to CRLF line endings.
+  const rewrite = (content: string, ids: string[], other: string | undefined): string => {
+    let lines = content
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((l) => (l.startsWith("- ") && rnd() < 0.3 ? mutateLine(l, ids) : l))
+      .filter((l): l is string => l !== null);
+    const factAt = () => lines.map((l, i) => (l.startsWith("- ") ? i : -1)).filter((i) => i >= 0);
+    const r = rnd();
+    const facts = factAt();
+    if (r < 0.15 && facts.length > 0) {
+      const i = pick(facts);
+      lines.splice(i, 0, lines[i] as string);
+    } else if (r < 0.3 && facts.length > 1) {
+      const i = pick(facts);
+      const [moved] = lines.splice(i, 1);
+      lines.splice(pick(factAt()), 0, moved as string);
+    } else if (r < 0.45 && other) {
+      const fromOther = other.replace(/\r\n/g, "\n").split("\n").filter((l) => l.startsWith("- "));
+      if (fromOther.length > 0) lines.splice(pick(facts.length > 0 ? facts : [lines.length]), 0, pick(fromOther));
+    } else if (r < 0.55) {
+      lines = lines.map((l) => (l.startsWith("description:") ? "description: Edited description." : l));
+    }
+    const text = lines.join("\n");
+    return rnd() < 0.15 ? text.replace(/\n/g, "\r\n") : text;
+  };
+
   const found: string[] = [];
   for (let run = 0; run < runs && found.length === 0; run++) {
     const store = new InMemoryStore();
-    await store.seed({ [PATH]: BASE });
+    await store.seed(Object.fromEntries(PATHS.map((p) => [p, BASE])));
     const ctx: ToolContext = { store, actor: { client: "fuzz", user: "fuzz" }, now: () => NOW };
     const planned: Planned = new Map();
     const trace: string[] = [];
-    for (let step = 0; step < 14; step++) {
-      const file = await store.get(PATH);
+    for (let step = 0; step < 16; step++) {
+      const path = pick(PATHS);
+      const otherPath = PATHS.find((p) => p !== path) as string;
+      const file = await store.get(path);
       const content = file?.content;
+      const other = (await store.get(otherPath))?.content;
       const ids = content ? parseMemoryFile(content).facts.map((f) => f.id) : [];
       const r = rnd();
       let op: string;
       let input: Record<string, unknown>;
       if (!file || content === undefined) {
         op = "memory_write";
-        input = { path: PATH, content: BASE.split("\n").map((l) => (l.startsWith("- ") ? (mutateLine(l, ids) ?? "") : l)).join("\n") };
+        input = { path, content: rewrite(BASE, ids, other) };
       } else if (r < 0.18) {
         op = "memory_append";
         const k = rnd() < 0.6 ? ` <!-- key:${pick(KEYS)} -->` : "";
-        input = { path: PATH, lines: [`[stated] Fact ${Math.floor(rnd() * 5)} here.${k}`] };
-      } else if (r < 0.45) {
+        input = { path, lines: [`[stated] Fact ${Math.floor(rnd() * 5)} here.${k}`] };
+      } else if (r < 0.42) {
         op = "memory_supersede";
         const from = rnd() < 0.5 ? pick(DATES.filter((d) => d >= "2026-12-01")) : undefined;
         const k = rnd() < 0.3 ? ` <!-- key:${pick(KEYS)} -->` : "";
-        input = { path: PATH, new_line: `[stated] Value ${Math.floor(rnd() * 50)}.${k}`, ...(from ? { from } : {}) };
+        input = { path, new_line: `[stated] Value ${Math.floor(rnd() * 50)}.${k}`, ...(from ? { from } : {}) };
         if (rnd() < 0.5) input.key = pick(KEYS);
         else input.line_id = pick(ids.length > 0 ? ids : ["Lx"]);
-      } else if (r < 0.75) {
+      } else if (r < 0.7) {
         op = "memory_str_replace";
         const lines = content.split("\n");
         const factIdx = lines.map((l, i) => (l.startsWith("- ") ? i : -1)).filter((i) => i >= 0);
@@ -159,35 +203,37 @@ async function runSeed(seed: number, runs: number): Promise<string[]> {
         const oldBlock = lines.slice(i, i + span);
         const both = rnd() < 0.4;
         let newBlock = oldBlock.map((l, j) => (j === 0 || both ? mutateLine(l, ids) : l)).filter((l): l is string => l !== null);
-        if (span === 2 && rnd() < 0.2) {
+        const pairMove = span === 2 ? rnd() : 1;
+        if (pairMove < 0.2) {
           const k = pick(KEYS);
           newBlock = oldBlock.map((l) => setField(l, "key", k));
+        } else if (pairMove < 0.4) {
+          newBlock = [oldBlock[1] as string, oldBlock[0] as string];
         }
-        input = { path: PATH, old: `${oldBlock.join("\n")}\n`, new: newBlock.length > 0 ? `${newBlock.join("\n")}\n` : "", version: file.version };
+        input = { path, old: `${oldBlock.join("\n")}\n`, new: newBlock.length > 0 ? `${newBlock.join("\n")}\n` : "", version: file.version };
       } else if (r < 0.95) {
         op = "memory_write";
-        const lines = content
-          .split("\n")
-          .map((l) => (l.startsWith("- ") && rnd() < 0.3 ? mutateLine(l, ids) : l))
-          .filter((l): l is string => l !== null);
-        input = { path: PATH, content: lines.join("\n"), version: file.version };
+        input = { path, content: rewrite(content, ids, other), version: file.version };
       } else {
         op = "memory_delete";
-        input = { path: PATH, version: file.version };
+        input = { path, version: file.version };
       }
       try {
         const out = await call(ctx, op, input);
         trace.push(`${op} ${JSON.stringify(input)}`);
-        const after = await store.get(PATH);
+        const after = await store.get(path);
+        if (op === "memory_delete") for (const k of [...planned.keys()]) if (k.startsWith(`${path}#`)) planned.delete(k);
         if (op === "memory_supersede" && after) {
           const newId = (out.data?.new_line as { line_id?: string } | undefined)?.line_id;
           const f = parseMemoryFile(after.content).facts.find((x) => x.id === newId);
           const start = f ? (f.from ?? f.at ?? "") : "";
-          if (f && start > TODAY) planned.set(f.id, { text: factKey(f.text), start });
+          if (f && start > TODAY) planned.set(`${path}#${f.id}`, { text: factKey(f.text), start });
         }
         if (after) {
-          const bad = violations(after.content, content, op, planned);
-          if (bad.length > 0) found.push(`seed ${seed} run ${run}: ${bad.join("; ")}\nBEFORE\n${content ?? ""}\nAFTER\n${after.content}\n  ${trace.join("\n  ")}`);
+          const bad = violations(path, after.content, content, op, planned);
+          if (bad.length > 0) {
+            found.push(`seed ${seed} run ${run}: ${bad.join("; ")}\nBEFORE\n${content ?? ""}\nAFTER\n${after.content}\n  ${trace.join("\n  ")}`);
+          }
         }
       } catch (e) {
         if (!(e instanceof MemoryError)) throw e;

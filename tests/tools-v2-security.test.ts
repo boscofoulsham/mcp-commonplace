@@ -506,7 +506,7 @@ describe("whole-file edits may record history but not hide a current fact", () =
       const { closed } = await planned("2027-03-01");
       const plannedLine = (await contentOf("areas/snoozly.md")).split("\n").find((l) => l.includes(EVIL))!;
       const rekeyed = await expectRefused(replace(plannedLine, plannedLine.replace(`key:${KEY}`, "key:office.location")));
-      expect(rekeyed.message).toMatch(/must keep the same key/);
+      expect(rekeyed.message).toMatch(/must carry the same key/);
       await expectRefused(replace(plannedLine, plannedLine.replace(` key:${KEY}`, "")));
       await expectRefused(replace(closed, closed.replace(` key:${KEY}`, "")));
       // Renaming the key on both lines together is a consistent change and is allowed.
