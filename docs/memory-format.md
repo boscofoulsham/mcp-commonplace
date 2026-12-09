@@ -103,7 +103,7 @@ The comparison is plain string comparison of ISO dates. No model is involved. By
 
 ### Compatibility promise
 
-- Every v1 file parses and behaves as before. A line with only `by:` and `at:` is written back byte for byte as v1 wrote it, and a file with no v2 fields is never rewritten by the server just because it was read.
+- Every v1 file parses as before. One behaviour differs: v2 treats `at:` as the day a line became true, so a v1 line dated after today is left out of search until then (see [upgrade-v2.md](upgrade-v2.md)). A line with only `by:` and `at:` is written back byte for byte as v1 wrote it, and a file with no v2 fields is never rewritten by the server just because it was read.
 - Nothing about v2 is required. A line without `key:` is simply never part of a conflict check, and a line without `from:` or `until:` is current from its `at:` date onwards.
 - v2 adds fields to the comment only. The file layout, the frontmatter, the provenance tags and the limits above are unchanged, and the files remain plain Markdown that you can read and edit by hand.
 - If you move back to a v1 server, its parser reads `by:` and `at:` and ignores the other fields (checked on 9 December 2026 by running the v1 `parseMemoryFile` from the `main` branch over the worked example above: text, tag, `by` and `at` come out correctly). Its search then ranks superseded lines like any other, which is the only visible difference. See [upgrade-v2.md](upgrade-v2.md#rollback).

@@ -7,7 +7,8 @@
 # The badge percentage is the share of these 21 cases that pass: floors held plus targets met. It
 # moves as the system improves or regresses. `threshold` is floors / (floors + targets) = 13 / 21 =
 # 0.619, rounded down to 0.61, so CI passes when every floor holds even if every target is missed,
-# and fails as soon as one floor does (12 / 21 = 0.571). If you add or remove a check, recompute it;
+# and fails when one floor does and no target is met (12 / 21 = 0.571). A failed floor always fails CI
+# anyway, because `npm run bench` exits 1 before markscheme runs. If you add or remove a check, recompute it;
 # tests/bench-thresholds.test.ts checks it.
 # To change a number, edit bench/thresholds.json only. When markscheme v2 is tagged, the retrieval
 # cases switch to `type: retrieval` (see bench/README.md).

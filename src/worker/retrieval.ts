@@ -1,7 +1,7 @@
 // Builds the optional hybrid-search dependencies for one Worker request from its bindings (DESIGN 7.4, 7.8).
 //
 // Hybrid search needs three bindings: AI, VECTORIZE and INDEX_KV. With any of them missing this returns undefined
-// and memory_search stays lexical (BM25), exactly the v1 cost.
+// and memory_search stays lexical (BM25), with no calls beyond GitHub.
 // With all three:
 // - embedder: Workers AI bge-small-en-v1.5 with CLS pooling.
 // - reranker: only when the var RERANK is "on". Off by default, because the benchmark has not measured the

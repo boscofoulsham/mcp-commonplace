@@ -9,7 +9,7 @@ Two public repos (method) and one private repo (data):
 | `markscheme` | public, MIT | Eval harness: CI score badge, agent handback scoring, copy-and-claims checks |
 | `memory` (suggested name) | private | Markdown memory files, handback logs, weekly reports |
 
-Names checked on 5 Dec 2026: `mcp-commonplace` and `markscheme` were free on npm and PyPI and did not clash with existing repos. A commonplace book is the Renaissance (and Oxford) habit of keeping one notebook of everything worth remembering; a mark scheme is what examiners grade against.
+Names checked on 5 Dec 2026: `mcp-commonplace` and `markscheme` were free on npm and PyPI and did not clash with existing repos. A commonplace book is the Renaissance habit of keeping one notebook of everything worth remembering; a mark scheme is what examiners grade against.
 
 ## 1. Research findings that shape the design
 
@@ -17,7 +17,7 @@ The full research notes are not part of these repos. Key facts, checked against 
 
 1. **Claude custom connectors.** Streamable HTTP (SSE is deprecated). OAuth 2.1 with PKCE S256 and the RFC 8707 `resource` parameter. Client registration by CIMD (preferred), DCR, or a pre-registered client. The server must answer an unauthenticated request with `401` and `WWW-Authenticate: Bearer resource_metadata=...`; Claude discovers `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`. Hosted callback: `https://claude.ai/api/mcp/auth_callback`; Claude Code uses `http://localhost:<port>/callback`. The server must be IPv4 reachable (workers.dev is). Tool results cap at about 150,000 characters on claude.ai and 25,000 tokens in Claude Code (which also saves text results over 50,000 characters to a file), so every read and search result is paginated and truncated with a clear marker.
 2. **Two Claude accounts.** Pro/Max: Customize > Connectors > + Add > Add custom connector. Team/Enterprise: an Owner adds it under Organization settings > Connectors > Add > Custom > Web, then each member clicks Connect under Customize > Connectors. Same URL in both accounts is fine: each does its own OAuth flow and gets its own grant. Claude Code: `claude mcp add --transport http --scope user commonplace https://<worker>/mcp`, then `/mcp` to sign in.
-3. **Cloudflare.** `McpAgent` is now deprecated (feature-frozen in `agents` 0.35). The current path is the stateless `createMcpHandler` from `agents/mcp/server` with MCP SDK v2 (`@modelcontextprotocol/server` 2.4.0): Streamable HTTP at `/mcp`, no Durable Objects. It sits behind `@cloudflare/workers-oauth-provider` 1.4.0, which issues our own tokens after an upstream GitHub OAuth login and now ships consent and upstream-state helpers (`beginConsent`, `approveConsent`, `beginUpstream`, `finishUpstream`) that close the MCP "confused deputy" hole. Cloudflare's own GitHub demo still hand-rolls this; we use the library helpers. Free tier fits (section 6).
+3. **Cloudflare.** `McpAgent` is now deprecated (feature-frozen in `agents` 0.35). The current path is the stateless `createMcpHandler` from `agents/mcp/server` with MCP SDK v2 (`@modelcontextprotocol/server` 2.4.0): Streamable HTTP at `/mcp`, no Durable Objects. It sits behind `@cloudflare/workers-oauth-provider` 1.4.0, which issues our own tokens after an upstream GitHub OAuth login and now ships consent and upstream-state helpers (`beginConsent`, `approveConsent`, `beginUpstream`, `finishUpstream`) that close the MCP "confused deputy" hole. Cloudflare's own GitHub demo still hand-rolls this; we use the library helpers. Requests and KV fit the free tier (section 6); CPU is discussed in the README's Limits.
 4. **Grok.** xAI documents custom MCP connectors, added at grok.com/connectors (New Connector > Custom) and "available to all Grok users" (untested by us). So Grok gets the same connector URL as primary path. The memory brief (paste into Customize Grok, target 1,500 characters because no limit is published) stays as the fallback and for the mobile app if it lacks connectors.
 5. **Evals.** promptfoo (74 direct deps, now owned by OpenAI), Inspect AI and DeepEval (Python, heavy) all model one-shot prompt evals well, but none models loop (b) (scoring past work once outcomes arrive) and loop (c) is custom code anywhere. Decision: a small TypeScript harness with two runtime deps (`yaml`, `zod`), a pluggable judge, and a promptfoo export for interop.
 
@@ -188,7 +188,7 @@ Status: v2 design, 9 Dec 2026. v1 remembered; v2 knows. Four additions, each mea
 
 ### 7.1 Compatibility rules
 
-1. Every v1 file parses and behaves as before. New metadata is optional and lives in the same trailing comment as `by:` and `at:`.
+1. Every v1 file parses as before; a v1 line whose `at:` is after today is hidden from default search until that date, because `at:` is its start (see upgrade-v2.md). New metadata is optional and lives in the same trailing comment as `by:` and `at:`.
 2. Every v1 tool keeps its name, input and output fields. New inputs are optional; new outputs are added fields.
 3. Without an embedder (no Workers AI binding, or Node without the optional model), search falls back to lexical BM25, which already beats v1 token overlap or matches it (7.7 reports the real numbers).
 4. Clients on the 2025-11-25 protocol keep working (7.9).
@@ -254,7 +254,7 @@ Every number in the README comes from `npm run bench` on the committed corpus, w
 
 ### 7.8 Workers limits
 
-The retrieval code is plain TypeScript with no new runtime dependencies in the Worker bundle. transformers.js is an optional dependency (npm installs it by default; a failed or skipped install leaves stdio and the CLI on lexical search), imported only by the Node embedder and never bundled into the Worker. The Workers AI, Vectorize and INDEX_KV bindings are optional: a Worker without them serves lexical search exactly as before.
+The retrieval code is plain TypeScript with no new runtime dependencies in the Worker bundle. transformers.js is an optional dependency (npm installs it by default; a failed or skipped install leaves stdio and the CLI on lexical search), imported only by the Node embedder and never bundled into the Worker. The Workers AI, Vectorize and INDEX_KV bindings are optional: a Worker without them serves lexical (BM25) search with no calls beyond GitHub.
 
 ### 7.9 MCP spec currency (`src/mcp/*`)
 

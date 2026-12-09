@@ -245,8 +245,10 @@ function suppressionReason(line: FactLine, asOf: string): string {
  *   changing at: (both change the id) and closing the line in the same edit would pass as a delete
  *   plus a new history line. A history copy of a fact that also stays live, unchanged, is fine.
  * - Deleting a line stays allowed, as in v1: a deletion is visible in the diff.
- * - New lines may carry history (an until in the past, supersedes), but not a future from:, for
- *   the reason memory_append refuses one: a fact written now must be true now.
+ * - New lines may carry history (an until in the past, supersedes), but may not start after today
+ *   (from:, or at: when there is no from:, since that is when a line starts), for the reason
+ *   memory_append refuses one: a fact written now must be true now. Creating a file runs the same
+ *   check against an empty file.
  * Rewording a line and closing it in one edit is treated as a delete plus a history line; that is
  * as visible as a deletion.
  */
@@ -266,10 +268,12 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
   }
 
   for (const line of next) {
-    if (oldIds.has(line.id) || !line.from || line.from <= asOf) continue;
-    throw new MemoryError("INVALID_FORMAT", `${path}: new line ${line.id} (line ${line.line}) starts on from:${line.from}, after today (${asOf}).`, {
+    const start = line.from ?? line.at;
+    if (oldIds.has(line.id) || !start || start <= asOf) continue;
+    const field = line.from ? "from" : "at";
+    throw new MemoryError("INVALID_FORMAT", `${path}: new line ${line.id} (line ${line.line}) starts on ${field}:${start}, after today (${asOf}).`, {
       hint: "A new line records a fact that is true now. For a planned change to a fact, use memory_supersede with from.",
-      details: { path, line_id: line.id, line: line.line, from: line.from, today: asOf },
+      details: { path, line_id: line.id, line: line.line, [field]: start, today: asOf },
     });
   }
 
@@ -705,6 +709,9 @@ const memoryWrite = defineTool({
         return explainConflict(ctx, path, new MemoryError("VERSION_CONFLICT", `${path} has changed since you read it`, { details: { current: existing.version } }), "overwrite it");
       }
       assertNoSuppression(path, existing.content, text, today(ctx));
+    } else {
+      // Creating: nothing can be hidden, but a new file may not plant lines that start after today.
+      assertNoSuppression(path, "", text, today(ctx));
     }
     assertNoPrivateData(text, { path });
     let saved: StoredFile;
