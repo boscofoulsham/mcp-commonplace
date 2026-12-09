@@ -23,12 +23,19 @@ declare global {
       MEMORY_BRANCH?: string;
       COMMIT_AUTHOR_NAME?: string;
       COMMIT_AUTHOR_EMAIL?: string;
+      /**
+       * "on" adds the Workers AI reranker (@cf/baai/bge-reranker-base) to hybrid search. Off by default: the
+       * benchmark has not measured it, so without this var the Worker serves the measured fused ranking.
+       */
+      RERANK?: string;
 
-      // v2 optional bindings: without them memory_search is lexical (BM25) only.
-      /** Workers AI: embeddings (@cf/baai/bge-small-en-v1.5) and rerank (@cf/baai/bge-reranker-base). */
+      // v2 optional bindings: hybrid search needs all three; with any missing memory_search is lexical (BM25) only.
+      /** Workers AI: embeddings (@cf/baai/bge-small-en-v1.5), and rerank (@cf/baai/bge-reranker-base) if RERANK is "on". */
       AI?: Ai;
       /** Vectorize index, 384 dimensions, cosine. A rebuildable cache; Git stays canonical. */
       VECTORIZE?: VectorizeIndex;
+      /** Index bookkeeping (per-file manifests, failure records), kept apart from OAUTH_KV and its write quota. */
+      INDEX_KV?: KVNamespace;
 
       // secrets
       GITHUB_CLIENT_ID: string;

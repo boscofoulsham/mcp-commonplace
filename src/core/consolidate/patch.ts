@@ -3,10 +3,9 @@
 import { bodyStartLine, computeLineId, formatFactLine, parseMemoryFile, validateBody } from "../format.ts";
 import { scanPrivacy } from "../privacy.ts";
 import { isFactStale } from "../staleness.ts";
-import { isoDay } from "../temporal.ts";
 import { MemoryError, type FactLine, type Snapshot } from "../types.ts";
 import { dateOf } from "./index.ts";
-import type { ConsolidationReport, LineEdit, LineRef, ProposedChange } from "./types.ts";
+import type { ChangePlan, ConsolidationReport, LineEdit, LineRef, ProposedChange, SkipCode, SkipReason } from "./types.ts";
 
 /**
  * A duplicate is only removed automatically when the lexical score is at least this high, which with
@@ -24,7 +23,13 @@ interface ParsedFile {
 }
 
 /** Edits for one file: 1-based line number to a replacement line, or null to remove the line. */
-type FileEdits = Map<number, { replacement: string | null; edit: LineEdit }>;
+type FileEdits = Map<number, { replacement: string | null; owner: Owner; edit: LineEdit }>;
+
+/** The finding an edit belongs to: a conflict by topic key, a removed duplicate by "path:line". */
+interface Owner {
+  kind: "conflict" | "duplicate";
+  id: string;
+}
 
 /**
  * The line as memory_supersede would write it: formatFactLine with the original metadata plus the
@@ -46,11 +51,35 @@ function rewrite(fact: FactLine, change: { until?: string; supersededBy?: string
   return formatFactLine(fact.text, fact.tag ?? "stated", meta);
 }
 
+const REASONS: Record<SkipCode, string> = {
+  "different-files": "The lines are in different files, so you should choose where the fact belongs.",
+  changed: "The memory has changed since this report was made, so run the tidy-up again.",
+  untagged: "At least one line has no [stated], [observed] or [inferred] tag, so it is not safe to edit.",
+  undated: "At least one line has no date, so there is no way to tell which is newest.",
+  stale: "At least one line is past its review date and may be wrong, so it needs your judgement.",
+  injection:
+    "At least one line was flagged by the safety scan (it may hold a secret or read like an instruction to an AI), so it is left for you to read.",
+  tie: "The two newest lines have the same date, so there is no single newest line to keep. You should choose.",
+  "below-threshold": "The wording differs enough that you should decide.",
+  "dense-only": "The lines were matched on meaning, not wording, so you should confirm they say the same thing.",
+  "version-chain": "Another line points at this one as its older or newer version, so removing it would break the history.",
+  overlap: "Another change in this tidy-up already uses one of these lines, so this one is left for you.",
+  "invalid-file": "The file does not pass the memory format checks as it stands, so it is left alone.",
+};
+
+const skip = (code: SkipCode): SkipReason => ({ code, text: REASONS[code] });
+
+/** The edits as a list of files, for callers that do not need the reasons. */
 export function proposeChanges(snapshot: Snapshot, report: ConsolidationReport, opts: { now: Date }): ProposedChange[] {
-  const today = isoDay(opts.now);
+  return planChanges(snapshot, report, opts).changes;
+}
+
+export function planChanges(snapshot: Snapshot, report: ConsolidationReport, opts: { now: Date }): ChangePlan {
   const files = new Map<string, ParsedFile>();
   for (const f of snapshot.files) files.set(f.path, { content: f.content, parsed: parseMemoryFile(f.content) });
   const edits = new Map<string, FileEdits>();
+  const conflictReasons = new Map<string, SkipReason>();
+  const duplicateReasons = new Map<string, SkipReason>();
 
   const factFor = (ref: LineRef): FactLine | undefined => {
     const f = files.get(ref.path)?.parsed.facts.find((x) => x.line === ref.line);
@@ -58,40 +87,66 @@ export function proposeChanges(snapshot: Snapshot, report: ConsolidationReport, 
     return f && f.id === ref.lineId ? f : undefined;
   };
   /** Injection-looking or stale lines are never edited: both need a person's judgement. */
-  const untouchable = (ref: LineRef, fact: FactLine): boolean => {
+  const untouchable = (ref: LineRef, fact: FactLine): SkipCode | undefined => {
     const file = files.get(ref.path);
-    if (!file) return true;
-    if (scanPrivacy(fact.raw, { path: ref.path }).length > 0) return true;
-    return isFactStale(fact, file.parsed.frontmatter, ref.path, opts.now);
+    if (!file) return "changed";
+    if (scanPrivacy(fact.raw, { path: ref.path }).length > 0) return "injection";
+    return isFactStale(fact, file.parsed.frontmatter, ref.path, opts.now) ? "stale" : undefined;
   };
   const touched = (ref: LineRef): boolean => edits.get(ref.path)?.has(ref.line) ?? false;
-  const put = (ref: LineRef, replacement: string | null, edit: Omit<LineEdit, "line">): void => {
+  const put = (ref: LineRef, replacement: string | null, owner: Owner, edit: Omit<LineEdit, "line">): void => {
     const map = edits.get(ref.path) ?? new Map();
-    map.set(ref.line, { replacement, edit: { line: ref.line, ...edit } });
+    map.set(ref.line, { replacement, owner, edit: { line: ref.line, ...edit } });
     edits.set(ref.path, map);
   };
 
   // 1. Same-key conflicts inside one file, where one line is clearly the newest.
   for (const conflict of report.conflicts) {
+    const owner: Owner = { kind: "conflict", id: conflict.key };
     const refs = conflict.lines;
     const first = refs[0];
-    if (!first || refs.some((r) => r.path !== first.path)) continue;
+    const fail = (code: SkipCode): void => void conflictReasons.set(conflict.key, skip(code));
+    if (!first || refs.some((r) => r.path !== first.path)) {
+      fail("different-files");
+      continue;
+    }
     const facts = refs.map(factFor);
-    if (facts.some((f) => !f || !f.tag || !dateOf(f))) continue;
+    if (facts.some((f) => !f)) {
+      fail("changed");
+      continue;
+    }
     const live = facts as FactLine[];
-    if (refs.some((r, i) => untouchable(r, live[i] as FactLine))) continue;
+    if (live.some((f) => !f.tag)) {
+      fail("untagged");
+      continue;
+    }
+    if (live.some((f) => !dateOf(f))) {
+      fail("undated");
+      continue;
+    }
+    const blocked = refs.map((r, i) => untouchable(r, live[i] as FactLine)).find((c) => c !== undefined);
+    if (blocked) {
+      fail(blocked);
+      continue;
+    }
     const order = live.map((f, i) => ({ f, ref: refs[i] as LineRef })).sort((a, b) => dateOf(b.f).localeCompare(dateOf(a.f)));
     const newest = order[0];
     const next = order[1];
     // A tie for newest is not a decision this pass can make.
-    if (!newest || !next || dateOf(newest.f) === dateOf(next.f)) continue;
+    if (!newest || !next || dateOf(newest.f) === dateOf(next.f)) {
+      fail("tie");
+      continue;
+    }
+    // The newer value was true from its own start, so older lines end there and not today:
+    // otherwise an as_of date between the two would see both values.
+    const closeOn = dateOf(newest.f);
     for (const old of order.slice(1)) {
-      put(old.ref, rewrite(old.f, { until: today, supersededBy: newest.f.id }), {
+      put(old.ref, rewrite(old.f, { until: closeOn, supersededBy: newest.f.id }), owner, {
         kind: "closed",
-        note: `closed on ${today} and marked as replaced by the newer line for ${conflict.key}`,
+        note: `closed on ${closeOn}, the day the newest line for ${conflict.key} starts, and marked as replaced by it`,
       });
     }
-    put(newest.ref, rewrite(newest.f, { supersedes: newest.f.supersedes ?? next.f.id }), {
+    put(newest.ref, rewrite(newest.f, { supersedes: newest.f.supersedes ?? next.f.id }), owner, {
       kind: "supersedes",
       note: `now records that it replaces ${order.length - 1} older ${order.length - 1 === 1 ? "line" : "lines"} for ${conflict.key}`,
     });
@@ -102,35 +157,73 @@ export function proposeChanges(snapshot: Snapshot, report: ConsolidationReport, 
   const removed = new Set<string>();
   const idOf = (r: LineRef): string => `${r.path}:${r.line}`;
   for (const dup of report.duplicates) {
-    if (dup.method === "dense" || dup.similarity < EDIT_LEXICAL_THRESHOLD) continue;
     const loserRef = dup.keep.path === dup.a.path && dup.keep.line === dup.a.line ? dup.b : dup.a;
+    const id = idOf(loserRef);
+    // The first reason found for a line stays; a later pair that does remove it clears it.
+    const fail = (code: SkipCode): void => void (duplicateReasons.has(id) || duplicateReasons.set(id, skip(code)));
+    if (dup.method === "dense") {
+      fail("dense-only");
+      continue;
+    }
+    if (dup.similarity < EDIT_LEXICAL_THRESHOLD) {
+      fail("below-threshold");
+      continue;
+    }
     const loser = factFor(loserRef);
     const winner = factFor(dup.keep);
-    if (!loser || !winner || !loser.tag || !winner.tag) continue;
-    if (untouchable(loserRef, loser) || untouchable(dup.keep, winner)) continue;
-    if (touched(loserRef) || touched(dup.keep)) continue;
+    if (!loser || !winner) {
+      fail("changed");
+      continue;
+    }
+    if (!loser.tag || !winner.tag) {
+      fail("untagged");
+      continue;
+    }
+    const blocked = untouchable(loserRef, loser) ?? untouchable(dup.keep, winner);
+    if (blocked) {
+      fail(blocked);
+      continue;
+    }
+    if (touched(loserRef) || touched(dup.keep)) {
+      fail("overlap");
+      continue;
+    }
     // Never leave a version chain pointing at a line that no longer exists.
     const file = files.get(loserRef.path);
     const chained = loser.supersedes || loser.supersededBy ||
       file?.parsed.facts.some((f) => f.supersedes === loser.id || f.supersededBy === loser.id);
-    if (chained) continue;
+    if (chained) {
+      fail("version-chain");
+      continue;
+    }
     // With a chain of near-duplicates (A close to B, B close to C), keep what an earlier removal relied on.
-    if (winners.has(idOf(loserRef)) || removed.has(idOf(dup.keep))) continue;
+    if (winners.has(id) || removed.has(idOf(dup.keep))) {
+      fail("overlap");
+      continue;
+    }
     winners.add(idOf(dup.keep));
-    removed.add(idOf(loserRef));
-    put(loserRef, null, {
+    removed.add(id);
+    duplicateReasons.delete(id);
+    put(loserRef, null, { kind: "duplicate", id }, {
       kind: "removed",
       note: `removed as a copy of ${dup.keep.path}:${dup.keep.line}`,
     });
   }
 
-  return [...edits]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .flatMap(([path, fileEdits]) => {
-      const file = files.get(path);
-      return file ? [applyEdits(path, file.content, fileEdits)] : [];
-    })
-    .filter((c): c is ProposedChange => c !== null);
+  const changes: ProposedChange[] = [];
+  for (const [path, fileEdits] of [...edits].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const file = files.get(path);
+    const change = file ? applyEdits(path, file.content, fileEdits) : null;
+    if (change) {
+      changes.push(change);
+      continue;
+    }
+    // The file was already invalid, so nothing was written: say so against each finding.
+    for (const { owner } of fileEdits.values()) {
+      (owner.kind === "conflict" ? conflictReasons : duplicateReasons).set(owner.id, skip("invalid-file"));
+    }
+  }
+  return { changes, conflictReasons, duplicateReasons };
 }
 
 /** Whether a file is well formed enough that a failed check afterwards can only be our fault. */

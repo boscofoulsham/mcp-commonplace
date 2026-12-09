@@ -3,6 +3,7 @@ import {
   KvPathManifest,
   VectorizeVectorIndex,
   WorkersAiEmbedder,
+  WORKERS_AI_EMBED_BATCH,
   WorkersAiReranker,
   idsSignature,
 } from "../src/store/index/workers-ai.ts";
@@ -28,7 +29,8 @@ describe("WorkersAiEmbedder", () => {
     expect(calls[0]!.inputs.text).toEqual([`${QUERY_INSTRUCTION}when?`]);
   });
 
-  it("splits into batches of at most 100 texts, keeping order", async () => {
+  it("splits into batches of at most 100 texts (the model's documented maximum), keeping order", async () => {
+    expect(WORKERS_AI_EMBED_BATCH).toBe(100);
     const { ai, calls } = fakeAi();
     const texts = Array.from({ length: 250 }, (_, i) => `text ${i}`);
     const out = await new WorkersAiEmbedder(ai).embed(texts, "passage");
@@ -164,6 +166,69 @@ describe("VectorizeVectorIndex", () => {
     expect(kv.store.has("idx:areas/a.md")).toBe(false);
     expect(await later.idsForPath("areas/b.md")).toEqual(["areas/b.md#L3@cc"]);
     await later.deleteByIds([]);
+  });
+
+  it("deletes vectors before dropping them from the manifest, and leaves the manifest alone if the delete fails", async () => {
+    const vectorize = fakeVectorize();
+    const kv = fakeKv();
+    const index = new VectorizeVectorIndex(vectorize, new KvPathManifest(kv));
+    await index.upsert([rec("areas/a.md#L1@aa", [1, 0], "areas/a.md"), rec("areas/a.md#L2@bb", [1, 0], "areas/a.md")]);
+    const before = kv.store.get("idx:areas/a.md")!.value;
+
+    const failing = new VectorizeVectorIndex({ ...vectorize, deleteByIds: async () => { throw new Error("vectorize delete failed"); } }, new KvPathManifest(kv));
+    await expect(failing.deleteByIds(["areas/a.md#L1@aa"])).rejects.toThrow("vectorize delete failed");
+    expect(kv.store.get("idx:areas/a.md")!.value).toBe(before);
+    // Neither KV nor this instance's view forgets the id, so the next sync retries the delete.
+    expect((await failing.idsForPath("areas/a.md")).sort()).toEqual(["areas/a.md#L1@aa", "areas/a.md#L2@bb"]);
+    expect(vectorize.rows.size).toBe(2);
+
+    const order: string[] = [];
+    const kvOrdered = { ...kv, put: async (k: string, v: string, o?: { metadata?: unknown }) => { order.push("manifest"); await kv.put(k, v, o); } };
+    const ordered = new VectorizeVectorIndex(
+      { ...vectorize, deleteByIds: async (ids: string[]) => { order.push("vectors"); await vectorize.deleteByIds(ids); } },
+      new KvPathManifest(kvOrdered),
+    );
+    await ordered.deleteByIds(["areas/a.md#L1@aa"]);
+    expect(order).toEqual(["vectors", "manifest"]);
+    expect(await new VectorizeVectorIndex(vectorize, new KvPathManifest(kv)).idsForPath("areas/a.md")).toEqual(["areas/a.md#L2@bb"]);
+  });
+
+  it("batch() writes each changed path's manifest once at the end, and nothing if the batch fails", async () => {
+    const vectorize = fakeVectorize();
+    const kv = fakeKv();
+    const index = new VectorizeVectorIndex(vectorize, new KvPathManifest(kv));
+    await index.upsert([rec("areas/a.md#L1@aa", [1, 0], "areas/a.md")]);
+    kv.ops.length = 0;
+
+    const result = await index.batch(async () => {
+      await index.upsert([rec("areas/a.md#L2@bb", [1, 0], "areas/a.md"), rec("areas/b.md#L3@cc", [1, 0], "areas/b.md")]);
+      await index.deleteByIds(["areas/a.md#L1@aa"]);
+      // Inside the batch, reads see the pending state.
+      expect(await index.idsForPath("areas/a.md")).toEqual(["areas/a.md#L2@bb"]);
+      expect(kv.ops.filter((op) => op.startsWith("put"))).toEqual([]);
+      return "done";
+    });
+    expect(result).toBe("done");
+    expect(kv.ops.filter((op) => op.startsWith("put")).sort()).toEqual(["put idx:areas/a.md", "put idx:areas/b.md"]);
+    expect(JSON.parse(kv.store.get("idx:areas/a.md")!.value)).toEqual(["areas/a.md#L2@bb"]);
+
+    kv.ops.length = 0;
+    const failing = new VectorizeVectorIndex({ ...vectorize, deleteByIds: async () => { throw new Error("vectorize delete failed"); } }, new KvPathManifest(kv));
+    await expect(
+      failing.batch(async () => {
+        await failing.upsert([rec("areas/a.md#L4@dd", [1, 0], "areas/a.md")]);
+        await failing.deleteByIds(["areas/a.md#L2@bb"]);
+      }),
+    ).rejects.toThrow("vectorize delete failed");
+    expect(kv.ops.filter((op) => op.startsWith("put"))).toEqual([]);
+    expect(await failing.idsForPath("areas/a.md")).toEqual(["areas/a.md#L2@bb"]);
+    // The upserted vector is an orphan until the next sync claims it again: harmless, and never a missing vector.
+    expect(vectorize.rows.size).toBe(3);
+
+    // A nested batch joins the outer one.
+    kv.ops.length = 0;
+    await index.batch(() => index.batch(() => index.upsert([rec("areas/c.md#L5@ee", [1, 0], "areas/c.md")])));
+    expect(kv.ops.filter((op) => op.startsWith("put"))).toEqual(["put idx:areas/c.md"]);
   });
 
   it("does not claim ids in the manifest when the Vectorize write fails", async () => {

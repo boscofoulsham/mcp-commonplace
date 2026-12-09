@@ -112,6 +112,7 @@ describe("memory_supersede", () => {
     expect(store.commits).toEqual([{ op: "put", path: "areas/snoozly.md", info: { tool: "memory_supersede", actor } }]);
     const version = (await store.get("areas/snoozly.md"))!.version;
     expect(out.data).toEqual({
+      notice: DATA_NOTICE,
       path: "areas/snoozly.md",
       version,
       superseded: { line_id: OLD_ID, text: OLD_TEXT, until: TODAY },
@@ -335,13 +336,13 @@ describe("memory_append key hint", () => {
     expect(out.text).toContain("Nothing appended: all 1 line is a duplicate");
   });
 
-  it("points at the new line after a supersede, and writes keyed lines that are not current", async () => {
+  // v2 security fix: append no longer writes history lines (until:), so a keyed line is always
+  // current and always checked; see tests/tools-v2-security.test.ts.
+  it("points at the new line after a supersede", async () => {
     await supersedeLaunch();
     const out = await call("memory_append", { path: "areas/snoozly.md", lines: [LATER] });
     expect((out.data?.needs_supersede as Array<{ current_line_id: string }>)[0]?.current_line_id).toBe(NEW_ID);
-    const history = "[stated] Snoozly beta opened in January. <!-- key:snoozly.launch-date from:2026-01-01 until:2026-06-01 -->";
-    const written = await call("memory_append", { path: "areas/snoozly.md", lines: [history] });
-    expect(written.data?.appended).toHaveLength(1);
+    expect(out.data?.notice).toBe(DATA_NOTICE);
   });
 });
 

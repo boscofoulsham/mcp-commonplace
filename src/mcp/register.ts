@@ -20,7 +20,7 @@ At the start of a task:
 While working:
 - Record durable facts (stable preferences, decisions, names, how things work) with memory_append. One fact per line, each starting with a provenance tag: [stated] when the user said it, [inferred] when you concluded it, [observed] when it comes from evidence such as tests or results.
 - Do not store secrets, payment or bank details, government ids or personal health information; the server refuses them.
-- When a fact has changed (a date moved, someone changed role), use memory_supersede with the old line's id or key: the old line stays as history and the new one becomes current. memory_append refuses a second current value for the same key and names the line to supersede.
+- When a fact has changed (a date moved, someone changed role), use memory_supersede with the old line's id or key: the old line stays as history and the new one becomes current. memory_append holds back a second current value for the same key in that file and names the line to supersede.
 - To fix wording or other existing text, read the file first and pass its version to memory_str_replace or memory_write. On VERSION_CONFLICT, read again and retry.
 - Do not log passing chatter or one-off task details.
 

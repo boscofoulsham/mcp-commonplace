@@ -1,7 +1,12 @@
 // Node-only: the same bge-small-en-v1.5 model as production (through transformers.js), a brute-force
 // in-memory vector index and an on-disk embedding cache. The Worker never imports this file, so
-// transformers.js stays a development dependency (DESIGN 7.8).
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+// transformers.js is an optional dependency, imported lazily and never bundled into the Worker (DESIGN 7.8).
+//
+// The embedding cache is derived from private memory text, so its directories are created owner-only (0700) and
+// its file is written owner-only (0600). Model files are public weights; their directory is owner-only as well so
+// nobody else can swap them.
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EmbedKind, Embedder, VectorIndex, VectorRecord } from "../../core/types.ts";
@@ -9,17 +14,42 @@ import type { EmbeddingCache } from "./sync.ts";
 import { normalise, queryText } from "./text.ts";
 
 export const LOCAL_MODEL = "Xenova/bge-small-en-v1.5";
+/**
+ * The model repo commit the local embedder loads (huggingface.co/api/models/Xenova/bge-small-en-v1.5, "sha", last
+ * modified 22 July 2025). Pinned so a change upstream cannot silently change the weights or the tokenizer; moving
+ * it is a deliberate edit, followed by a benchmark run.
+ */
+export const LOCAL_MODEL_REVISION = "ea104dacec62c0de699686887e3f920caeb4f3e3";
 export const LOCAL_DIMENSIONS = 384;
 
-/** `.cache` at the repo root; it is git-ignored. Callers can pass their own directory instead. */
+/** `.cache` at the repo root (git-ignored): the benchmark's and the tests' cache, not the user's. */
 export const DEFAULT_CACHE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".cache");
+
+/**
+ * The user's cache for the model and embeddings, shared by `stdio` and `reindex` so a reindex really does build
+ * what stdio reads: $MCP_COMMONPLACE_CACHE if set and not empty, else ~/.cache/mcp-commonplace.
+ */
+export function defaultCacheDir(): string {
+  const fromEnv = process.env.MCP_COMMONPLACE_CACHE?.trim();
+  return fromEnv ? fromEnv : join(homedir(), ".cache", "mcp-commonplace");
+}
+
+/**
+ * Creates `dir` (and any missing parents) owner-only, and makes `dir` itself owner-only even if it already
+ * existed. Only call it on directories this code owns (the models and embeddings folders), never on a folder the
+ * user named, whose permissions are theirs to choose.
+ */
+export async function ensurePrivateDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await chmod(dir, 0o700);
+}
 
 interface Extractor {
   (texts: string[], opts: { pooling: "cls"; normalize: boolean }): Promise<{ data: ArrayLike<number>; dims: number[] }>;
 }
 
 export interface LocalEmbedderOptions {
-  /** Where model files are cached. Default `<DEFAULT_CACHE_DIR>/models`. */
+  /** Where model files are cached. Default `<defaultCacheDir()>/models`. */
   modelDir?: string;
   /** Texts per forward pass. Default 16. */
   batchSize?: number;
@@ -33,7 +63,7 @@ export class LocalEmbedder implements Embedder {
   private extractor?: Promise<Extractor>;
 
   constructor(opts: LocalEmbedderOptions = {}) {
-    this.modelDir = opts.modelDir ?? join(DEFAULT_CACHE_DIR, "models");
+    this.modelDir = opts.modelDir ?? join(defaultCacheDir(), "models");
     this.batchSize = Math.max(1, opts.batchSize ?? 16);
   }
 
@@ -48,9 +78,13 @@ export class LocalEmbedder implements Embedder {
           { cause: e },
         );
       }
+      await ensurePrivateDir(this.modelDir);
       tf.env.cacheDir = this.modelDir;
       // q8: the ~34 MB quantised weights. bge uses the [CLS] token as the sentence vector.
-      return (await tf.pipeline("feature-extraction", this.model, { dtype: "q8" })) as unknown as Extractor;
+      return (await tf.pipeline("feature-extraction", this.model, {
+        dtype: "q8",
+        revision: LOCAL_MODEL_REVISION,
+      })) as unknown as Extractor;
     })();
     // A failed load must not be cached: the next call tries again.
     this.extractor.catch(() => {
@@ -137,7 +171,7 @@ export class FileEmbeddingCache implements EmbeddingCache {
   }
 
   /** Opens (or starts) the cache in `<dir>/embeddings/vectors.bin`. */
-  static async open(dir: string = DEFAULT_CACHE_DIR): Promise<FileEmbeddingCache> {
+  static async open(dir: string = defaultCacheDir()): Promise<FileEmbeddingCache> {
     const cache = new FileEmbeddingCache(join(dir, "embeddings", "vectors.bin"));
     try {
       cache.entries = parseCache(await readFile(cache.file));
@@ -160,14 +194,17 @@ export class FileEmbeddingCache implements EmbeddingCache {
     return this.entries.size;
   }
 
-  /** Drops every entry not in `keep`, so the file does not grow with text that no longer exists. */
-  prune(keep: Set<string>): void {
+  /** Drops every entry not in `keep`, so the file does not grow with text that no longer exists. Returns how many. */
+  prune(keep: Set<string>): number {
+    let removed = 0;
     for (const key of [...this.entries.keys()]) {
       if (!keep.has(key)) {
         this.entries.delete(key);
-        this.dirty = true;
+        removed++;
       }
     }
+    if (removed > 0) this.dirty = true;
+    return removed;
   }
 
   /** Writes the file if anything changed (temp file then rename, so a crash never leaves a half-written cache). */
@@ -187,9 +224,10 @@ export class FileEmbeddingCache implements EmbeddingCache {
       data.set(v, offset);
       offset += v.length;
     }
-    await mkdir(dirname(this.file), { recursive: true });
+    await ensurePrivateDir(dirname(this.file));
     const tmp = `${this.file}.${process.pid}.tmp`;
-    await writeFile(tmp, new Uint8Array(buf));
+    await writeFile(tmp, new Uint8Array(buf), { mode: 0o600 });
+    await chmod(tmp, 0o600); // mode only applies when the file is created; a leftover temp file keeps its own
     await rename(tmp, this.file);
     this.dirty = false;
   }

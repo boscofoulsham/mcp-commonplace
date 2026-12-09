@@ -10,7 +10,7 @@ Please do not open a public issue. Use GitHub's private vulnerability reporting:
 
 ## What this protects
 
-A deployment holds your personal memory in a private GitHub repo, a storage token for that repo and a small amount of OAuth state in Cloudflare KV. The main assets are the memory contents and the ability to write to them. The server is built for one person (or a very small allowlist), not as a multi-tenant service.
+A deployment holds your personal memory in a private GitHub repo, a storage token for that repo and a small amount of OAuth state in Cloudflare KV. With v2's optional hybrid search switched on, it also holds embeddings of your memory in Vectorize and index manifests in a second KV namespace (see "v2: hybrid search and consolidation" below). The main assets are the memory contents and the ability to write to them. The server is built for one person (or a very small allowlist), not as a multi-tenant service.
 
 ## Threat model and mitigations
 
@@ -40,6 +40,19 @@ What the server does:
 - Writes are attributed and reviewable, so planted text can be found and reverted.
 
 What it cannot do: these checks are pattern based. A determined attacker can phrase an instruction in ordinary words, and a model that reads it may follow it. The label reduces the risk and does not remove it. The realistic paths are an agent that was itself manipulated by a web page or document and then wrote to memory, or a compromised client. Mitigations that remain with you: keep memory small and reviewable, read the commit history now and then, treat `[inferred]` lines with suspicion, give agents a standing instruction to treat memory as data (see [docs/clients.md](docs/clients.md)), and do not give a memory-reading agent tools it should not have when it is processing untrusted content.
+
+## v2: hybrid search and consolidation
+
+Hybrid search is opt-in: a Worker without the `AI`, `VECTORIZE` and `INDEX_KV` bindings serves lexical search and sends nothing beyond GitHub, exactly as v1. Switching it on changes what leaves the repo, so decide with these facts:
+
+- **Every memory line is sent to Workers AI** to be embedded (and, if you also set `RERANK = "on"`, the top search results are sent to the reranker). Cloudflare processes them as inputs to its model API.
+- **Vectorize stores an embedding of every line.** Embeddings are not encrypted text, but they are not one-way either: research has shown text can be partly reconstructed from them. Treat the index as holding a lossy copy of your memory. Vector metadata holds file paths, line ids, file versions and content hashes, never the text.
+- **Index manifests in `INDEX_KV` are keyed by file path** (`idx:people/<name>.md`), so path names, which often contain people's names, are readable to anyone with access to that namespace; so are the short failure records (`idx-failed:<path>`, a count and an error message, never memory text) kept for a file that keeps failing to index. They are kept out of `OAUTH_KV` so index writes cannot use up the daily KV writes that sign-ins need.
+- **Deleting a file** deletes its vectors first and updates the manifest only after, so a failed delete is retried rather than orphaned.
+- **`memory_append` cannot write history.** It refuses `until`, `supersedes`, `superseded_by` and `id`, stamps `at` on the server and refuses a future `from`, so a manipulated agent cannot plant lines that stay hidden from today's search and surface later. Whole-file writes (`memory_write`, `memory_str_replace`) are trusted edits, as in v1.
+- **The consolidation CLI runs locally on a clone** and never writes to the base branch: it validates the branch name, refuses a branch that exists locally or on the remote, and pushes with an explicit refspec. With `--open-pr` the report, which quotes memory lines, becomes the body of a pull request in your private memory repo; keep that repo private.
+- **Local mode** (stdio, `reindex`) downloads a pinned revision of the embedding model from Hugging Face on first use and keeps the model and embeddings in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), created readable only by you. `--lexical` skips the download.
+- **CI** pins every action to a commit SHA and gives `contents: write` only to the badge job on pushes to `main`. That job still runs `npm ci`, so a compromised dependency could reach the badge token; it can only push the badge branch's content as far as the token allows.
 
 ## Residual risks
 

@@ -112,6 +112,16 @@ function parseMeta(comment: string): FactMeta {
   return out;
 }
 
+/**
+ * The metadata fields a fact line's trailing comment carries, exactly as parseFactLine reads them
+ * ({} when there is no metadata comment). Unlike FactLine it tells an explicit id: apart from a
+ * computed one, so memory_append can refuse fields the server owns.
+ */
+export function factLineMeta(raw: string): FactMeta {
+  const m = trailingComment(raw.replace(/\r$/, ""));
+  return m ? parseMeta(m.body) : {};
+}
+
 /** Normalised topic key, e.g. "Snoozly Launch Date" gives "snoozly-launch-date"; null when nothing is left. */
 export function normaliseKey(raw: string): string | null {
   const k = raw

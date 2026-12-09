@@ -45,14 +45,21 @@ export function makeDoc(path: string, lineId: string, text: string, extra: Parti
   };
 }
 
-/** Fake Workers AI: embeddings come from a FakeEmbedder; reranker scores by shared words. */
-export function fakeAi(opts: { failWith?: Error; dims?: number } = {}) {
+/**
+ * Fake Workers AI: embeddings come from a FakeEmbedder; reranker scores by shared words. `failOn` fails any
+ * embeddings call with a text containing that marker (a file that always fails); `failWith` fails every call.
+ */
+export function fakeAi(opts: { failWith?: Error; failOn?: string; dims?: number } = {}) {
   const embedder = new FakeEmbedder();
   const calls: { model: string; inputs: Record<string, unknown> }[] = [];
   const ai: AiLike = {
     async run(model, inputs) {
       calls.push({ model, inputs });
       if (opts.failWith) throw opts.failWith;
+      const marker = opts.failOn;
+      if (marker && Array.isArray(inputs.text) && inputs.text.some((t) => String(t).includes(marker))) {
+        throw new Error(`model rejected input containing ${marker}`);
+      }
       if (model.includes("reranker")) {
         const query = new Set(String(inputs.query).toLowerCase().match(/[a-z0-9]+/g));
         const contexts = inputs.contexts as { text: string }[];
@@ -75,12 +82,14 @@ export function fakeAi(opts: { failWith?: Error; dims?: number } = {}) {
   return { ai, calls };
 }
 
-export function fakeKv(): KvLike & { store: Map<string, { value: string; metadata?: unknown }>; ops: string[] } {
+export function fakeKv(): KvLike & { store: Map<string, { value: string; metadata?: unknown }>; ops: string[]; ttls: Map<string, number> } {
   const store = new Map<string, { value: string; metadata?: unknown }>();
   const ops: string[] = [];
+  const ttls = new Map<string, number>();
   return {
     store,
     ops,
+    ttls,
     async get(key) {
       ops.push(`get ${key}`);
       return store.get(key)?.value ?? null;
@@ -88,6 +97,7 @@ export function fakeKv(): KvLike & { store: Map<string, { value: string; metadat
     async put(key, value, options) {
       ops.push(`put ${key}`);
       store.set(key, { value, metadata: options?.metadata });
+      if (options?.expirationTtl !== undefined) ttls.set(key, options.expirationTtl);
     },
     async delete(key) {
       ops.push(`delete ${key}`);

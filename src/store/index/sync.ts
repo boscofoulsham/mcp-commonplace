@@ -14,8 +14,13 @@ export interface EmbeddingCache {
 
 export interface SyncOptions {
   cache?: EmbeddingCache;
-  /** Texts per embed call. Default 32; the Workers AI embedder splits at 100 on its own. */
+  /** Texts per embed call. Default 32 (local model). The Worker passes 100, the Workers AI limit per call. */
   batchSize?: number;
+  /**
+   * At most this many missing docs are embedded and upserted (default: no limit). A path left with missing docs
+   * keeps its stale vectors until a later sync completes it, so it is never left with nothing indexed.
+   */
+  maxNew?: number;
   /** Paths to scan for stale vectors even when no doc in `docs` belongs to them (deleted files). */
   knownPaths?: Iterable<string>;
   /** Count what would change without embedding, upserting or deleting anything. */
@@ -29,10 +34,25 @@ export interface SyncResult {
   reused: number;
   /** Vector ids removed because their doc no longer exists or its text changed. */
   deleted: number;
+  /** Missing docs left for a later sync because of `maxNew`. */
+  pending: number;
+}
+
+/**
+ * An index that can hold back its per-path bookkeeping while `fn` runs and write it once at the end, and not at
+ * all if `fn` fails (VectorizeVectorIndex: one manifest write per path per sync instead of one per call).
+ */
+export interface BatchingVectorIndex extends VectorIndex {
+  batch<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+function isBatching(index: VectorIndex): index is BatchingVectorIndex {
+  return typeof (index as Partial<BatchingVectorIndex>).batch === "function";
 }
 
 const PATH_PARALLELISM = 8;
-const UPSERT_CHUNK = 200;
+/** Records per index.upsert call. */
+export const UPSERT_CHUNK = 200;
 
 export function cacheKey(model: string, hash: string): string {
   return `${model}:${hash}`;
@@ -93,8 +113,8 @@ export async function syncIndex(
   const paths = new Set<string>([...desiredByPath.keys(), ...(opts.knownPaths ?? [])]);
 
   // 1. Compare what the index holds with what should be there, path by path.
-  const missing: Planned[] = [];
-  const stale: string[] = [];
+  const missingByPath = new Map<string, Planned[]>();
+  const staleByPath = new Map<string, string[]>();
   let reused = 0;
   const pathList = [...paths];
   for (let i = 0; i < pathList.length; i += PATH_PARALLELISM) {
@@ -103,13 +123,30 @@ export async function syncIndex(
         const existing = new Set(await index.idsForPath(path));
         const wanted = desiredByPath.get(path) ?? [];
         const wantedIds = new Set(wanted.map((w) => w.id));
+        const missing: Planned[] = [];
         for (const w of wanted) {
           if (existing.has(w.id)) reused++;
           else missing.push(w);
         }
-        for (const id of existing) if (!wantedIds.has(id)) stale.push(id);
+        missingByPath.set(path, missing);
+        staleByPath.set(path, [...existing].filter((id) => !wantedIds.has(id)));
       }),
     );
+  }
+
+  // 1b. Apply maxNew in path order (deterministic whatever order the lookups finished in). Stale ids of a path
+  // that still has missing docs stay until it is complete.
+  let room = opts.maxNew === undefined ? Infinity : Math.max(0, opts.maxNew);
+  const missing: Planned[] = [];
+  const stale: string[] = [];
+  let pending = 0;
+  for (const path of pathList) {
+    const want = missingByPath.get(path) ?? [];
+    const take = want.slice(0, room);
+    room -= take.length;
+    missing.push(...take);
+    pending += want.length - take.length;
+    if (take.length === want.length) stale.push(...(staleByPath.get(path) ?? []));
   }
 
   // 2. Vectors for the missing docs: from the cache where possible, else one batched embed per `batchSize`.
@@ -122,7 +159,7 @@ export async function syncIndex(
     else toEmbed.set(key, m.text);
   }
   const cached = missing.filter((m) => vectors.has(cacheKey(embedder.model, m.hash))).length;
-  const result: SyncResult = { embedded: toEmbed.size, reused: reused + cached, deleted: stale.length };
+  const result: SyncResult = { embedded: toEmbed.size, reused: reused + cached, deleted: stale.length, pending };
   if (opts.dryRun) return result;
 
   const entries = [...toEmbed];
@@ -148,8 +185,12 @@ export async function syncIndex(
     values: vectors.get(cacheKey(embedder.model, m.hash)) as Float32Array,
     metadata: { path: m.doc.path, docId: m.doc.id, version: m.doc.version, contentHash: m.hash },
   }));
-  await inChunks(records, UPSERT_CHUNK, (chunk) => index.upsert(chunk));
-  if (stale.length > 0) await index.deleteByIds(stale);
+  const write = async () => {
+    await inChunks(records, UPSERT_CHUNK, (chunk) => index.upsert(chunk));
+    if (stale.length > 0) await index.deleteByIds(stale);
+  };
+  if (isBatching(index)) await index.batch(write);
+  else await write();
   return result;
 }
 
@@ -157,14 +198,16 @@ export type BuildDocs = (path: string, content: string, version: string) => Retr
 
 /**
  * The RetrievalDeps.onWrite hook: reindexes one file. Only lines whose embedded text changed are embedded;
- * a deleted file (content null) has all its vectors removed.
+ * a deleted file (content null) has all its vectors removed. `opts` passes the embed batch size and a cap on
+ * new lines per write (the Worker leaves the rest of a very large new file to its self-heal).
  */
 export function createOnWrite(
   deps: { embedder: Embedder; index: VectorIndex; cache?: EmbeddingCache },
   buildDocs: BuildDocs,
+  opts: Pick<SyncOptions, "batchSize" | "maxNew"> = {},
 ): NonNullable<RetrievalDeps["onWrite"]> {
   return async ({ path, content, version }) => {
     const docs = content === null || version === null ? [] : buildDocs(path, content, version);
-    await syncIndex(docs, deps.embedder, deps.index, { cache: deps.cache, knownPaths: [path] });
+    await syncIndex(docs, deps.embedder, deps.index, { ...opts, cache: deps.cache, knownPaths: [path] });
   };
 }

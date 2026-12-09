@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { TOOLS } from "../src/core/tools.ts";
-import type { ToolContext, ToolDef } from "../src/core/types.ts";
+import { DATA_NOTICE, type ToolContext, type ToolDef } from "../src/core/types.ts";
 import { GENERIC_OUTPUT_SCHEMA, OUTPUT_SCHEMAS, outputSchemaFor } from "../src/mcp/output-schemas.ts";
 import { runTool } from "../src/mcp/register.ts";
 import type { InMemoryStore } from "../src/store/memory.ts";
@@ -132,6 +132,8 @@ describe.each([LEGACY, MODERN])("every tool through the real server (%s)", (vers
     // The samples reach the shapes they claim to: a new file from append and a real supersede.
     expect(state.last.get("memory_append")).toMatchObject({ created: true });
     expect(state.last.get("memory_supersede")).toMatchObject({ superseded: { until: "2026-12-09" } });
+    // Results that quote stored text (needs_supersede[].current_text, superseded.text) are labelled as data.
+    for (const name of ["memory_append", "memory_supersede"]) expect(state.last.get(name)?.notice, name).toBe(DATA_NOTICE);
   });
 
   it("returns errors as isError without structuredContent, and the SDK lets them through", async () => {
@@ -157,6 +159,9 @@ describe("memory_append needs_supersede", () => {
     expect(data.needs_supersede).toEqual([expect.objectContaining({ key: "snoozly.launch-date", current_line_id: expect.stringMatching(/^L[0-9a-f]{8}/) })]);
     const broken = { ...data, needs_supersede: [{ index: 0 }] };
     expect(OUTPUT_SCHEMAS.memory_append!.safeParse(broken).success).toBe(false);
+    const unlabelled: Record<string, unknown> = { ...data };
+    delete unlabelled.notice;
+    expect(OUTPUT_SCHEMAS.memory_append!.safeParse(unlabelled).success).toBe(false);
   });
 });
 

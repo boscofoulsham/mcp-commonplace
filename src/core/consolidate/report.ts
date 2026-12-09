@@ -1,13 +1,13 @@
 // Plain-English pull request body for a consolidation run. Written for the founder who reviews it,
 // not for an engineer: what was found, where, and what the pull request does about it.
-import type { ConsolidationReport, DuplicateMethod, DuplicatePair, LineRef, ProposedChange } from "./types.ts";
+import type { ChangePlan, ConsolidationReport, DuplicatePair, LineRef, ProposedChange, StaleItem } from "./types.ts";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
 ];
 const MAX_TEXT = 140;
-/** Past-review items are listed per file, this many lines each, then counted. */
-const STALE_LINES_PER_FILE = 5;
+/** Without --all, the past-review section lists this many items (the oldest) and counts the rest. */
+const STALE_SUMMARY_ITEMS = 10;
 const MAX_ITEMS = 50;
 // Control, zero-width and bidirectional formatting characters, which can hide or reorder text.
 // eslint-disable-next-line no-control-regex
@@ -50,9 +50,8 @@ function outcome(changes: ProposedChange[], ref: LineRef): string | undefined {
 interface DuplicateCluster {
   members: LineRef[];
   keep: LineRef;
-  /** The loosest pair in the cluster. */
-  similarity: number;
-  methods: Set<DuplicateMethod>;
+  /** The loosest word-for-word match among the pairs, or undefined when the group was found by meaning alone. */
+  wording: number | undefined;
 }
 
 const refId = (r: LineRef): string => `${r.path}:${r.line}`;
@@ -84,33 +83,92 @@ function duplicateClusters(pairs: DuplicatePair[]): DuplicateCluster[] {
     const keep =
       sorted.find((m) => group.every((p) => (refId(p.a) !== refId(m) && refId(p.b) !== refId(m)) || refId(p.keep) === refId(m))) ??
       (group[0] as DuplicatePair).keep;
-    return {
-      members: sorted,
-      keep,
-      similarity: Math.min(...group.map((p) => p.similarity)),
-      methods: new Set(group.map((p) => p.method)),
-    };
+    const lexical = group.filter((p) => p.method !== "dense").map((p) => p.similarity);
+    return { members: sorted, keep, wording: lexical.length > 0 ? Math.min(...lexical) : undefined };
   });
 }
 
-function capped<T>(items: T[], render: (item: T, n: number) => string[]): string[] {
-  const out = items.slice(0, MAX_ITEMS).flatMap((item, i) => render(item, i + 1));
-  if (items.length > MAX_ITEMS) out.push("", `...and ${items.length - MAX_ITEMS} more, not listed here.`);
+/** How many "N copies of one fact" groups the report shows. Scripts use it to print the same count as the CLI. */
+export function duplicateGroupCount(report: Pick<ConsolidationReport, "duplicates">): number {
+  return duplicateClusters(report.duplicates).length;
+}
+
+function capped<T>(items: T[], all: boolean, render: (item: T, n: number) => string[]): string[] {
+  const shown = all ? items : items.slice(0, MAX_ITEMS);
+  const out = shown.flatMap((item, i) => render(item, i + 1));
+  if (shown.length < items.length) out.push("", `...and ${items.length - shown.length} more, not listed here (use --all to list everything).`);
   return out;
 }
 
-export function renderReport(report: ConsolidationReport, changes: ProposedChange[]): string {
+/** The oldest first; file-level entries and undated lines have no date of their own and come last. */
+function oldestFirst(items: StaleItem[]): StaleItem[] {
+  return [...items].sort((x, y) => (x.ref.at ?? "9999").localeCompare(y.ref.at ?? "9999"));
+}
+
+function staleLine(s: StaleItem): string {
+  return s.ref.lineId === "file" ? `- ${where(s.ref)}: ${s.reason}` : `- ${where(s.ref)} ${quote(s.ref.text)}: ${s.reason}`;
+}
+
+function staleSection(stale: StaleItem[], all: boolean): string[] {
+  const fileCount = stale.filter((s) => s.ref.lineId === "file").length;
+  const lineCount = stale.length - fileCount;
+  const lines = [
+    "",
+    "## Past review",
+    "",
+    `${[lineCount > 0 ? plural(lineCount, "fact") : "", fileCount > 0 ? plural(fileCount, "file") : ""].filter(Boolean).join(" and ")} ${stale.length === 1 ? "has" : "have"} not been looked at for a while and may no longer be true. They are never changed automatically.`,
+    "",
+  ];
+  if (!all) {
+    lines.push(...oldestFirst(stale).slice(0, STALE_SUMMARY_ITEMS).map(staleLine));
+    if (stale.length > STALE_SUMMARY_ITEMS) lines.push("", `...and ${stale.length - STALE_SUMMARY_ITEMS} more (use --all to list every one).`);
+    return lines;
+  }
+  const byFile = new Map<string, StaleItem[]>();
+  for (const s of stale) byFile.set(s.ref.path, [...(byFile.get(s.ref.path) ?? []), s]);
+  for (const [path, items] of byFile) {
+    const file = items.find((i) => i.ref.lineId === "file");
+    lines.push(`- \`${path}\`${file ? `: ${file.reason}` : ""}`);
+    for (const s of items.filter((i) => i.ref.lineId !== "file")) lines.push(`  ${staleLine(s)}`);
+  }
+  return lines;
+}
+
+export interface RenderOptions {
+  /** "dry-run" describes what --apply would do; "pull-request" describes the branch that was made. */
+  mode: "dry-run" | "pull-request";
+  /** List every item instead of a summary. */
+  all?: boolean;
+}
+
+/** "as of commit f0f90f0" for a real commit; nothing for a folder that is not a git clone. */
+function commitNote(head: string): string {
+  return /^[0-9a-f]{7,}$/.test(head) ? ` (as of commit ${head.slice(0, 7)})` : "";
+}
+
+export function renderReport(report: ConsolidationReport, plan: ChangePlan, opts: RenderOptions): string {
+  const { changes } = plan;
+  const all = opts.all === true;
+  const pr = opts.mode === "pull-request";
+  // Who does the changing, in the sentence "<who> ...": the branch that exists, or the one --apply would make.
+  const who = pr ? "This pull request" : "With --apply";
   const edited = changes.reduce((n, c) => n + c.edits.length, 0);
   const lines: string[] = [`# Memory tidy-up, ${longDate(report.stats.today)}`, ""];
   const clusters = duplicateClusters(report.duplicates);
   const found = report.duplicates.length + report.conflicts.length + report.supersedeCandidates.length + report.stale.length;
   lines.push(
-    `I checked ${plural(report.stats.files, "file")} and ${plural(report.stats.currentLines, "current fact")} (version ${report.head.slice(0, 7)}).`,
+    `I checked ${plural(report.stats.files, "file")} and ${plural(report.stats.currentLines, "current fact")}${commitNote(report.head)}.`,
   );
   if (found === 0) {
     lines.push("", "Nothing needs attention. There are no repeated facts, no clashing values and nothing past its review date.");
     return `${lines.join("\n")}\n`;
   }
+  const effect =
+    edited > 0
+      ? `${pr ? "This pull request changes" : "With --apply, a new branch would change"} ${plural(edited, "line")} in ${plural(changes.length, "file")}. Repeated lines are removed (the git history keeps them) and replaced values are closed rather than deleted. Every change is listed below, and anything not marked as changed is left for you.`
+      : pr
+        ? "This pull request changes nothing. Everything below is for you to look at."
+        : "Nothing here can be changed automatically, so --apply would make no branch. Everything below is for you to look at.";
   lines.push(
     "",
     `- Facts written more than once: ${clusters.length}`,
@@ -118,24 +176,28 @@ export function renderReport(report: ConsolidationReport, changes: ProposedChang
     `- Facts that may have been updated: ${report.supersedeCandidates.length}`,
     `- Files and facts past their review date: ${report.stale.length}`,
     "",
-    edited === 0
-      ? "This pull request changes nothing. Everything below is for you to look at."
-      : `This pull request changes ${plural(edited, "line")} in ${plural(changes.length, "file")}. Repeated lines are removed (the git history keeps them) and replaced values are closed rather than deleted. Every change is listed below, and anything not marked as changed is left for you.`,
+    effect,
   );
 
   if (report.duplicates.length > 0) {
     lines.push("", "## Duplicates", "", "These lines say the same thing more than once. Keeping the best one is usually enough.", "");
     lines.push(
-      ...capped(clusters, (c, n) => {
-        const how = c.methods.has("dense") && c.methods.size === 1 ? "similar in meaning" : "similar wording";
+      ...capped(clusters, all, (c, n) => {
+        const how =
+          c.wording === undefined
+            ? "similar in meaning"
+            : c.wording >= 0.995
+              ? "the same words, ignoring punctuation and filler"
+              : `wording at least ${percent(c.wording)} the same`;
         return [
-          `${n}. ${plural(c.members.length, "copy", "copies")} of one fact (${percent(c.similarity)} similar at the loosest, ${how})`,
+          `${n}. ${plural(c.members.length, "copy", "copies")} of one fact (${how})`,
           `   - Keeping ${where(c.keep)}: ${quote(c.keep.text)}`,
           ...c.members
             .filter((m) => m !== c.keep)
             .map((m) => {
               const done = outcome(changes, m);
-              return `   - ${where(m)}: ${quote(m.text)} (this pull request: ${done ?? "no change, because the wording differs enough that you should decide"})`;
+              const why = plan.duplicateReasons.get(refId(m))?.text ?? "Left for you to decide.";
+              return `   - ${where(m)}: ${quote(m.text)} (${done ? `${who.toLowerCase()}: ${done}` : `no change. ${why}`})`;
             }),
         ];
       }),
@@ -145,18 +207,16 @@ export function renderReport(report: ConsolidationReport, changes: ProposedChang
   if (report.conflicts.length > 0) {
     lines.push("", "## Conflicts", "", "These facts share a topic key but have more than one current value, so an agent could pick the wrong one.", "");
     lines.push(
-      ...capped(report.conflicts, (c, n) => {
-        const acrossFiles = new Set(c.lines.map((l) => l.path)).size > 1;
+      ...capped(report.conflicts, all, (c, n) => {
         const done = c.lines.map((l) => outcome(changes, l)).filter((x): x is string => x !== undefined);
+        const why = plan.conflictReasons.get(c.key)?.text ?? "Left for you to decide.";
         return [
           `${n}. Topic ${quote(c.key)}`,
           ...c.lines.map((l) => `   - ${where(l)}${l.at ? ` (${longDate(l.at)})` : ""}: ${quote(l.text)}`),
-          `   - This pull request: ${
+          `   - ${who}: ${
             done.length > 0
-              ? "the older lines are closed as of today and point to the newest one."
-              : acrossFiles
-                ? "no change. The lines are in different files, so you should choose where the fact belongs."
-                : "no change. There is no single newest line to keep, so you should choose."
+              ? "the older lines are closed on the day the newest line starts, and point to it."
+              : `no change. ${why}`
           }`,
         ];
       }),
@@ -166,27 +226,16 @@ export function renderReport(report: ConsolidationReport, changes: ProposedChang
   if (report.supersedeCandidates.length > 0) {
     lines.push("", "## Possible updates", "", "These pairs look like the same fact with a new number or date. The newer line may have replaced the older one, but both are still current.", "");
     lines.push(
-      ...capped(report.supersedeCandidates, (s, n) => [
+      ...capped(report.supersedeCandidates, all, (s, n) => [
         `${n}. ${where(s.older)} (older) and ${where(s.newer)} (newer)`,
         `   - Older: ${quote(s.older.text)}`,
         `   - Newer: ${quote(s.newer.text)}`,
-        "   - This pull request: no change. If the newer line replaces the older one, ask your agent to supersede it so the history is kept.",
+        `   - ${who}: no change. If the newer line replaces the older one, ask your agent to supersede it so the history is kept.`,
       ]),
     );
   }
 
-  if (report.stale.length > 0) {
-    lines.push("", "## Past review", "", "These have not been looked at for a while and may no longer be true. This pull request never changes them.", "");
-    const byFile = new Map<string, typeof report.stale>();
-    for (const s of report.stale) byFile.set(s.ref.path, [...(byFile.get(s.ref.path) ?? []), s]);
-    for (const [path, items] of byFile) {
-      const file = items.find((i) => i.ref.lineId === "file");
-      const factLines = items.filter((i) => i.ref.lineId !== "file");
-      lines.push(`- \`${path}\`${file ? `: ${file.reason}` : ""}`);
-      for (const s of factLines.slice(0, STALE_LINES_PER_FILE)) lines.push(`  - ${where(s.ref)} ${quote(s.ref.text)}: ${s.reason}`);
-      if (factLines.length > STALE_LINES_PER_FILE) lines.push(`  - ...and ${factLines.length - STALE_LINES_PER_FILE} more lines in this file.`);
-    }
-  }
+  if (report.stale.length > 0) lines.push(...staleSection(report.stale, all));
 
   lines.push("", "---", "", `Made by \`mcp-commonplace consolidate\` on ${longDate(report.stats.today)}. No AI model was used: every finding comes from comparing the text.`);
   return `${lines.join("\n")}\n`;

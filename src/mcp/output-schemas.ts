@@ -19,7 +19,11 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const count = z.int().nonnegative();
 const lineNumber = z.int().positive();
 
-/** Present on every result that carries memory content (DESIGN 2.4). */
+/**
+ * Present on every result that carries memory content (DESIGN 2.4), including stored text quoted
+ * back by a write: memory_append's needs_supersede[].current_text and memory_supersede's
+ * superseded.text and new_line.text.
+ */
 const notice = z.string().min(1);
 
 const channelScore = z.looseObject({ rank: lineNumber, score: z.number() });
@@ -127,6 +131,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     created: z.boolean(),
   }),
   memory_append: z.looseObject({
+    notice,
     path: z.string(),
     version: z.string(),
     created: z.boolean(),
@@ -135,6 +140,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     needs_supersede: z.array(supersedeHint),
   }),
   memory_supersede: z.looseObject({
+    notice,
     path: z.string(),
     version: z.string(),
     superseded: z.looseObject({ line_id: z.string(), text: z.string(), until: isoDate }),

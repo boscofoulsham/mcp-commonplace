@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-09T12:04:22.899Z
-- Commit: b7019b52126a2540bf667d1264728b8d0c9da91d
+- Date: 2026-12-09T12:34:20.395Z
+- Commit: f0f90f00d71ab9f01973ad510119f7aecaef1dd4
 - Embedder: Xenova/bge-small-en-v1.5
 - Node: v22.23.5
 - Clock: 2026-12-01T12:00:00.000Z

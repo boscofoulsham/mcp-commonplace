@@ -1,13 +1,15 @@
-// `mcp-commonplace reindex --dir <clone> [--cache .cache] [--check]`
+// `mcp-commonplace reindex --dir <clone> [--cache <dir>] [--check]`
 // Embeds every searchable line of a clone of the memory repo with the local model and fills the on-disk
-// embedding cache, so the benchmark and CI never re-embed unchanged text. The vector index itself is in memory
-// (rebuilt in milliseconds from the cache); what is worth keeping between runs is the embeddings.
+// embedding cache. The default cache is the one the stdio server reads (defaultCacheDir()), so running this ahead
+// of time means stdio starts with nothing to embed. The vector index itself is in memory (rebuilt in milliseconds
+// from the cache); what is worth keeping between runs is the embeddings. The benchmark keeps its own cache in the
+// repo's .cache and does not go through this command.
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { buildCorpus } from "../core/retrieval/index.ts";
 import type { Embedder } from "../core/types.ts";
 import { snapshotFromDir } from "./brief.ts";
-import { FileEmbeddingCache, InMemoryVectorIndex, LocalEmbedder } from "../store/index/local.ts";
+import { FileEmbeddingCache, InMemoryVectorIndex, LocalEmbedder, defaultCacheDir } from "../store/index/local.ts";
 import { cacheKey, syncIndex } from "../store/index/sync.ts";
 import { contentHash, embeddingText } from "../store/index/text.ts";
 
@@ -17,7 +19,14 @@ export interface ReindexIo {
   now: () => Date;
 }
 
-const USAGE = "usage: mcp-commonplace reindex --dir <clone-dir> [--cache <dir>, default .cache] [--check]\n";
+const USAGE =
+  "usage: mcp-commonplace reindex --dir <clone-dir> [--cache <dir>] [--check]\n" +
+  "  --cache  where the model and embeddings are kept; default $MCP_COMMONPLACE_CACHE, else ~/.cache/mcp-commonplace\n" +
+  "  --check  only report whether every line is already embedded (exit 1 if not)\n";
+
+function lines(n: number, what = "line"): string {
+  return `${n} ${what}${n === 1 ? "" : "s"}`;
+}
 
 /** `overrides.embedder` lets tests run without the real model. */
 export async function runReindex(args: string[], io: ReindexIo, overrides: { embedder?: Embedder } = {}): Promise<number> {
@@ -37,7 +46,7 @@ export async function runReindex(args: string[], io: ReindexIo, overrides: { emb
     io.err(`error: reindex needs --dir <clone-dir>\n${USAGE}`);
     return 2;
   }
-  const cacheDir = values.cache ?? ".cache";
+  const cacheDir = values.cache ?? defaultCacheDir();
   const started = io.now().getTime();
 
   const snapshot = await snapshotFromDir(values.dir);
@@ -47,24 +56,30 @@ export async function runReindex(args: string[], io: ReindexIo, overrides: { emb
   const index = new InMemoryVectorIndex();
 
   const result = await syncIndex(docs, embedder, index, { cache, dryRun: values.check === true });
-  const seconds = ((io.now().getTime() - started) / 1000).toFixed(1);
-  const summary = `docs ${docs.length}, embedded ${result.embedded}, reused ${result.reused}, deleted ${result.deleted}, ${seconds}s\n`;
 
   if (values.check) {
     if (result.embedded > 0) {
-      io.err(`reindex --check: ${result.embedded} of ${docs.length} docs are not in the embedding cache. Run "mcp-commonplace reindex --dir ${values.dir}" to fill it.\n`);
-      io.out(summary);
+      io.err(
+        `${lines(result.embedded)} of ${docs.length} not embedded yet (cache: ${cacheDir}). Run "mcp-commonplace reindex --dir ${values.dir}${values.cache ? ` --cache ${values.cache}` : ""}" to embed them.\n`,
+      );
       return 1;
     }
-    io.out(`reindex --check: cache is complete. ${summary}`);
+    io.out(`Index is complete: all ${lines(docs.length)} are already embedded (cache: ${cacheDir}).\n`);
     return 0;
   }
 
   // Keep the cache to text that still exists, then write it once.
   const keep = new Set<string>();
   for (const doc of docs) keep.add(cacheKey(embedder.model, await contentHash(embeddingText(doc))));
-  cache.prune(keep);
+  const removed = cache.prune(keep);
   await cache.flush();
-  io.out(`reindexed ${values.dir}: ${summary}`);
+  const seconds = ((io.now().getTime() - started) / 1000).toFixed(1);
+  if (result.embedded === 0 && removed === 0) {
+    io.out(`Index is up to date: ${lines(docs.length)}, nothing new to embed (${seconds} s). Cache: ${cacheDir}\n`);
+  } else {
+    io.out(
+      `Embedded ${lines(result.embedded, "new or changed line")}, reused ${result.reused}, removed ${removed} (${seconds} s). Cache: ${cacheDir}\n`,
+    );
+  }
   return 0;
 }

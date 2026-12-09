@@ -57,9 +57,12 @@ Create the index. 384 dimensions and cosine are what the `bge-small-en-v1.5` emb
 
 ```sh
 npx wrangler vectorize create mcp-commonplace-memory --dimensions=384 --metric=cosine
+npx wrangler kv namespace create INDEX_KV
 ```
 
-Then add both blocks to your **`wrangler.local.toml`**. The new template (`wrangler.toml`) carries them commented out, but your local copy was made before v2, so it will not have them. Copy the two blocks from the bottom of `wrangler.toml` and remove the leading `#` from each line:
+The second command creates a KV namespace just for the index's bookkeeping and prints its id. It is separate from `OAUTH_KV` on purpose, so index writes can never use up the daily KV writes that sign-ins need.
+
+Then add the three blocks to your **`wrangler.local.toml`**. The new template (`wrangler.toml`) carries them commented out, but your local copy was made before v2, so it will not have them. Copy the three blocks from the bottom of `wrangler.toml`, remove the leading `#` from each line and put in the `INDEX_KV` id:
 
 ```toml
 [ai]
@@ -68,11 +71,15 @@ binding = "AI"
 [[vectorize]]
 binding = "VECTORIZE"
 index_name = "mcp-commonplace-memory"
+
+[[kv_namespaces]]
+binding = "INDEX_KV"
+id = "<index-kv-namespace-id>"
 ```
 
-Both bindings are needed. With only one of them the Worker stays lexical.
+All three bindings are needed. With any one missing the Worker stays lexical.
 
-The index also records which files it has indexed in your existing `OAUTH_KV` namespace, under the key prefix `idx:` (plus one key, `retrieval:head`). You do not create another namespace. That is roughly one KV write per file changed, against the free plan's 1,000 writes a day.
+`INDEX_KV` records which lines of each file are indexed (keys starting `idx:`), the last repo commit that was fully indexed (`retrieval:head`) and, for a file that keeps failing to index, a short failure record (`idx-failed:<path>`, expires after 7 days). That is about one KV write per file changed. Rerank stays off unless you also add `RERANK = "on"` under `[vars]`; the benchmark cannot measure it, so it is your call.
 
 ### 4. Deploy
 
@@ -103,7 +110,7 @@ To check on it:
 3. **Check completion:** the KV key `retrieval:head` holds the repo head that was last fully indexed. When it equals your memory repo's latest commit, nothing is left to do:
 
    ```sh
-   npx wrangler kv key get "retrieval:head" --binding OAUTH_KV --remote --text -c wrangler.local.toml
+   npx wrangler kv key get "retrieval:head" --binding INDEX_KV --remote --text -c wrangler.local.toml
    ```
 
 4. **Watch for errors:** `npx wrangler tail -c wrangler.local.toml` and search for `index reconcile failed` or `index update failed`. Index failures are logged and never fail a search or a write.
@@ -112,7 +119,7 @@ These checks follow the code (`src/worker/retrieval.ts`, `src/store/index/worker
 
 ### 6. Optional: local stdio mode
 
-If you use the stdio mode for Claude Code (`node src/cli/main.ts stdio --repo owner/name`), it builds its own search index on your machine, so nothing needs deploying. The first run downloads the embedding model (about 34 MB, the quantised `Xenova/bge-small-en-v1.5` weights) into `.cache/models`, which needs internet access to Hugging Face once. If the model cannot load, stdio mode logs one line and carries on with lexical search.
+If you use the stdio mode for Claude Code (`node src/cli/main.ts stdio --repo owner/name`), it builds its own search index on your machine, so nothing needs deploying. The first run downloads the embedding model (about 34 MB, the quantised `Xenova/bge-small-en-v1.5` weights) into `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), at a pinned revision, which needs internet access to Hugging Face once. The folder is readable only by you. If the model cannot load, stdio mode logs one line and carries on with lexical search.
 
 To fill the on-disk embedding cache from a local clone of your memory repo, so the first search is not slow:
 
@@ -157,7 +164,7 @@ Notes:
 
 - **Memory files** written by v2 carry extra fields in their comments. v1 ignores them and reads the line normally (checked by running v1's parser over a v2 line). The one visible difference is that v1 search treats a superseded line as an ordinary fact, so it can return an outdated value next to its replacement. Close old lines by hand (or delete them) if that matters to you.
 - **The two bindings** in `wrangler.local.toml` are harmless to v1, which ignores them. You can leave them or remove them.
-- **The Vectorize index and the `idx:` keys** cost nothing to leave behind. To remove them: `npx wrangler vectorize delete mcp-commonplace-memory`, and delete the KV keys `retrieval:head` and any starting `idx:` (`npx wrangler kv key list --binding OAUTH_KV --prefix idx: --remote -c wrangler.local.toml`, then `kv key delete` for each). They are separate from the OAuth keys, so clients stay signed in either way.
+- **The Vectorize index and the `idx:` keys** cost nothing to leave behind. To remove them: `npx wrangler vectorize delete mcp-commonplace-memory`, and delete the `INDEX_KV` namespace (`npx wrangler kv namespace delete --binding INDEX_KV -c wrangler.local.toml`). It is separate from the OAuth keys, so clients stay signed in either way.
 - **Clients** need no change in either direction.
 
 ## Upgrade my live server: checklist
@@ -166,7 +173,7 @@ Paste this into the pull request description.
 
 - [ ] Note the current deployed commit (`git rev-parse HEAD` in the server clone) so you can roll back.
 - [ ] `git pull` (or check out the v2 release), then `npm ci` and `npm run check`; all three finish without errors.
-- [ ] Optional hybrid search: `npx wrangler vectorize create mcp-commonplace-memory --dimensions=384 --metric=cosine`, then add the `[ai]` and `[[vectorize]]` blocks to `wrangler.local.toml`.
+- [ ] Optional hybrid search: `npx wrangler vectorize create mcp-commonplace-memory --dimensions=384 --metric=cosine` and `npx wrangler kv namespace create INDEX_KV`, then add the `[ai]`, `[[vectorize]]` and `INDEX_KV` blocks to `wrangler.local.toml`.
 - [ ] `npx wrangler deploy -c wrangler.local.toml`, then `curl -i https://<worker>/mcp` returns `401` with a `WWW-Authenticate` header.
 - [ ] From a connected client, run `memory_search` on a known fact: it returns the right line, and with hybrid search on, `mode` is `hybrid`.
 - [ ] Wait about 10 minutes of normal use, then `npx wrangler vectorize info mcp-commonplace-memory` shows vectors stored, and `npx wrangler tail` shows no `index reconcile failed`.

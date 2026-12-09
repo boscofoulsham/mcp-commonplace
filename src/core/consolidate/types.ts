@@ -81,3 +81,34 @@ export interface ProposedChange {
   after: string;
   edits: LineEdit[];
 }
+
+/** Why a finding was left for a person. `text` finishes the sentence "No change:" in plain English. */
+export type SkipCode =
+  | "different-files"
+  | "changed"
+  | "untagged"
+  | "undated"
+  | "stale"
+  | "injection"
+  | "tie"
+  | "below-threshold"
+  | "dense-only"
+  | "version-chain"
+  | "overlap"
+  | "invalid-file";
+
+export interface SkipReason {
+  code: SkipCode;
+  text: string;
+}
+
+/**
+ * What proposeChanges decided: the file edits, and for every conflict and every duplicate line it did
+ * not edit the real reason why. Conflicts are keyed by topic key; duplicates by "path:line" of the
+ * line that would have been removed.
+ */
+export interface ChangePlan {
+  changes: ProposedChange[];
+  conflictReasons: Map<string, SkipReason>;
+  duplicateReasons: Map<string, SkipReason>;
+}

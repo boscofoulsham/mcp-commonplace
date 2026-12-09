@@ -25,13 +25,14 @@ Usage:
   mcp-commonplace import <export-dir> --out <clone-dir> [--client import] [--dry-run] [--report <file>]
   mcp-commonplace brief (--dir <clone-dir> | --repo owner/name) [--max-chars 1500] [--include-contact] [--copy]
   mcp-commonplace stdio --repo owner/name [--branch main] [--client claude-code-local] [--lexical]
-  mcp-commonplace reindex --dir <clone-dir> [--cache .cache] [--check]
+  mcp-commonplace reindex --dir <clone-dir> [--cache <dir>] [--check]
   mcp-commonplace consolidate --dir <clone-dir> [--report <file>] [--apply | --open-pr] [--base main]
-                              [--branch consolidate/YYYY-MM-DD] [--dense] [--fail-on-findings]
+                              [--branch consolidate/YYYY-MM-DD] [--dense] [--all] [--fail-on-findings]
   mcp-commonplace --help | --version
 
 Environment:
-  MEMORY_GITHUB_TOKEN  GitHub token for the private memory repo (also GITHUB_TOKEN for brief)
+  MEMORY_GITHUB_TOKEN    GitHub token for the private memory repo (also GITHUB_TOKEN for brief)
+  MCP_COMMONPLACE_CACHE  Model and embedding cache for stdio and reindex (default ~/.cache/mcp-commonplace)
 `;
 
 function readVersion(): string {

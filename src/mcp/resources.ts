@@ -11,8 +11,10 @@
 // - Contents are prefixed with DATA_NOTICE, as every tool result with memory content is (DESIGN
 //   2.4): a client that pastes a resource into the model's context still labels it as data. The
 //   file's version rides in the contents' _meta for clients that go on to edit it with a tool.
-// - Listed descriptions come from frontmatter, which is stored data too, so they carry a short
-//   "stored memory" label.
+// - Listed titles and descriptions come from frontmatter, which is stored data too, so both carry
+//   a short "stored memory" label in front of the stored text, where a client showing either one to
+//   a model shows the label first. The title keeps the file's name rather than dropping to the path
+//   (name already is the path), so resource pickers stay readable.
 // - Errors never carry upstream detail: invalid paths answer InvalidParams with the path rule,
 //   missing files the SDK's resource-not-found error, anything else a generic message.
 import { ProtocolError, ProtocolErrorCode, ResourceNotFoundError, ResourceTemplate, type McpServer, type ReadResourceResult } from "@modelcontextprotocol/server";
@@ -30,6 +32,10 @@ const UNEXPECTED = "The memory server hit an unexpected error while reading this
 
 export function resourceUri(path: string): string {
   return `${RESOURCE_SCHEME}${path}`;
+}
+
+function listedTitle(name: string): string {
+  return `Stored memory: ${name}`;
 }
 
 function listedDescription(description: string): string {
@@ -84,7 +90,7 @@ export async function listMemoryResources(getContext: () => ToolContext) {
         return {
           uri: resourceUri(f.path),
           name: f.path,
-          title: fm.name || slugOf(f.path),
+          title: listedTitle(fm.name || slugOf(f.path)),
           description: listedDescription(fm.description),
           mimeType: RESOURCE_MIME_TYPE,
         };

@@ -1,8 +1,15 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DEFAULT_CACHE_DIR, FileEmbeddingCache, InMemoryVectorIndex, LocalEmbedder } from "../src/store/index/local.ts";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_CACHE_DIR,
+  FileEmbeddingCache,
+  InMemoryVectorIndex,
+  LocalEmbedder,
+  defaultCacheDir,
+  ensurePrivateDir,
+} from "../src/store/index/local.ts";
 import type { VectorRecord } from "../src/core/types.ts";
 
 function rec(id: string, values: number[], path = "areas/a.md"): VectorRecord {
@@ -76,7 +83,8 @@ describe("FileEmbeddingCache", () => {
 
   it("prunes entries and does not rewrite an unchanged cache", async () => {
     const cache = await FileEmbeddingCache.open(dir);
-    cache.prune(new Set(["m:a"]));
+    expect(cache.prune(new Set(["m:a"]))).toBe(1);
+    expect(cache.prune(new Set(["m:a"]))).toBe(0);
     await cache.flush();
     const reopened = await FileEmbeddingCache.open(dir);
     expect(reopened.size).toBe(1);
@@ -107,8 +115,75 @@ describe("FileEmbeddingCache", () => {
     }
   });
 
-  it("defaults to the repo's .cache directory", () => {
+  it("keeps the benchmark's cache in the repo's .cache directory", () => {
     expect(DEFAULT_CACHE_DIR.endsWith(".cache")).toBe(true);
+  });
+
+  it("creates its directories owner-only (0700) and its file owner-only (0600)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "commonplace-modes-"));
+    try {
+      const cacheDir = join(root, "nested", "cache");
+      const cache = await FileEmbeddingCache.open(cacheDir);
+      cache.set("k", Float32Array.from([1]));
+      await cache.flush();
+      expect((await stat(cacheDir)).mode & 0o777).toBe(0o700);
+      expect((await stat(join(cacheDir, "embeddings"))).mode & 0o777).toBe(0o700);
+      expect((await stat(join(cacheDir, "embeddings", "vectors.bin"))).mode & 0o777).toBe(0o600);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("tightens an existing embeddings folder and file left readable by an older version", async () => {
+    const root = await mkdtemp(join(tmpdir(), "commonplace-modes-"));
+    try {
+      const file = join(root, "embeddings", "vectors.bin");
+      await chmod(root, 0o755);
+      await mkdir(join(root, "embeddings"), { mode: 0o755 });
+      await chmod(join(root, "embeddings"), 0o755);
+      const cache = await FileEmbeddingCache.open(root);
+      cache.set("k", Float32Array.from([1]));
+      await cache.flush();
+      await chmod(file, 0o644);
+      // A leftover temp file from a crashed run with the same pid must not pass its mode on.
+      await writeFile(`${file}.${process.pid}.tmp`, "x", { mode: 0o644 });
+      cache.set("k2", Float32Array.from([2]));
+      await cache.flush();
+      expect((await stat(join(root, "embeddings"))).mode & 0o777).toBe(0o700);
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+      // The folder the user named is theirs: its mode is left alone.
+      expect((await stat(root)).mode & 0o777).toBe(0o755);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("defaultCacheDir and ensurePrivateDir", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("uses $MCP_COMMONPLACE_CACHE when set and not blank, else ~/.cache/mcp-commonplace", () => {
+    vi.stubEnv("MCP_COMMONPLACE_CACHE", "/tmp/snoozly-cache");
+    expect(defaultCacheDir()).toBe("/tmp/snoozly-cache");
+    vi.stubEnv("MCP_COMMONPLACE_CACHE", "  ");
+    expect(defaultCacheDir()).toBe(join(homedir(), ".cache", "mcp-commonplace"));
+    vi.stubEnv("MCP_COMMONPLACE_CACHE", undefined);
+    expect(defaultCacheDir()).toBe(join(homedir(), ".cache", "mcp-commonplace"));
+  });
+
+  it("creates missing parents owner-only and tightens an existing folder", async () => {
+    const root = await mkdtemp(join(tmpdir(), "commonplace-private-"));
+    try {
+      await ensurePrivateDir(join(root, "a", "b"));
+      expect((await stat(join(root, "a"))).mode & 0o777).toBe(0o700);
+      expect((await stat(join(root, "a", "b"))).mode & 0o777).toBe(0o700);
+      await mkdir(join(root, "open"), { mode: 0o755 });
+      await chmod(join(root, "open"), 0o755);
+      await ensurePrivateDir(join(root, "open"));
+      expect((await stat(join(root, "open"))).mode & 0o777).toBe(0o700);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

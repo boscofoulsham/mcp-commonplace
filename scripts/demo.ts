@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { snapshotFromDir } from "../src/cli/brief.ts";
 import { consolidate } from "../src/core/consolidate/index.ts";
+import { duplicateGroupCount } from "../src/core/consolidate/report.ts";
 import { buildCorpus } from "../src/core/retrieval/index.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import type { RetrievalDeps, ToolContext } from "../src/core/types.ts";
@@ -67,6 +68,6 @@ if (top) {
 const report = await consolidate(await store.snapshot(), { now: NOW, ...(retrieval?.embedder ? { embedder: retrieval.embedder } : {}) });
 show(
   "consolidate (dry run)",
-  `${report.duplicates.length} likely duplicates, ${report.conflicts.length} same-key conflicts, ${report.supersedeCandidates.length} possible updates, ${report.stale.length} lines past review`,
+  `${duplicateGroupCount(report)} facts written more than once, ${report.conflicts.length} same-key conflicts, ${report.supersedeCandidates.length} possible updates, ${report.stale.length} lines past review`,
   1,
 );

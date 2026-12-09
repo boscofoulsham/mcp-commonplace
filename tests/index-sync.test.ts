@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryVectorIndex } from "../src/store/index/local.ts";
 import { cacheKey, createOnWrite, desiredVectorIds, syncIndex, vectorId } from "../src/store/index/sync.ts";
-import type { EmbeddingCache } from "../src/store/index/sync.ts";
+import type { BatchingVectorIndex, EmbeddingCache } from "../src/store/index/sync.ts";
 import { contentHash, embeddingText, normalise, queryText, QUERY_INSTRUCTION } from "../src/store/index/text.ts";
 import { FakeEmbedder, makeDoc } from "./index-fakes.ts";
 
@@ -61,7 +61,7 @@ describe("syncIndex", () => {
   it("embeds everything into an empty index, with metadata", async () => {
     const embedder = new FakeEmbedder();
     const index = new InMemoryVectorIndex();
-    expect(await syncIndex(docs, embedder, index)).toEqual({ embedded: 3, reused: 0, deleted: 0 });
+    expect(await syncIndex(docs, embedder, index)).toEqual({ embedded: 3, reused: 0, deleted: 0, pending: 0 });
     expect(index.size).toBe(3);
     const ids = await index.idsForPath("areas/snoozly.md");
     const hash = await contentHash(embeddingText(docs[0]!));
@@ -74,7 +74,7 @@ describe("syncIndex", () => {
     const index = new InMemoryVectorIndex();
     await syncIndex(docs, embedder, index);
     embedder.calls = [];
-    expect(await syncIndex(docs, embedder, index)).toEqual({ embedded: 0, reused: 3, deleted: 0 });
+    expect(await syncIndex(docs, embedder, index)).toEqual({ embedded: 0, reused: 3, deleted: 0, pending: 0 });
     expect(embedder.calls).toEqual([]);
   });
 
@@ -84,7 +84,7 @@ describe("syncIndex", () => {
     await syncIndex(docs, embedder, index);
     embedder.calls = [];
     const edited = [docs[0]!, makeDoc("areas/snoozly.md", "L9", "The team has four people."), docs[2]!];
-    expect(await syncIndex(edited, embedder, index)).toEqual({ embedded: 1, reused: 2, deleted: 1 });
+    expect(await syncIndex(edited, embedder, index)).toEqual({ embedded: 1, reused: 2, deleted: 1, pending: 0 });
     expect(embedder.embeddedTexts).toEqual(["Snoozly: The team has four people."]);
     expect(index.size).toBe(3);
   });
@@ -94,7 +94,7 @@ describe("syncIndex", () => {
     const index = new InMemoryVectorIndex();
     await syncIndex([docs[0]!], embedder, index);
     const renamed = { ...docs[0]!, fileName: "Snoozly app" };
-    expect(await syncIndex([renamed], embedder, index)).toEqual({ embedded: 1, reused: 0, deleted: 1 });
+    expect(await syncIndex([renamed], embedder, index)).toEqual({ embedded: 1, reused: 0, deleted: 1, pending: 0 });
     expect(index.size).toBe(1);
   });
 
@@ -103,7 +103,7 @@ describe("syncIndex", () => {
     const index = new InMemoryVectorIndex();
     await syncIndex(docs, embedder, index);
     const bumped = docs.map((d) => ({ ...d, version: "v2", line: d.line + 1 }));
-    expect(await syncIndex(bumped, embedder, index)).toEqual({ embedded: 0, reused: 3, deleted: 0 });
+    expect(await syncIndex(bumped, embedder, index)).toEqual({ embedded: 0, reused: 3, deleted: 0, pending: 0 });
   });
 
   it("deletes vectors of removed lines and of whole paths named in knownPaths", async () => {
@@ -111,7 +111,7 @@ describe("syncIndex", () => {
     const index = new InMemoryVectorIndex();
     await syncIndex(docs, embedder, index);
     const result = await syncIndex([docs[0]!], embedder, index, { knownPaths: ["people/alex.md", "areas/snoozly.md"] });
-    expect(result).toEqual({ embedded: 0, reused: 1, deleted: 2 });
+    expect(result).toEqual({ embedded: 0, reused: 1, deleted: 2, pending: 0 });
     expect(await index.idsForPath("people/alex.md")).toEqual([]);
     expect(index.size).toBe(1);
   });
@@ -134,7 +134,7 @@ describe("syncIndex", () => {
 
     const second = new FakeEmbedder();
     const fresh = new InMemoryVectorIndex();
-    expect(await syncIndex(docs, second, fresh, { cache })).toEqual({ embedded: 0, reused: 3, deleted: 0 });
+    expect(await syncIndex(docs, second, fresh, { cache })).toEqual({ embedded: 0, reused: 3, deleted: 0, pending: 0 });
     expect(second.calls).toEqual([]);
     expect(fresh.size).toBe(3);
   });
@@ -159,7 +159,7 @@ describe("syncIndex", () => {
   it("dry run reports what would change and touches nothing", async () => {
     const embedder = new FakeEmbedder();
     const index = new InMemoryVectorIndex();
-    expect(await syncIndex(docs, embedder, index, { dryRun: true })).toEqual({ embedded: 3, reused: 0, deleted: 0 });
+    expect(await syncIndex(docs, embedder, index, { dryRun: true })).toEqual({ embedded: 3, reused: 0, deleted: 0, pending: 0 });
     expect(embedder.calls).toEqual([]);
     expect(index.size).toBe(0);
   });
@@ -171,8 +171,69 @@ describe("syncIndex", () => {
     await expect(syncIndex(docs, short, new InMemoryVectorIndex())).rejects.toThrow("1 vectors for 3 texts");
   });
 
+  it("maxNew adds at most that many docs, keeps a partial path's stale vectors, and completes on later runs", async () => {
+    const embedder = new FakeEmbedder();
+    const index = new InMemoryVectorIndex();
+    const old = makeDoc("areas/a.md", "OLD", "an old fact that is going away");
+    await syncIndex([old], embedder, index);
+    const many = Array.from({ length: 5 }, (_, i) => makeDoc("areas/a.md", `L${i}`, `fact number ${i}`));
+
+    expect(await syncIndex(many, embedder, index, { maxNew: 2, knownPaths: ["areas/a.md"] })).toEqual({ embedded: 2, reused: 0, deleted: 0, pending: 3 });
+    expect(index.size).toBe(3); // the old vector stays until the path is complete
+    expect(await syncIndex(many, embedder, index, { maxNew: 2 })).toEqual({ embedded: 2, reused: 2, deleted: 0, pending: 1 });
+    expect(await syncIndex(many, embedder, index, { maxNew: 2 })).toEqual({ embedded: 1, reused: 4, deleted: 1, pending: 0 });
+    expect(index.size).toBe(5);
+    expect(await syncIndex(many, embedder, index, { maxNew: 0 })).toEqual({ embedded: 0, reused: 5, deleted: 0, pending: 0 });
+  });
+
+  it("maxNew 0 still deletes for paths with nothing missing, and is deterministic in path order", async () => {
+    const embedder = new FakeEmbedder();
+    const index = new InMemoryVectorIndex();
+    await syncIndex(docs, embedder, index);
+    const result = await syncIndex([makeDoc("areas/new.md", "L1", "brand new")], embedder, index, { maxNew: 0, knownPaths: ["people/alex.md"] });
+    expect(result).toEqual({ embedded: 0, reused: 0, deleted: 1, pending: 1 });
+    expect(await index.idsForPath("people/alex.md")).toEqual([]);
+
+    const b = Array.from({ length: 3 }, (_, i) => makeDoc("areas/b.md", `L${i}`, `b fact ${i}`));
+    const c = Array.from({ length: 3 }, (_, i) => makeDoc("areas/c.md", `L${i}`, `c fact ${i}`));
+    const fresh = new InMemoryVectorIndex();
+    await syncIndex([...b, ...c], new FakeEmbedder(), fresh, { maxNew: 4 });
+    expect(await fresh.idsForPath("areas/b.md")).toHaveLength(3);
+    expect(await fresh.idsForPath("areas/c.md")).toHaveLength(1);
+  });
+
+  it("runs the writes of a sync inside the index's batch when it has one", async () => {
+    const inner = new InMemoryVectorIndex();
+    const events: string[] = [];
+    const batching: BatchingVectorIndex = {
+      upsert: async (r) => {
+        events.push("upsert");
+        await inner.upsert(r);
+      },
+      deleteByIds: async (ids) => {
+        events.push("delete");
+        await inner.deleteByIds(ids);
+      },
+      query: (v, k, f) => inner.query(v, k, f),
+      idsForPath: (p) => inner.idsForPath(p),
+      batch: async (fn) => {
+        events.push("begin");
+        const out = await fn();
+        events.push("end");
+        return out;
+      },
+    };
+    const embedder = new FakeEmbedder();
+    await syncIndex(docs, embedder, batching);
+    await syncIndex([docs[0]!, makeDoc("areas/snoozly.md", "L9", "changed"), docs[2]!], embedder, batching);
+    expect(events).toEqual(["begin", "upsert", "end", "begin", "upsert", "delete", "end"]);
+    events.length = 0;
+    await syncIndex(docs, embedder, batching, { dryRun: true });
+    expect(events).toEqual([]);
+  });
+
   it("handles no docs", async () => {
-    expect(await syncIndex([], new FakeEmbedder(), new InMemoryVectorIndex())).toEqual({ embedded: 0, reused: 0, deleted: 0 });
+    expect(await syncIndex([], new FakeEmbedder(), new InMemoryVectorIndex())).toEqual({ embedded: 0, reused: 0, deleted: 0, pending: 0 });
   });
 
   it("desiredVectorIds matches the ids that sync stores", async () => {
@@ -220,6 +281,15 @@ describe("createOnWrite", () => {
     await onWrite({ path: "areas/b.md", content: "two", version: "v1" });
     await onWrite({ path: "areas/a.md", content: null, version: null });
     expect(await index.idsForPath("areas/b.md")).toHaveLength(1);
+  });
+
+  it("passes batchSize and maxNew through", async () => {
+    const embedder = new FakeEmbedder();
+    const index = new InMemoryVectorIndex();
+    const onWrite = createOnWrite({ embedder, index }, build, { batchSize: 2, maxNew: 3 });
+    await onWrite({ path: "areas/a.md", content: "one\ntwo\nthree\nfour", version: "v1" });
+    expect(embedder.calls.map((c) => c.texts.length)).toEqual([2, 1]);
+    expect(await index.idsForPath("areas/a.md")).toHaveLength(3);
   });
 
   it("propagates embedder errors to the caller", async () => {

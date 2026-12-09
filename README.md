@@ -6,9 +6,9 @@ One shared memory for every AI agent you use: an MCP server on Cloudflare Worker
 [![benchmark](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/boscofoulsham/mcp-commonplace/badges/score.json)](bench/results/latest.md)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-**v1 remembered. v2 knows:** hybrid retrieval, facts that know when they stopped being true, a consolidation pass that proposes fixes as a pull request, and a benchmark that measures each step against v1.
+Claude on a personal account, Claude on a work account, Claude Code and Grok each forget what the others learned. This gives them one memory, as files you can read, diff and revert. It is for people who run several agents and want them to share what they know without handing it to a vendor. (A commonplace book is the old habit of keeping one notebook of everything worth remembering.)
 
-**Built by Bosco Foulsham**, December 2026. Claude on a personal account, Claude on a work account, Claude Code and Grok each forget what the others learned; this gives them one memory, as files you can read, diff and revert. It is for people who run several agents and want them to share what they know without handing it to a vendor. (A commonplace book is the old habit of keeping one notebook of everything worth remembering.)
+**v1 remembered. v2 knows:** search that finds facts phrased differently from the question, facts that know when they stopped being true, a tidy-up pass that proposes fixes as a pull request, and a benchmark that measures each step against v1. Built by Bosco Foulsham, December 2026.
 
 ## v2 against v1, measured
 
@@ -30,10 +30,10 @@ On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable lines, wr
 What the numbers say, including where v2 does not win:
 
 - **Hybrid is not best at everything.** Dense alone finds more right answers in the top 5 (0.728 against 0.667), mostly on paraphrased questions; hybrid puts the right answer higher (best MRR and nDCG). I kept plain RRF because tuning on the dev split found nothing better beyond noise. With 81 queries, a difference under about 0.05 is two or three queries.
-- **Stale facts are solved only when the update is recorded as one.** `memory_supersede` closes the old line, and search stops showing it unless you ask for history or for an earlier date. If an agent writes a new value as a plain line, no ranking trick reliably hides the old one: 88% of those queries still show it. That is why `memory_append` now refuses a second current value for the same `key:` and points the agent at `memory_supersede`, and why `consolidate` flags likely updates.
+- **Stale facts are solved only when the update is recorded as one.** `memory_supersede` closes the old line, and search stops showing it unless you ask for history or for an earlier date. The 0% is that date filter doing its job, for BM25 and dense alike: the fix is in how facts are written, not in clever ranking. If an agent writes a new value as a plain line, no ranking trick reliably hides the old one: 88% of those queries still show it. That is why `memory_append` now holds back a second current value for the same `key:` in a file and points the agent at `memory_supersede`, and why `consolidate` flags likely updates across files.
 - **Duplicate detection is weak.** Same-key conflicts are found perfectly (8 of 8), but paraphrased duplicates mostly are not (recall 0.19, precision 0.50 to 0.57). Without a model to judge meaning, a threshold cannot separate "says the same thing" from "is about the same thing". Some of the "false" pairs are arguably real duplicates the gold labels missed ("App v2 adds the redesigned onboarding..." and "App v2 scope is redesigned onboarding..."), so precision is if anything understated. Consolidation reports these and only ever edits near-exact copies.
 - **The privacy filter misses some things.** On 107 labelled lines it never refused a harmless one (precision 1.000) but caught 82% of what it should (government ids 4 of 7, personal health 7 of 10). It is a safety net, not a guarantee.
-- **Rerank is not measured.** The cross-encoder runs only on Workers AI, so the benchmark (which runs in Node, with no account) cannot score it, and it is off unless the Worker has the AI binding.
+- **Rerank is not measured, so it is off.** The cross-encoder runs only on Workers AI, so the benchmark (which runs in Node, with no account) cannot score it. It stays off unless you set `RERANK = "on"` on the Worker. The rest of the production path (Workers AI embeddings, Vectorize) has been tested against faithful fakes of the bindings, not a live deployment.
 
 ## What it looks like
 
@@ -56,7 +56,7 @@ Real output of [`node scripts/demo.ts`](scripts/demo.ts) on the benchmark corpus
 Superseded L6e52e815 in projects/sleep-coach/topics/pricing.md with Lf69ce357. The old line stays as history, current until 2026-12-01.
 
 > consolidate (dry run)
-8 likely duplicates, 8 same-key conflicts, 7 possible updates, 217 lines past review
+8 facts written more than once, 8 same-key conflicts, 7 possible updates, 217 lines past review
 ```
 
 On the Worker, each successful write is one commit in your private repo, with trailers saying who wrote it:
@@ -77,9 +77,9 @@ Node 22.18 or later. The first run downloads the embedding model (about 34 MB) i
 git clone https://github.com/boscofoulsham/mcp-commonplace
 cd mcp-commonplace
 npm ci
-npm run bench               # all four benchmark suites, writes bench/results/latest.md
+npm run bench               # all four suites; rewrites bench/results/latest.md (tracked, so git shows it changed)
 node scripts/demo.ts        # the transcript above
-node src/cli/main.ts consolidate --dir bench/corpus   # the consolidation report, as a dry run
+node src/cli/main.ts consolidate --dir bench/corpus --dense   # the tidy-up report, as a dry run
 ```
 
 To run your own server, see the [Quick start](#quick-start-about-15-minutes) below.
@@ -121,14 +121,14 @@ flowchart LR
   MCP -.-> VEC
 ```
 
-Clients speak OAuth 2.1 with PKCE to the Worker, which is its own authorisation server. GitHub OAuth is used only to learn who you are, once per sign-in. Memory stays in Git: KV holds hashed tokens, grants and registered clients, plus (with hybrid search on) small index manifests. Workers AI and Vectorize are optional; without them the Worker serves lexical search and costs exactly what v1 did.
+Clients speak OAuth 2.1 with PKCE to the Worker, which is its own authorisation server. GitHub OAuth is used only to learn who you are, once per sign-in. Memory stays in Git: KV holds hashed tokens, grants and registered clients. Hybrid search is optional and needs three more bindings (Workers AI, a Vectorize index and a second KV namespace for index manifests); without them the Worker serves lexical search and costs exactly what v1 did. What hybrid search sends to Cloudflare is spelled out in [SECURITY.md](SECURITY.md#v2-hybrid-search-and-consolidation).
 
 ## How v2 search works
 
 ```text
 query ──► BM25F over fact text, heading, file name, aliases, description ─┐
       └─► dense: bge-small-en-v1.5 vectors, cosine ───────────────────────┤
-                                                                          ├─► RRF (k 60) ─► rerank (Worker only) ─► small ranking features ─► results
+                                                                          ├─► RRF (k 60) ─► rerank (Worker, opt-in) ─► small ranking features ─► results
 lines not current on as_of (default today) are filtered out first ──────┘
 ```
 

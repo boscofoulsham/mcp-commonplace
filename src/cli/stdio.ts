@@ -1,11 +1,10 @@
 // Local stdio mode: the same tools as the remote server, backed by the same GitHub repo.
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { buildCorpus } from "../core/retrieval/index.ts";
 import { buildServer } from "../mcp/register.ts";
 import { GitHubStore } from "../store/github.ts";
-import { FileEmbeddingCache, InMemoryVectorIndex, LocalEmbedder } from "../store/index/local.ts";
+import { FileEmbeddingCache, InMemoryVectorIndex, LocalEmbedder, defaultCacheDir } from "../store/index/local.ts";
 import { createOnWrite, syncIndex } from "../store/index/sync.ts";
 import type { Embedder, MemoryStore, RetrievalDoc, ToolContext } from "../core/types.ts";
 
@@ -20,10 +19,6 @@ export interface StdioOptions {
   lexical?: boolean;
   /** Where the model and embedding cache live. Default: $MCP_COMMONPLACE_CACHE or ~/.cache/mcp-commonplace. */
   cacheDir?: string;
-}
-
-function defaultCacheDir(): string {
-  return process.env.MCP_COMMONPLACE_CACHE ?? join(homedir(), ".cache", "mcp-commonplace");
 }
 
 function oneFileDocs(path: string, content: string, version: string): RetrievalDoc[] {

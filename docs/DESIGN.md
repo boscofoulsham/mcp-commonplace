@@ -178,7 +178,7 @@ Shared contracts (`src/types.ts` in markscheme, `src/core/types.ts` in mcp-commo
 ## 6. Limits and costs
 
 - Workers free: 100,000 requests a day, 10 ms CPU per request (network waits do not count), 50 external subrequests per invocation. Memory traffic is a few hundred requests a day; one write costs about 2 GitHub calls; search costs 1.
-- KV free: 100,000 reads and 1,000 writes a day. KV holds only OAuth state: about 6 writes per sign-in and 2 per token refresh, so 8-hour access tokens keep four clients well under 50 writes a day. Memory itself never touches KV.
+- KV free: 100,000 reads and 1,000 writes a day. KV holds only OAuth state: about 6 writes per sign-in and 2 per token refresh, so 8-hour access tokens keep four clients well under 50 writes a day. Memory text never touches KV; with v2 hybrid search on, index manifests (vector ids per path) live in a separate namespace, `INDEX_KV`, so they cannot use up the writes sign-ins need.
 - GitHub API: 5,000 requests an hour per token.
 - Judge: one Haiku-class call per claim or rubric check, cached on disk, so repeat runs on unchanged text cost nothing. Check current API pricing before relying on a cost estimate.
 
@@ -227,9 +227,9 @@ temporal filter (as_of, include_history) and prefix applied to the corpus first
 
 - **Corpus**: `buildCorpus(snapshot, now)` turns a snapshot into `RetrievalDoc`s (one per searchable body line, plus a file-level doc from frontmatter). Built once per snapshot head and cached, so the Worker's CPU budget per request is spent on scoring, not parsing.
 - **Lexical**: BM25 (k1 1.2, b 0.75) over the v1 tokeniser and stemmer, with field weights so a match on a file's name or aliases counts more than one in a fact. v1's alias synonym groups are kept as a query expansion.
-- **Dense**: `Embedder` + `VectorIndex` interfaces. Production: Workers AI `@cf/baai/bge-small-en-v1.5` and Vectorize, keyed `path#lineId@blobsha`. Node (CLI, stdio, tests, benchmark, CI): the same model through transformers.js, with quantised weights, so benchmark numbers describe production closely but not exactly. Embeddings are cached by content hash and only changed lines are re-embedded after a write.
+- **Dense**: `Embedder` + `VectorIndex` interfaces. Production: Workers AI `@cf/baai/bge-small-en-v1.5` and Vectorize. A vector's id is `<path>#<lineId>@<first 12 hex of the hash of the embedded text>` (hashed again to fit Vectorize's 64-byte limit), so editing one line re-embeds only that line. Node (CLI, stdio, tests, benchmark, CI): the same model through transformers.js, with quantised weights, so benchmark numbers describe production closely but not exactly. Embeddings are cached by content hash and only changed lines are re-embedded after a write.
 - **Fusion**: Reciprocal Rank Fusion, `score = sum over channels of 1 / (k + rank)`, k = 60 by default and configurable.
-- **Rerank**: optional cross-encoder (Workers AI `@cf/baai/bge-reranker-base`) over the top fused results; skipped cleanly where unavailable.
+- **Rerank**: optional cross-encoder (Workers AI `@cf/baai/bge-reranker-base`) over the top fused results. Off unless the Worker sets `RERANK = "on"`, because the benchmark runs in Node and cannot measure it; skipped cleanly where unavailable.
 - **Ranking features** (after fusion): provenance (`stated` above `observed` above `inferred`), recency, a penalty for stale lines. Superseded and expired lines never reach this stage unless asked for.
 - **Modes**: `memory_search` takes `mode: "lexical" | "hybrid"` (default hybrid when an embedder exists). `structuredContent` gives each result's per-channel rank and score.
 
@@ -254,7 +254,7 @@ Every number in the README comes from `npm run bench` on the committed corpus, w
 
 ### 7.8 Workers limits
 
-The retrieval code is plain TypeScript with no new runtime dependencies in the Worker bundle. transformers.js is a development dependency, imported only by the Node embedder. Vectorize and Workers AI bindings are optional: a Worker without them serves lexical search exactly as before.
+The retrieval code is plain TypeScript with no new runtime dependencies in the Worker bundle. transformers.js is an optional dependency (npm installs it by default; a failed or skipped install leaves stdio and the CLI on lexical search), imported only by the Node embedder and never bundled into the Worker. The Workers AI, Vectorize and INDEX_KV bindings are optional: a Worker without them serves lexical search exactly as before.
 
 ### 7.9 MCP spec currency (`src/mcp/*`)
 

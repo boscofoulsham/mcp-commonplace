@@ -8,7 +8,8 @@ import { defaultExec, runConsolidate, type ConsolidateIo, type ExecFn } from "..
 import { NOW } from "./fixtures/consolidate/helpers.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/consolidate/repo", import.meta.url));
-const EXPECTED_REPORT = fileURLToPath(new URL("./fixtures/consolidate/expected-report.md", import.meta.url));
+const EXPECTED_PR = fileURLToPath(new URL("./fixtures/consolidate/expected-report.md", import.meta.url));
+const EXPECTED_DRY = fileURLToPath(new URL("./fixtures/consolidate/expected-report-dry-run.md", import.meta.url));
 const BRANCH = "consolidate/2026-12-09";
 
 let tmp: string;
@@ -55,8 +56,9 @@ describe("consolidate CLI: dry run", () => {
   it("prints the report and changes nothing", async () => {
     const before = git(clone, "rev-parse", "HEAD");
     expect(await runConsolidate(["--dir", clone], io())).toBe(0);
-    // The fixture is not a git commit hash in the snapshot, so the version line uses the real head.
-    expect(out).toContain(`(version ${before.slice(0, 7)})`);
+    expect(out).toContain(`(as of commit ${before.slice(0, 7)})`);
+    expect(out).toContain("With --apply, a new branch would change 4 lines in 1 file.");
+    expect(out).not.toContain("This pull request");
     expect(out).toContain("## Duplicates");
     expect(git(clone, "status", "--porcelain")).toBe("");
     expect(git(clone, "branch", "--list")).toBe("* main");
@@ -67,7 +69,7 @@ describe("consolidate CLI: dry run", () => {
     const file = join(tmp, "report.md");
     expect(await runConsolidate(["--dir", clone, "--report", file], io())).toBe(0);
     expect(out).toBe("");
-    const expected = (await readFile(EXPECTED_REPORT, "utf8")).replace("(version local)", `(version ${git(clone, "rev-parse", "HEAD").slice(0, 7)})`);
+    const expected = (await readFile(EXPECTED_DRY, "utf8")).replace("f0f90f0", git(clone, "rev-parse", "HEAD").slice(0, 7));
     expect(await readFile(file, "utf8")).toBe(expected);
     expect(err).toContain(`Report written to ${file}`);
   });
@@ -87,7 +89,8 @@ describe("consolidate CLI: dry run", () => {
   it("works on a folder that is not a git clone", async () => {
     await rm(join(clone, ".git"), { recursive: true });
     expect(await runConsolidate(["--dir", clone], io())).toBe(0);
-    expect(out).toContain("(version local)");
+    expect(out).toContain("I checked 5 files and 15 current facts.\n");
+    expect(out).not.toContain("as of commit");
   });
 });
 
@@ -102,9 +105,10 @@ describe("consolidate CLI: --apply", () => {
     expect(git(clone, "log", "-1", "--format=%s", BRANCH)).toBe("Memory tidy-up 2026-12-09: 4 lines in 1 file");
     expect(git(clone, "log", "-1", "--format=%b", BRANCH)).toContain("areas/snoozly.md:8 removed as a copy of areas/snoozly.md:9");
     const snoozly = await readFile(join(clone, "areas/snoozly.md"), "utf8");
-    expect(snoozly).toContain("until:2026-12-09 superseded_by:L741d351d");
+    expect(snoozly).toContain("until:2026-12-01 superseded_by:L741d351d");
     // The report goes to stdout so a person sees what was committed.
     expect(out).toContain("# Memory tidy-up, 9 December 2026");
+    expect(out).toContain("This pull request changes 4 lines in 1 file.");
     expect(err).toContain(`to branch ${BRANCH}`);
   });
 
@@ -186,7 +190,7 @@ describe("consolidate CLI: --open-pr", () => {
     expect(args.slice(args.indexOf("--base"), args.indexOf("--base") + 2)).toEqual(["--base", "main"]);
     expect(args.slice(args.indexOf("--head"), args.indexOf("--head") + 2)).toEqual(["--head", BRANCH]);
     expect(args[args.indexOf("--title") + 1]).toBe("Memory tidy-up 2026-12-09: 4 lines in 1 file");
-    const expected = (await readFile(EXPECTED_REPORT, "utf8")).replace("(version local)", `(version ${git(clone, "rev-parse", "main").slice(0, 7)})`);
+    const expected = (await readFile(EXPECTED_PR, "utf8")).replace("f0f90f0", git(clone, "rev-parse", "main").slice(0, 7));
     expect(ghCalls[0]?.body).toBe(expected);
     expect(out).toBe("https://github.com/example/memory/pull/7\n");
     // The temporary body file is cleaned up.
@@ -221,6 +225,117 @@ describe("consolidate CLI: --open-pr", () => {
     git(clone, "commit", "-q", "-am", "remove");
     expect(await runConsolidate(["--dir", clone, "--open-pr"], io())).toBe(0);
     expect(ghCalls).toEqual([]);
+  });
+});
+
+describe("consolidate CLI: branch guard", () => {
+  /** A bare remote that already has main, and a clone that has only a work branch (no local main). */
+  async function cloneWithoutMain(): Promise<string> {
+    const remote = join(tmp, "remote.git");
+    git(tmp, "init", "-q", "--bare", "-b", "main", remote);
+    git(clone, "remote", "add", "origin", remote);
+    git(clone, "push", "-q", "origin", "main");
+    git(clone, "checkout", "-q", "-b", "dev");
+    git(clone, "branch", "-D", "main");
+    return remote;
+  }
+
+  it("refuses --branch main --base dev when there is no local main, and leaves the remote main alone", async () => {
+    const remote = await cloneWithoutMain();
+    const mainBefore = git(remote, "rev-parse", "main");
+    expect(await runConsolidate(["--dir", clone, "--open-pr", "--branch", "main", "--base", "dev"], io())).toBe(2);
+    expect(err).toContain("already exists on origin");
+    expect(git(remote, "rev-parse", "main")).toBe(mainBefore);
+    expect(git(clone, "branch", "--list")).toBe("* dev");
+    expect(ghCalls).toEqual([]);
+  });
+
+  it("refuses the remote's default branch even when it is not listed as a branch yet", async () => {
+    const remote = join(tmp, "remote.git");
+    git(tmp, "init", "-q", "--bare", "-b", "main", remote);
+    git(clone, "remote", "add", "origin", remote);
+    git(clone, "push", "-q", "origin", "main");
+    // A remote whose HEAD points at a branch that has no commits yet: --symref names it, --heads does not.
+    const unborn: ExecFn = async (cmd, args, opts) =>
+      cmd === "git" && args[0] === "ls-remote" && args.includes("--symref")
+        ? { code: 0, stdout: "ref: refs/heads/trunk\tHEAD\n", stderr: "" }
+        : fakeExec(cmd, args, opts);
+    expect(await runConsolidate(["--dir", clone, "--apply", "--branch", "trunk"], io({ exec: unborn }))).toBe(2);
+    expect(err).toContain("remote's default branch (trunk)");
+    expect(git(clone, "branch", "--list")).toBe("* main");
+  });
+
+  it("takes the default branch from the clone's record when the remote cannot be asked", async () => {
+    const remote = join(tmp, "remote.git");
+    git(tmp, "init", "-q", "--bare", "-b", "main", remote);
+    git(clone, "remote", "add", "origin", remote);
+    git(clone, "push", "-q", "origin", "main");
+    git(clone, "remote", "set-head", "origin", "main");
+    const offline: ExecFn = async (cmd, args, opts) =>
+      cmd === "git" && args[0] === "ls-remote" ? { code: 128, stdout: "", stderr: "offline" } : fakeExec(cmd, args, opts);
+    // Without --open-pr an unreachable remote is tolerated, but the recorded default is still protected.
+    git(clone, "checkout", "-q", "-b", "dev");
+    git(clone, "branch", "-D", "main");
+    expect(await runConsolidate(["--dir", clone, "--apply", "--branch", "main", "--base", "dev"], io({ exec: offline }))).toBe(2);
+    expect(err).toContain("remote's default branch (main)");
+  });
+
+  it("refuses a branch that exists only on the remote", async () => {
+    const remote = await cloneWithoutMain();
+    git(clone, "push", "-q", "origin", "dev:refs/heads/tidy/taken");
+    expect(await runConsolidate(["--dir", clone, "--open-pr", "--branch", "tidy/taken", "--base", "main"], io())).toBe(2);
+    expect(err).toContain("branch tidy/taken already exists on origin");
+    expect(git(remote, "rev-parse", "tidy/taken")).toBe(git(clone, "rev-parse", "dev"));
+  });
+
+  it.each([["bad..name"], ["has space"], ["-dash"], ["@{-1}"], ["trailing/"], ["a.lock"]])("refuses the invalid branch name %j", async (name) => {
+    expect(await runConsolidate([`--dir=${clone}`, "--apply", `--branch=${name}`], io())).toBe(2);
+    expect(err).toContain("is not a valid new branch name");
+    expect(git(clone, "branch", "--list")).toBe("* main");
+  });
+
+  it("pushes with an explicit refspec", async () => {
+    const remote = join(tmp, "remote.git");
+    git(tmp, "init", "-q", "--bare", "-b", "main", remote);
+    git(clone, "remote", "add", "origin", remote);
+    git(clone, "push", "-q", "origin", "main");
+    const pushes: string[][] = [];
+    const spy: ExecFn = (cmd, args, opts) => {
+      if (cmd === "git" && args[0] === "push") pushes.push(args);
+      return fakeExec(cmd, args, opts);
+    };
+    expect(await runConsolidate(["--dir", clone, "--open-pr"], io({ exec: spy }))).toBe(0);
+    expect(pushes).toEqual([["push", "-u", "origin", `refs/heads/${BRANCH}:refs/heads/${BRANCH}`]]);
+    expect(git(remote, "rev-parse", BRANCH)).toBe(git(clone, "rev-parse", BRANCH));
+  });
+
+  it("stages files as literal paths", async () => {
+    const adds: (Record<string, string | undefined> | undefined)[] = [];
+    const spy: ExecFn = (cmd, args, opts) => {
+      if (cmd === "git" && args[0] === "add") adds.push(opts.env);
+      return fakeExec(cmd, args, opts);
+    };
+    expect(await runConsolidate(["--dir", clone, "--apply"], io({ exec: spy }))).toBe(0);
+    expect(adds).toEqual([{ GIT_LITERAL_PATHSPECS: "1" }]);
+  });
+
+  it("does not let an unreachable origin stop a local --apply, but stops --open-pr", async () => {
+    git(clone, "remote", "add", "origin", join(tmp, "nowhere.git"));
+    expect(await runConsolidate(["--dir", clone, "--apply"], io())).toBe(0);
+    git(clone, "checkout", "-q", "main");
+    git(clone, "branch", "-D", BRANCH);
+    err = "";
+    expect(await runConsolidate(["--dir", clone, "--open-pr"], io())).toBe(1);
+    expect(err).toContain(`could not check origin for branch ${BRANCH}`);
+    expect(git(clone, "branch", "--list")).toBe("* main");
+  });
+});
+
+describe("consolidate CLI: --all", () => {
+  it("lists every finding instead of the summary", async () => {
+    expect(await runConsolidate(["--dir", clone, "--all"], io())).toBe(0);
+    expect(out).toContain("## Past review");
+    expect(out).toContain("  - `areas/old-notes.md:8`");
   });
 });
 
