@@ -2,11 +2,32 @@
 // A short-lived test Worker that exposes three real Cloudflare bindings (Workers AI, Vectorize and a KV namespace)
 // over HTTP, so scripts/live-check/run.ts can drive the repo's own production adapters, reconcile and search code
 // from Node against the real services. It holds no memory data and has no OAuth: every request needs the
-// x-check-token header, set as a secret at deploy time. Deploy it under its own name with its own index and
-// namespace, never in place of an mcp-commonplace Worker, and delete all three when the check is done.
+// x-check-token header, set as a secret at deploy time, and it only runs the two models the repo uses. Deploy it
+// under its own name with its own index and namespace, never in place of an mcp-commonplace Worker, and delete all
+// three when the check is done. With wrangler (any names work; these are the ones used on 9 December 2026):
+//   npx wrangler vectorize create mcp-commonplace-live-check --dimensions=384 --metric=cosine
+//   npx wrangler kv namespace create mcp-commonplace-live-check-INDEX_KV        (note the id it prints)
+//   a wrangler.toml with name = "mcp-commonplace-live-check", main = this file, compatibility_date = "2026-12-01",
+//     [ai] binding = "AI"; [[vectorize]] binding = "VECTORIZE", index_name = "mcp-commonplace-live-check";
+//     [[kv_namespaces]] binding = "INDEX_KV", id = <the id above>
+//   npx wrangler deploy, then npx wrangler secret put CHECK_TOKEN (a long random value)
+//   LIVE_CHECK_URL=https://<its workers.dev host> LIVE_CHECK_TOKEN=<that value> node scripts/live-check/run.ts
+// Afterwards: npx wrangler delete, npx wrangler vectorize delete mcp-commonplace-live-check and
+//   npx wrangler kv namespace delete --namespace-id <the id>.
+const MODELS = new Set(["@cf/baai/bge-small-en-v1.5", "@cf/baai/bge-reranker-base"]);
+
+/** Constant-time comparison, so response timing does not reveal how much of a guessed token was right. */
+function sameToken(given, expected) {
+  if (typeof given !== "string" || given.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
 export default {
   async fetch(request, env) {
-    if (request.method !== "POST" || request.headers.get("x-check-token") !== env.CHECK_TOKEN) {
+    if (!env.CHECK_TOKEN || env.CHECK_TOKEN.length < 32) return new Response("not configured", { status: 500 });
+    if (request.method !== "POST" || !sameToken(request.headers.get("x-check-token"), env.CHECK_TOKEN)) {
       return new Response("not found", { status: 404 });
     }
     const op = new URL(request.url).pathname.slice(1);
@@ -14,7 +35,10 @@ export default {
     const toF32 = (v) => (v ? { ...v, values: new Float32Array(v.values) } : v);
     let out;
     try {
-      if (op === "ai") out = await env.AI.run(a.model, a.inputs);
+      if (op === "ai") {
+        if (!MODELS.has(a.model)) return new Response("model not allowed", { status: 403 });
+        out = await env.AI.run(a.model, a.inputs);
+      }
       else if (op === "vz/query") out = await env.VECTORIZE.query(new Float32Array(a.vector), a.options);
       else if (op === "vz/upsert") out = await env.VECTORIZE.upsert(a.vectors.map(toF32));
       else if (op === "vz/delete") out = await env.VECTORIZE.deleteByIds(a.ids);

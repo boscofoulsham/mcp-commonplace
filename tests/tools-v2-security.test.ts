@@ -407,10 +407,25 @@ describe("whole-file edits may record history but not hide a current fact", () =
       await expectRefused(replace(`${closed}\n`, ""));
       const current = await contentOf("areas/snoozly.md");
       await expectRefused(write(current.replace(`${closed}\n`, "")));
-      // Deleting the planned line too is fine: nothing is left hidden.
+      // Deleting only the planned line would end the old fact on the planned date with nothing in its place.
       const plannedLine = current.split("\n").find((l) => l.includes(EVIL))!;
-      await replace(`${plannedLine}\n`, "");
+      const orphan = await expectRefused(replace(`${plannedLine}\n`, ""));
+      expect(orphan.hint).toMatch(/remove until: and superseded_by:/);
+      // Following the hint in one edit reopens the old line and drops the plan.
+      await replace(`${closed}\n${plannedLine}\n`, `${closed.replace(until, "")}\n`);
       expect(await contentOf("areas/snoozly.md")).not.toContain(EVIL);
+      expect(await launchResults()).toEqual([OLD_ID]);
+    });
+
+    it("lets an agent follow the refusal hint all the way to a new planned change", async () => {
+      const { closed, until } = await planned("2027-03-01");
+      const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches on 1 May 2027." }));
+      expect(err.hint).toMatch(/in one memory_str_replace, delete the planned line .* and remove until: and superseded_by: from/i);
+      const plannedLine = (await contentOf("areas/snoozly.md")).split("\n").find((l) => l.includes(EVIL))!;
+      await replace(`${closed}\n${plannedLine}\n`, `${closed.replace(until, "")}\n`);
+      const out = await call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches on 1 May 2027.", from: "2027-05-01" });
+      expect(out.data).toMatchObject({ superseded: { line_id: OLD_ID, until: "2027-05-01" } });
+      expect(await launchResults()).toEqual([OLD_ID]);
     });
 
     it("refuses stacking plants from one anchor by reopening it between supersedes", async () => {
@@ -434,7 +449,7 @@ describe("whole-file edits may record history but not hide a current fact", () =
       const plannedId = computeLineId(EVIL, TODAY);
       const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", line_id: plannedId, new_line: "[stated] Snoozly launches on 1 June 2027.", from: "2027-06-01" }));
       expect(err.message).toMatch(/is a planned line that starts on 2027-03-01/);
-      expect(err.hint).toMatch(/Delete the planned line/);
+      expect(err.hint).toMatch(/delete this planned line and remove until: and superseded_by: from L/);
     });
 
     it("explains a typo fix on the announcing line, and allows it when the old id is kept", async () => {
@@ -501,6 +516,14 @@ describe("memory_supersede checks a from: written inside new_line", () => {
   it("refuses an impossible date", async () => {
     const err = await expectCodeOf(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches on 9 May 2027. <!-- from:2027-02-31 -->" }), "INVALID_FORMAT");
     expect(err.message).toMatch(/from/);
+    expect(store.commits).toHaveLength(0);
+  });
+});
+
+describe("memory_supersede new_line comments", () => {
+  it("refuses text after the comment, which would otherwise be dropped", async () => {
+    const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches <!-- from:2027-06-01 --> on 1 June 2027." }));
+    expect(err.message).toMatch(/text after its <!-- --> comment/);
     expect(store.commits).toHaveLength(0);
   });
 });

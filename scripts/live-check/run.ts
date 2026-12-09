@@ -4,7 +4,8 @@
 // fictional benchmark ones. Usage:
 //   LIVE_CHECK_URL=https://<test-worker-host> LIVE_CHECK_TOKEN=<token> node scripts/live-check/run.ts [--write-only]
 // Writes bench/results/live-check.json and prints a summary. --write-only reruns only the last step (a write
-// through the production onWrite hook, then searching until Vectorize serves it) and updates that field. What it does not cover: the code runs in Node, not
+// through the production onWrite hook, then searching until Vectorize serves it) and updates that field only,
+// stamping it with its own date. What it does not cover: the code runs in Node, not
 // in workerd, so Workers CPU time and the platform's own subrequest limit are not measured; each binding call is
 // one HTTP request to the test Worker, and reconcile's own meter counts subrequests as the Worker would.
 import { readFile, writeFile } from "node:fs/promises";
@@ -180,10 +181,10 @@ while (Date.now() - writeStart < 600_000) {
 }
 
 const report = {
-  ...earlier,
   date: new Date().toISOString(),
+  ...earlier,
   note: "Production adapters and search code run in Node against real Workers AI, Vectorize and KV through a test Worker; Workers CPU time and the platform subrequest limit are not measured here.",
-  writeThenSearch: { foundAfterMs, timeoutMs: 600_000 },
+  writeThenSearch: { foundAfterMs, timeoutMs: 600_000, date: new Date().toISOString() },
 };
 await writeFile(OUT, `${JSON.stringify(report, null, 2)}\n`);
 process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

@@ -303,6 +303,16 @@ function assertNoSuppression(path: string, before: string, after: string, asOf: 
     });
   }
 
+  // Deleting a planned line must also reopen the line it closed: an until: after today with a superseded_by: whose
+  // line this edit removed would end a true fact on that date with nothing in its place.
+  for (const line of next) {
+    if (!line.supersededBy || !line.until || line.until <= asOf || byId.has(line.supersededBy) || !oldById.has(line.supersededBy)) continue;
+    throw new MemoryError("INVALID_FORMAT", `${path}: this edit removes ${line.supersededBy} but leaves ${line.id} closed on ${line.until} for it.`, {
+      hint: `In the same edit, remove until: and superseded_by: from ${line.id}, so it stays current.`,
+      details: { path, line_id: line.id, until: line.until, superseded_by: line.supersededBy },
+    });
+  }
+
   for (const was of old) {
     if (!isLiveAt(was, asOf)) continue;
     const text = factKey(was.text);
@@ -1037,13 +1047,13 @@ function assertOpen(fact: FactLine, path: string, asOf: string): void {
   const start = fact.from ?? fact.at;
   if (start && start > asOf) {
     throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} is a planned line that starts on ${start}, so it cannot be superseded yet.`, {
-      hint: "Delete the planned line with memory_str_replace, then supersede the current line again with the new from.",
+      hint: `In one memory_str_replace, delete this planned line and remove until: and superseded_by: from ${fact.supersedes ?? "the line it supersedes"}, then supersede that line again with the new from.`,
       details: { path, line_id: fact.id, starts: start },
     });
   }
   if (fact.supersededBy) {
     throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} was already superseded by ${fact.supersededBy}.`, {
-      hint: `Supersede ${fact.supersededBy} instead, once it is current, or delete that planned line first.`,
+      hint: `To change a planned update: in one memory_str_replace, delete the planned line ${fact.supersededBy} and remove until: and superseded_by: from ${fact.id}, then supersede ${fact.id} again.`,
       details: { path, line_id: fact.id, superseded_by: fact.supersededBy },
     });
   }
@@ -1057,6 +1067,13 @@ function assertOpen(fact: FactLine, path: string, asOf: string): void {
 
 /** Parses and checks new_line: a tagged fact without the closing metadata the server owns. */
 function parseNewLine(raw: string, meta: { by: string; at: string }): { line: string; fact: FactLine & { tag: NonNullable<FactLine["tag"]> } } {
+  const open = raw.indexOf("<!--");
+  const close = open === -1 ? -1 : raw.indexOf("-->", open);
+  if (close !== -1 && raw.slice(close + 3).trim() !== "") {
+    throw new MemoryError("INVALID_FORMAT", "new_line has text after its <!-- --> comment, which would be dropped.", {
+      hint: "Put the whole fact before the comment, and the comment (if any) at the very end.",
+    });
+  }
   let line: string;
   try {
     line = normaliseNewFactLine(raw, meta);

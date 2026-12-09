@@ -39,7 +39,7 @@ What the numbers say, including where v2 does not win:
 
 ### Checked on real Cloudflare services
 
-On 9 December 2026 the production adapters, the self-filling index and the search code ran against real Workers AI, Vectorize and KV, through a short-lived test Worker with its own index and namespace (deleted afterwards; no real memory involved). `node scripts/live-check/run.ts` reproduces it and writes [bench/results/live-check.json](bench/results/live-check.json).
+On 9 December 2026 the production adapters, the self-filling index and the search code ran against real Workers AI, Vectorize and KV, through a short-lived test Worker with its own index and namespace (deleted afterwards; no real memory involved). The deploy and delete steps are at the top of `scripts/live-check/proxy-worker.js`; `node scripts/live-check/run.ts` then reproduces the check and writes [bench/results/live-check.json](bench/results/live-check.json).
 
 | Test split, 81 queries | Local benchmark recall@5 / MRR | Live on Cloudflare recall@5 / MRR |
 |---|---|---|
@@ -48,8 +48,8 @@ On 9 December 2026 the production adapters, the self-filling index and the searc
 | Hybrid | 0.667 / 0.626 | 0.679 / 0.639 |
 | Hybrid + rerank | 0.802 / 0.692 | 0.802 / 0.711 |
 
-- **The index fills itself.** From empty, 8 reconcile passes indexed all 41 files and 515 lines, each pass within its 40-subrequest budget (at most 37). Vectorize took about 3 minutes to make the new vectors searchable.
-- **Embeddings match.** Workers AI and the local model agree to a cosine similarity of 0.993 or more on 60 lines (mean 0.996), so the local benchmark stands in fairly for production.
+- **The index fills itself.** From empty, 8 reconcile passes indexed all 41 files (515 entries: 474 lines and one per file), each pass within its 40-subrequest budget (at most 37). Vectorize reported all 515 vectors about 3 minutes after the last pass.
+- **Embeddings match.** Workers AI and the local model agree to a cosine similarity of 0.992 or more on 60 lines (mean 0.996), so the local benchmark stands in fairly for production.
 - **New facts are found by keyword at once, by meaning after about 2 minutes.** A line added with `memory_append` was returned by dense search 117 seconds after the write, the time Vectorize took to apply it.
 - **Not covered:** the code ran in Node and called the bindings over HTTP, so Workers CPU time and the platform's own 50-subrequest limit were not measured; the subrequest counts are the code's own meter. The OAuth and GitHub paths were not part of this check.
 
@@ -151,7 +151,7 @@ lines not current on as_of (default today) are filtered out first ────�
 ```
 
 - **Lexical** is BM25F with field weights (a match on a file's name or alias counts twice a match in a fact; descriptions count half) and v1's alias synonyms, so "CS" finds the customer-support file. It needs no model and is what a Worker without the AI binding serves.
-- **Dense** uses the same model in both places: Workers AI `@cf/baai/bge-small-en-v1.5` on the Worker and its ONNX copy through transformers.js in Node (CLI, stdio, tests, benchmark). One caveat: the Node copy uses quantised weights; on 60 lines its vectors agree with Workers AI's to a cosine similarity of 0.993 or more (see the live check).
+- **Dense** uses the same model in both places: Workers AI `@cf/baai/bge-small-en-v1.5` on the Worker and its ONNX copy through transformers.js in Node (CLI, stdio, tests, benchmark). One caveat: the Node copy uses quantised weights; on 60 lines its vectors agree with Workers AI's to a cosine similarity of 0.992 or more (see the live check).
 - **Fusion** is reciprocal rank fusion, which merges rankings without pretending BM25 scores and cosines are comparable. Ranking features (provenance, recency, a stale penalty) can only reorder results whose fused scores are within about 5% of each other.
 - **Indexing is incremental.** After each write only the changed lines are re-embedded; embeddings are cached by content hash. On the Worker, a fresh deployment fills its own index a few files a minute while it is being searched, so nobody has to run a command. Git is canonical and every index can be thrown away and rebuilt.
 - **Consolidation** (`mcp-commonplace consolidate --dir <clone>`) is a deterministic "sleep-time" pass: duplicates, same-key conflicts, likely updates and lines past review, written up in plain English. No model is used unless you pass `--dense`, which uses the embedding model only to compare lines for similar meaning, never to write text; the report and commit message name it. With `--apply` it commits proposed edits on a new branch cut from the tip of the base branch (HEAD must be at that tip), with `--open-pr` it opens a pull request; it never writes to the base branch.

@@ -18,13 +18,14 @@ const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const NOW = new Date("2026-12-01T12:00:00Z");
 const RUNS = Number(process.argv[2] ?? 40);
 const QUERIES = ["when is the app v2 launch?", "Sleep Coach monthly price", "who handles partnerships", "what did we decide about onboarding"];
+const q = (i: number): string => QUERIES[i % QUERIES.length] ?? "";
 
 const snapshot = await snapshotFromDir(join(ROOT, "bench", "corpus"));
 const files = Object.fromEntries(snapshot.files.map((f) => [f.path, f.content]));
 const search = TOOLS.find((t) => t.name === "memory_search");
 if (!search) throw new Error("no memory_search tool");
 
-const FIRST = Object.keys(files).sort()[0];
+const FIRST = Object.keys(files).sort()[0] ?? "";
 let writes = 0;
 /** A new store; with `changed`, one file gains a line, as after a write. */
 const freshStore = async (changed = true): Promise<InMemoryStore> => {
@@ -45,20 +46,20 @@ async function cpuMs(ctx: ToolContext, query: string): Promise<number> {
 
 const summary = (xs: number[]): string => {
   const s = [...xs].sort((a, b) => a - b);
-  const median = s[Math.floor(s.length / 2)];
-  return `median ${median.toFixed(1)} ms, range ${s[0].toFixed(1)} to ${s[s.length - 1].toFixed(1)} ms`;
+  const at = (i: number): string => (s[i] ?? NaN).toFixed(1);
+  return `median ${at(Math.floor(s.length / 2))} ms, range ${at(0)} to ${at(s.length - 1)} ms`;
 };
 
 // Warm the JIT so the first runs do not count compilation.
-for (let i = 0; i < 10; i++) await cpuMs(ctxFor(await freshStore()), QUERIES[i % QUERIES.length]);
+for (let i = 0; i < 10; i++) await cpuMs(ctxFor(await freshStore()), q(i));
 
 const fresh: number[] = [];
-for (let i = 0; i < RUNS; i++) fresh.push(await cpuMs(ctxFor(await freshStore()), QUERIES[i % QUERIES.length]));
+for (let i = 0; i < RUNS; i++) fresh.push(await cpuMs(ctxFor(await freshStore()), q(i)));
 
 const shared = ctxFor(await freshStore(false));
-await cpuMs(shared, QUERIES[0]);
+await cpuMs(shared, q(0));
 const cached: number[] = [];
-for (let i = 0; i < RUNS; i++) cached.push(await cpuMs(shared, QUERIES[i % QUERIES.length]));
+for (let i = 0; i < RUNS; i++) cached.push(await cpuMs(shared, q(i)));
 
 // A memory_write overwrite of a fictional file just under the 64 KB limit, into a fresh store each time.
 const bigBody = Array.from({ length: 480 }, (_, i) => `- [stated] Snoozly note ${i}: the sleep coach plan reviews bedtime routines weekly with Alex Example. <!-- by:cpu at:2026-11-02 -->`).join("\n");
