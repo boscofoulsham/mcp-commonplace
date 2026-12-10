@@ -19,10 +19,10 @@
 //   many of them as fit its budget. Later searches continue where the last one stopped, and "retrieval:head" is
 //   written only when nothing is left.
 //
-// Workers limits: on the free plan, Workers AI, Vectorize and KV calls count against a limit of 1,000 calls to
-// Cloudflare services per invocation and the GitHub snapshot against 50 external subrequests. The reconcile shares
-// those with the search that scheduled it, and keeps a conservative budget: it counts every binding call it makes
-// against RECONCILE_SUBREQUEST_BUDGET (40) and never goes past it. Before each
+// Workers limits: the free plan allows 50 subrequests and 1,000 calls to Cloudflare's own services per invocation.
+// Cloudflare's page does not say which of the two Workers AI and Vectorize calls count against, so the reconcile
+// counts every binding call it makes against RECONCILE_SUBREQUEST_BUDGET (40), which stays under 50 either way,
+// leaving room for the search that scheduled it. Before each
 // file it checks the worst case for that file (pathSyncCost) still fits, and embeds at most RECONCILE_MAX_DOCS new
 // lines per pass; a file with more is split across passes. Embedding is batched 100 texts per AI call (the model's
 // documented maximum). A file that fails is recorded under "idx-failed:<path>" with a count and the head; after

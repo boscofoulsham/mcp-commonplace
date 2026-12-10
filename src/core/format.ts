@@ -149,7 +149,7 @@ function malformedMeta(comment: string): { field: StrictField | "key"; value: st
         field,
         value,
         problem: value ? `${field}:${value} is not a valid line id` : `${field}: has no value`,
-        hint: `Write ${field}: as a line id: L, then 4 to 16 lowercase letters or digits, optionally with one suffix from -2 to -9999, e.g. ${field}:L6c1d2885 or ${field}:L6c1d2885-2. ${notMeta}`,
+        hint: `Write ${field}: as a line id: L, then 4 to 16 lowercase letters or digits, optionally with a suffix of a hyphen and 1 to 4 digits, e.g. ${field}:L6c1d2885 or ${field}:L6c1d2885-2. ${notMeta}`,
       };
     }
     if (DATE_VALUE.test(value) && isIsoDate(value)) continue;

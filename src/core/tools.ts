@@ -201,11 +201,12 @@ function insertFacts(body: string, newLines: string[]): string {
  */
 function prepareContent(ctx: ToolContext, path: string, content: string): { text: string; fm: Frontmatter } {
   assertSize(path, content);
-  // A lone carriage return renders as a line break in most viewers but is not one to the parser, so a second line
-  // could hide inside the first. Line endings must be \n or \r\n.
-  if (/\r(?!\n)/.test(content)) {
-    throw new MemoryError("INVALID_FORMAT", `${path}: content has a carriage return that is not followed by a line feed.`, {
-      hint: "End lines with \\n (or \\r\\n).",
+  // A lone carriage return, and the Unicode line and paragraph separators, NEL, vertical tab and form feed, can show
+  // as a line break in some viewers but are not one to the parser, so a second line could seem to hide inside the
+  // first. Line endings must be \n or \r\n.
+  if (/\r(?!\n)|[\u0085\u2028\u2029\v\f]/.test(content)) {
+    throw new MemoryError("INVALID_FORMAT", `${path}: content has a line-break character other than \\n or \\r\\n (a lone carriage return, U+2028, U+2029, NEL, vertical tab or form feed).`, {
+      hint: "End lines with \\n (or \\r\\n), and remove other line-break characters.",
     });
   }
   const parsed = parseMemoryFile(content, { strict: true });
