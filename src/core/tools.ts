@@ -9,7 +9,9 @@ import {
   LINE_BREAK_CHARS,
   droppedCommentWords,
   DROPPED_WORDS_HINT,
+  FENCE,
   frontmatterProblem,
+  type FrontmatterProblem,
   ODD_LINE_BREAK,
   normaliseKey,
   normaliseNewFactLine,
@@ -211,25 +213,31 @@ function assertStorable(path: string, text: string): void {
   });
 }
 
+/** Body lines outside fenced code blocks (the only lines the reader can take as facts), with their 0-based index. */
+function factCandidateLines(text: string): Array<{ line: string; index: number }> {
+  const lines = text.split("\n");
+  const out: Array<{ line: string; index: number }> = [];
+  let inFence = false;
+  for (let i = bodyStartLine(text) - 1; i < lines.length; i++) {
+    const line = (lines[i] ?? "").replace(/\r$/, "");
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (!inFence) out.push({ line, index: i });
+  }
+  return out;
+}
+
 /**
  * New fact lines in a whole-file write (lines the old file did not have) must keep all their words when read back:
  * a metadata comment holding other words, or text between two comments, would drop out of the fact. Lines already in
  * the file are left as they are, so existing files stay editable.
  */
-/** A fenced code block opens or closes on this line (as the reader sees it: fenced lines are never facts). */
-const FENCE_LINE = /^\s{0,3}(```|~~~)/;
-
 function assertNewLinesKeepWords(path: string, before: string, text: string): void {
-  const old = new Set(before.split(/\r?\n/));
-  const lines = text.split("\n");
-  let inFence = false;
-  for (let i = bodyStartLine(text) - 1; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (FENCE_LINE.test(line)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence || old.has(line)) continue;
+  const old = new Set(factCandidateLines(before).map(({ line }) => line));
+  for (const { line, index: i } of factCandidateLines(text)) {
+    if (old.has(line)) continue;
     const dropped = droppedCommentWords(line);
     if (dropped) {
       throw new MemoryError("INVALID_FORMAT", `${path}: line ${i + 1} has words its metadata comment would drop: "${dropped.slice(0, 80)}".`, {
@@ -237,6 +245,41 @@ function assertNewLinesKeepWords(path: string, before: string, text: string): vo
         details: { path, line: i + 1 },
       });
     }
+  }
+}
+
+/** The refusal for a frontmatter problem: what would be dropped or rewritten, and how to write it instead. */
+function frontmatterError(path: string, p: FrontmatterProblem): MemoryError {
+  const field = JSON.stringify(p.field).slice(1, -1);
+  const where = p.field === "" ? "frontmatter" : `frontmatter ${field}`;
+  const details = { path, field: p.field };
+  switch (p.problem) {
+    case "line break":
+      return new MemoryError("INVALID_FORMAT", `${path}: ${where} has a line break.`, {
+        hint: "Write frontmatter keys and values on one line, with no line-break characters or escapes such as \\n or \\u2028.",
+        details,
+      });
+    case "comment":
+      return new MemoryError("INVALID_FORMAT", `${path}: ${where} has a YAML comment, which would not be kept.`, {
+        hint: "Remove # comments from the frontmatter; put the note in the description or the body.",
+        details,
+      });
+    case "not a date":
+      return new MemoryError("INVALID_FORMAT", `${path}: frontmatter review_after is not a date.`, { hint: "Write review_after as YYYY-MM-DD, e.g. 2027-03-01.", details });
+    case "rewritten":
+      return new MemoryError("INVALID_FORMAT", `${path}: ${where} would be stored as ${p.stored}, not ${p.written}.`, {
+        hint: `Quote it ("${p.written}") to keep it as text, or write ${p.stored}.`,
+        details,
+      });
+    default:
+      return new MemoryError(
+        "INVALID_FORMAT",
+        p.field === "" ? `${path}: frontmatter is not a set of key: value fields.` : `${path}: ${where} is not plain text, a number, a date, a list or a map.`,
+        {
+          hint: "Write frontmatter as key: value lines of plain text, numbers, dates, lists or maps, without YAML tags such as !!binary or !!str. name, description and review_after take one value; aliases and sources take one value or a list of them.",
+          details,
+        },
+      );
   }
 }
 
@@ -274,16 +317,7 @@ function prepareContent(ctx: ToolContext, path: string, content: string): { text
   // YAML escapes ("\u2028", "\n"), block scalars and tags (!!binary) can turn into something other than the plain
   // one-line text that was sent: frontmatter keys and values must be plain, single-line values.
   const fmProblem = frontmatterProblem(content);
-  if (fmProblem) {
-    const lineBreak = fmProblem.problem === "line break";
-    const what = fmProblem.field === "" ? "frontmatter is not a set of key: value fields" : `frontmatter ${JSON.stringify(fmProblem.field).slice(1, -1)} ${lineBreak ? "has a line break" : "is not plain text, a number, a date, a list or a map"}`;
-    throw new MemoryError("INVALID_FORMAT", `${path}: ${what}.`, {
-      hint: lineBreak
-        ? "Write frontmatter keys and values on one line, with no line-break characters or escapes such as \\n or \\u2028."
-        : "Write frontmatter as key: value lines of plain text, numbers, dates, lists or maps, without YAML tags such as !!binary. name, description and review_after take one value; aliases and sources take one value or a list of them.",
-      details: { path, field: fmProblem.field },
-    });
-  }
+  if (fmProblem) throw frontmatterError(path, fmProblem);
   if (!fm.name) fm.name = slugOf(path);
   if (!fm.description) fm.description = DEFAULT_DESCRIPTION;
   fm.updated = today(ctx);
@@ -1328,6 +1362,15 @@ const memorySupersede = defineTool({
         throw new MemoryError("INVALID_FORMAT", `${path} already has this fact, written today (${newId}).`, {
           hint: `If ${newId} is the current value there is nothing to supersede; otherwise supersede it rather than writing it again.`,
           details: { path, line_id: newId },
+        });
+      }
+
+      // The old line is rewritten from its fields alone: refuse rather than lose words its comment holds.
+      const lost = droppedCommentWords(old.raw);
+      if (lost) {
+        throw new MemoryError("INVALID_FORMAT", `${path} line ${old.line} has words in its metadata comment that superseding would drop: "${lost.slice(0, 80)}".`, {
+          hint: `${DROPPED_WORDS_HINT} Move them into the fact with memory_str_replace first, then supersede.`,
+          details: { path, line: old.line },
         });
       }
 

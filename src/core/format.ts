@@ -22,7 +22,7 @@ function trailingComment(text: string): { index: number; body: string } | null {
   return { index: open, body: text.slice(open + 4, end.length - 3) };
 }
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
-const FENCE = /^\s{0,3}(```|~~~)/;
+export const FENCE = /^\s{0,3}(```|~~~)/;
 
 export function emptyFrontmatter(): Frontmatter {
   return { name: "", description: "", aliases: [], sources: [], extra: {} };
@@ -412,25 +412,38 @@ export function droppedCommentWords(line: string): string | null {
   return leftover || null;
 }
 
+export type FrontmatterProblem =
+  | { field: string; problem: "not plain" | "line break" | "comment" | "not a date" }
+  | { field: string; problem: "rewritten"; written: string; stored: string };
+
 /**
- * Problems with the frontmatter as YAML parses it, before it is mapped to known fields (where a list or map in
- * name or description, or a map in aliases, would be dropped silently): the block must be a map of plain values;
- * name, description, updated and review_after must be single values and aliases and sources single values or lists
- * of them; any value must be plain text, a number, true or false, null, a date, a list or a plain map (a YAML tag
- * such as !!binary decodes to something the privacy filter cannot read); no key may be __proto__; and no key or
- * value may hold a line-break character. field is "" when the block as a whole is not a map.
+ * Problems with the frontmatter as written, which the server would otherwise drop or rewrite when it stores the
+ * file: the block must be a map of plain values; name, description, updated and review_after must be single values
+ * (review_after a YYYY-MM-DD date) and aliases and sources single values or lists of them; any value must be plain
+ * text, a number, true or false, null, a list or a plain map, with no YAML tag (such as !!binary, which decodes to
+ * something the privacy filter cannot read); a number or true/false must be written as it would be stored (1.10 or
+ * 0x1F would come back as 1.1 or 31); no YAML comments, which are not kept; no __proto__ key; and no line-break
+ * character in a key or value. field is "" when the problem is with the block as a whole.
  */
-export function frontmatterProblem(text: string): { field: string; problem: "not plain" | "line break" } | null {
+export function frontmatterProblem(text: string): FrontmatterProblem | null {
   const { yaml } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
   if (yaml === null) return null;
-  let data: unknown;
+  let doc: YAML.Document.Parsed;
   try {
-    data = YAML.parse(yaml);
+    doc = YAML.parseDocument(yaml);
   } catch {
     return null; // the strict parse reports it
   }
+  if (doc.errors.length > 0) return null; // the strict parse reports it
+  if (typeof doc.commentBefore === "string" || typeof doc.comment === "string") return { field: "", problem: "comment" };
+  const data: unknown = doc.toJS();
   if (data === null || data === undefined) return null;
-  if (!isPlainMap(data)) return { field: "", problem: "not plain" };
+  if (!isPlainMap(data) || !YAML.isMap(doc.contents)) return { field: "", problem: "not plain" };
+  for (const pair of doc.contents.items) {
+    const field = YAML.isScalar(pair.key) ? String(pair.key.value) : "";
+    const p = nodeProblem(pair.key) ?? nodeProblem(pair.value);
+    if (p) return { field, ...p };
+  }
   const isSingle = (v: unknown): boolean =>
     v === null || v === undefined || typeof v === "string" || typeof v === "number" || typeof v === "boolean" || v instanceof Date;
   const visit = (v: unknown): "not plain" | "line break" | null => {
@@ -463,8 +476,38 @@ export function frontmatterProblem(text: string): { field: string; problem: "not
     const list = field === "aliases" || field === "sources";
     if (single && !isSingle(value)) return { field, problem: "not plain" };
     if (list && !isSingle(value) && !(Array.isArray(value) && value.every(isSingle))) return { field, problem: "not plain" };
+    if (field === "review_after" && value !== null && value !== undefined && value !== "" && !(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value))) {
+      return { field, problem: "not a date" };
+    }
   }
   return null;
+}
+
+/** A tag, a comment, or a number or true/false the server would store differently, anywhere in this YAML node. */
+function nodeProblem(node: unknown): Omit<Extract<FrontmatterProblem, { problem: "rewritten" }>, "field"> | { problem: "not plain" | "comment" } | null {
+  if (node === null || node === undefined) return null;
+  let found: ReturnType<typeof nodeProblem> = null;
+  YAML.visit(node as YAML.Node, (_key, n) => {
+    if (!YAML.isNode(n)) return undefined;
+    if (n.tag) {
+      found = { problem: "not plain" };
+      return YAML.visit.BREAK;
+    }
+    if (typeof n.commentBefore === "string" || typeof n.comment === "string") {
+      found = { problem: "comment" };
+      return YAML.visit.BREAK;
+    }
+    if (YAML.isScalar(n) && (typeof n.value === "number" || typeof n.value === "boolean")) {
+      const written = (n.source ?? "").trim();
+      const stored = String(n.value);
+      if (written !== stored) {
+        found = { problem: "rewritten", written, stored };
+        return YAML.visit.BREAK;
+      }
+    }
+    return undefined;
+  });
+  return found;
 }
 
 function isPlainMap(v: unknown): v is Record<string, unknown> {
