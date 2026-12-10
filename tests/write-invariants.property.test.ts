@@ -158,6 +158,13 @@ async function runSeed(seed: number, runs: number): Promise<string[]> {
       if (fromOther.length > 0) lines.splice(pick(facts.length > 0 ? facts : [lines.length]), 0, pick(fromOther));
     } else if (r < 0.55) {
       lines = lines.map((l) => (l.startsWith("description:") ? "description: Edited description." : l));
+    } else if (r < 0.65) {
+      // Re-key one half of a planned change, keeping its until:, supersedes: and superseded_by:.
+      const linked = lines.map((l, i) => (/supersedes:|superseded_by:/.test(l) ? i : -1)).filter((i) => i >= 0);
+      if (linked.length > 0) {
+        const i = pick(linked);
+        lines[i] = setField(lines[i] as string, "key", pick(KEYS));
+      }
     }
     const text = lines.join("\n");
     return rnd() < 0.15 ? text.replace(/\n/g, "\r\n") : text;
