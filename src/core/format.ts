@@ -390,19 +390,19 @@ const TAG_HINT =
   'Start each line with a provenance tag: [stated] (the user said it), [inferred] (you concluded it) or [observed] (from evidence such as tests or outcomes), e.g. "- [stated] Alex Example prefers morning meetings."';
 
 /**
- * Normalises a new fact line for append: accepts "- [stated] x" or "[stated] x", adds the bullet and
- * fills in missing "by:"/"at:" metadata. Throws INVALID_FORMAT for missing tags, newlines, over-long lines or a
- * malformed id, supersedes, superseded_by, at, from or until in the comment as sent or as stored.
- */
-/**
- * Characters that some viewers show as a line break: \n, \r, NEL, the Unicode line and paragraph separators,
- * vertical tab and form feed. A single fact line or a description must hold none of them.
+ * Characters that some viewers or tools treat as a line break: \n, \r, NEL, the Unicode line and paragraph
+ * separators, vertical tab, form feed, U+001C to U+001E and NUL. A single fact line or a description must hold none.
  */
 const BREAKS = "\\u0085\\u2028\\u2029\\v\\f\\x1c-\\x1e\\0";
 export const LINE_BREAK_CHARS = new RegExp(`[\\r\\n${BREAKS}]`);
 /** In whole-file content, where \n and \r\n end lines: any other line-break character. */
 export const ODD_LINE_BREAK = new RegExp(`\\r(?!\\n)|[${BREAKS}]`);
 
+/**
+ * Normalises a new fact line for append: accepts "- [stated] x" or "[stated] x", adds the bullet and
+ * fills in missing "by:"/"at:" metadata. Throws INVALID_FORMAT for missing tags, newlines, over-long lines or a
+ * malformed id, supersedes, superseded_by, at, from or until in the comment as sent or as stored.
+ */
 export function normaliseNewFactLine(raw: string, meta: { by: string; at: string }): string {
   if (typeof raw !== "string") throw new MemoryError("INVALID_FORMAT", "A fact line must be a string.", { hint: TAG_HINT });
   if (LINE_BREAK_CHARS.test(raw)) {
@@ -439,6 +439,13 @@ export function normaliseNewFactLine(raw: string, meta: { by: string; at: string
   // comment runs to the one the server appends, so it would be read as metadata once stored.
   const stored = trailingComment(out);
   if (stored) assertMetaGrammar(stored.body);
+  // Read back as stored, the line must give the same fact text: a <!-- --> comment inside the text would be read as
+  // the start of the metadata once the server appends its own comment, and its words would drop out.
+  if (parseFactLine(out, 1)?.text !== fact.text) {
+    throw new MemoryError("INVALID_FORMAT", "A <!-- --> comment inside the fact would be read as metadata once stored, and its words would be lost.", {
+      hint: "Remove the comment, or put its words in the fact; keep a <!-- --> comment only at the end, for metadata fields.",
+    });
+  }
   if (out.length > LIMITS.maxLineChars) {
     throw new MemoryError("INVALID_FORMAT", `The fact line is longer than ${LIMITS.maxLineChars} characters.`, {
       hint: "Keep one short fact per line; split long notes into several facts.",

@@ -122,19 +122,20 @@ describe("memory_append refuses history and ids, which memory_supersede owns", (
 
   it("refuses metadata smuggled in the text, which would surface once the server adds its comment", async () => {
     const until = await expectRefused(append("[stated] Beta <!-- until:2026-06-01 --> is open."));
-    expect(until.details).toMatchObject({ fields: ["until"] });
+    // The comment inside the text would become the stored line's metadata; refused before anything is written.
+    expect(until.message).toMatch(/comment inside the fact|until/);
     await expectRefused(append(`[stated] Logo <!-- id:Lcafe0003 --> changed.`));
     const at = await expectRefused(append("[stated] Beta <!-- at:2027-01-05 --> is open."));
     // Once the server adds its own at:, the stored comment would hold two; either refusal names the field.
     expect(at.message).toMatch(/at:/);
     const from = await expectRefused(append("[stated] Beta <!-- from:2027-01-05 --> is open."));
-    expect(from.message).toContain("after today");
+    expect(from.message).toMatch(/after today|comment inside the fact/);
     expect(store.commits).toHaveLength(0);
   });
 
-  it("runs the key check on a key smuggled in the text", async () => {
-    const out = await append(`[stated] Snoozly launches <!-- key:${KEY} --> on 1 May 2027.`);
-    expect(out.data).toMatchObject({ appended: [], needs_supersede: [{ index: 0, key: KEY, current_line_id: OLD_ID }] });
+  it("refuses a key smuggled in the text, whose following words would be lost once stored", async () => {
+    const err = await expectRefused(append(`[stated] Snoozly launches <!-- key:${KEY} --> on 1 May 2027.`));
+    expect(err.message).toMatch(/comment inside the fact would be read as metadata/);
     expect(store.commits).toHaveLength(0);
   });
 });
@@ -874,8 +875,23 @@ describe("the server never stores a file its own next write would refuse", () =>
     await expectRefused(append("[stated] Snoozly runs a pilot. <!-- by:--> at:2026-12-09 -->"));
     const err = await expectRefused(append("[stated] Snoozly runs a pilot. <!-- key:snoozly.pilot and more -->"));
     expect(err.message).toMatch(/would be dropped/);
-    // A comment that is not metadata stays part of the fact text.
-    const out = await append("[stated] Snoozly runs a pilot. <!-- see the board notes -->");
-    expect(out.text).not.toMatch(/INVALID/);
+    // A comment that is not metadata would be read as the start of the metadata once stored, so its words would be
+    // lost: refused, in append and in supersede.
+    const plain = await expectRefused(append("[stated] Snoozly runs a pilot. <!-- see the board notes -->"));
+    expect(plain.message).toMatch(/comment inside the fact/);
+    await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches in May. <!-- note -->" }));
+    expect(store.commits).toHaveLength(0);
   });
 });
+
+describe("memory_str_replace scans what is stored, not only what is sent", () => {
+  it("refuses a card number or token decoded from a YAML escape, folded scalar or continuation line", async () => {
+    const forms = ['x: "\\x34111 1111 1111 1111"', "x: >-\n  4111 1111\n  1111 1111", 'x: "ghp_\\x41aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"'];
+    for (const fm of forms) {
+      await store.seed({ "areas/fm.md": "---\nname: fm\nx: placeholder\n---\n- [stated] Snoozly runs a pilot.\n" });
+      const version = (await store.get("areas/fm.md"))!.version;
+      await expectCodeOf(call("memory_str_replace", { path: "areas/fm.md", old: "x: placeholder", new: fm, version }), "PRIVACY_REFUSED");
+    }
+  });
+});
+

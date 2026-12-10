@@ -194,6 +194,28 @@ function insertFacts(body: string, newLines: string[]): string {
 }
 
 /**
+ * The last check before any write is stored: the serialised file must hold no line-break character other than \n and
+ * \r\n, wherever it came from (a fact, a frontmatter key or value, a YAML escape). So the server never stores a file
+ * its own next write would refuse.
+ */
+function assertStorable(path: string, text: string): void {
+  const at = oddBreakAt(text);
+  if (!at) return;
+  const { line, code } = at;
+  throw new MemoryError("INVALID_FORMAT", `${path}: the stored file would have ${code} on line ${line}, a line-break character other than \\n or \\r\\n.`, {
+    hint: "Write frontmatter keys and values and fact lines on one line each, with no line-break characters or escapes such as \\n or \\u2028.",
+    details: { path, line, char: code },
+  });
+}
+
+/** Where the first line-break character other than \n or \r\n is: its line number and code point, or null. */
+function oddBreakAt(text: string): { line: number; code: string } | null {
+  const odd = ODD_LINE_BREAK.exec(text);
+  if (!odd) return null;
+  return { line: text.slice(0, odd.index).split("\n").length, code: `U+${(odd[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}` };
+}
+
+/**
  * Parses, validates and stamps a full file for memory_write and memory_str_replace. Whole-file
  * writes may carry history (until, supersedes, superseded_by), explicit ids and past dates, and no
  * key check runs, because a caller rewriting a file may be recording its history. They may not use
@@ -201,31 +223,14 @@ function insertFacts(body: string, newLines: string[]): string {
  * result. memory_append, the everyday path, refuses server-owned metadata outright (see
  * prepareAppendLine).
  */
-/**
- * The last check before any write is stored: the serialised file must hold no line-break character other than \n and
- * \r\n, wherever it came from (a fact, a frontmatter key or value, a YAML escape). So the server never stores a file
- * its own next write would refuse.
- */
-function assertStorable(path: string, text: string): void {
-  const odd = ODD_LINE_BREAK.exec(text);
-  if (!odd) return;
-  const line = text.slice(0, odd.index).split("\n").length;
-  const code = `U+${(odd[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
-  throw new MemoryError("INVALID_FORMAT", `${path}: the stored file would have ${code} on line ${line}, a line-break character other than \\n or \\r\\n.`, {
-    hint: "Write frontmatter keys and values and fact lines on one line each, with no line-break characters or escapes such as \\n or \\u2028.",
-    details: { path, line, char: code },
-  });
-}
-
 function prepareContent(ctx: ToolContext, path: string, content: string): { text: string; fm: Frontmatter } {
   assertSize(path, content);
   // A lone carriage return, and the Unicode line and paragraph separators, NEL, vertical tab and form feed, can show
   // as a line break in some viewers but are not one to the parser, so a second line could seem to hide inside the
   // first. Line endings must be \n or \r\n.
-  const odd = ODD_LINE_BREAK.exec(content);
+  const odd = oddBreakAt(content);
   if (odd) {
-    const line = content.slice(0, odd.index).split("\n").length;
-    const code = `U+${(odd[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
+    const { line, code } = odd;
     throw new MemoryError("INVALID_FORMAT", `${path}: line ${line} has ${code}, a line-break character other than \\n or \\r\\n.`, {
       hint: "End lines with \\n (or \\r\\n), and remove other line-break characters (a lone carriage return, U+2028, U+2029, NEL, vertical tab, form feed, U+001C to U+001E or NUL).",
       details: { path, line, char: code },
@@ -236,7 +241,7 @@ function prepareContent(ctx: ToolContext, path: string, content: string): { text
   const fm = parsed.frontmatter;
   // YAML escapes ("\u2028", "\n") or block scalars can put a line break into a frontmatter value after the raw-text
   // check above; frontmatter values must be single lines, as memory_append requires of a description.
-  const values: Array<[string, unknown]> = [["name", fm.name], ["description", fm.description], ...fm.aliases.map((a): [string, unknown] => ["aliases", a]), ...fm.sources.map((s): [string, unknown] => ["sources", s]), ...Object.entries(fm.extra)];
+  const values: Array<[string, unknown]> = [["name", fm.name], ["description", fm.description], ...(fm.review_after ? [["review_after", fm.review_after] as [string, unknown]] : []), ...fm.aliases.map((a): [string, unknown] => ["aliases", a]), ...fm.sources.map((s): [string, unknown] => ["sources", s]), ...Object.entries(fm.extra)];
   const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
   for (const [field, value] of values) {
     if (strings(value).some((s) => LINE_BREAK_CHARS.test(s))) {
@@ -1100,6 +1105,11 @@ const memoryStrReplace = defineTool({
     const lineStart = replaced.lastIndexOf("\n", index - 1) + 1;
     const lineEnd = replaced.indexOf("\n", index + input.new.length);
     assertNoPrivateData(replaced.slice(lineStart, lineEnd === -1 ? replaced.length : lineEnd), { path });
+    // And every line of the file as it will be stored that the old file did not have: YAML escapes, folded scalars
+    // and continuation lines are decoded when the file is serialised, so the raw edit alone can miss what is stored.
+    const oldLines = new Set(file.content.split(/\r?\n/));
+    const added = text.split("\n").filter((l) => !oldLines.has(l));
+    if (added.length > 0) assertNoPrivateData(added.join("\n"), { path });
     let saved: StoredFile;
     try {
       saved = await ctx.store.put(path, text, input.version, commitInfo("memory_str_replace", ctx));
