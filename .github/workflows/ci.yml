@@ -21,7 +21,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
+      # Checks the optional @huggingface/transformers installed, retrying npm ci if npm skipped it silently.
+      - name: Install dependencies, including the optional model package
+        run: bash scripts/ci-install.sh
       # The real-model embedder test downloads bge-small-en-v1.5 (about 34 MB) once; cache it.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -51,17 +53,9 @@ jobs:
         with:
           node-version: 22.x
           cache: npm
-      # npm skips an optional dependency silently when its install fails (onnxruntime-node fetches a binary), and
-      # the benchmark then fails on the reranker. Check it installed, and retry before failing the job.
+      # Checks the optional @huggingface/transformers installed, retrying npm ci if npm skipped it silently.
       - name: Install dependencies, including the optional model package
-        run: |
-          for attempt in 1 2 3; do
-            npm ci
-            if node -e "import('@huggingface/transformers').then(() => process.exit(0), () => process.exit(1))"; then exit 0; fi
-            echo "::warning::npm ci skipped the optional @huggingface/transformers (attempt $attempt of 3); retrying"
-          done
-          echo "::error::the optional @huggingface/transformers did not install after 3 attempts"
-          exit 1
+        run: bash scripts/ci-install.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .cache
@@ -86,17 +80,9 @@ jobs:
         with:
           node-version: 22.x
           cache: npm
-      # npm skips an optional dependency silently when its install fails (onnxruntime-node fetches a binary), and
-      # the benchmark then fails on the reranker. Check it installed, and retry before failing the job.
+      # Checks the optional @huggingface/transformers installed, retrying npm ci if npm skipped it silently.
       - name: Install dependencies, including the optional model package
-        run: |
-          for attempt in 1 2 3; do
-            npm ci
-            if node -e "import('@huggingface/transformers').then(() => process.exit(0), () => process.exit(1))"; then exit 0; fi
-            echo "::warning::npm ci skipped the optional @huggingface/transformers (attempt $attempt of 3); retrying"
-          done
-          echo "::error::the optional @huggingface/transformers did not install after 3 attempts"
-          exit 1
+        run: bash scripts/ci-install.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .cache

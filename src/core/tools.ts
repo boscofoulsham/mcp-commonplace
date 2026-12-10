@@ -216,12 +216,20 @@ function assertStorable(path: string, text: string): void {
  * a metadata comment holding other words, or text between two comments, would drop out of the fact. Lines already in
  * the file are left as they are, so existing files stay editable.
  */
+/** A fenced code block opens or closes on this line (as the reader sees it: fenced lines are never facts). */
+const FENCE_LINE = /^\s{0,3}(```|~~~)/;
+
 function assertNewLinesKeepWords(path: string, before: string, text: string): void {
   const old = new Set(before.split(/\r?\n/));
   const lines = text.split("\n");
-  for (let i = 0; i < lines.length; i++) {
+  let inFence = false;
+  for (let i = bodyStartLine(text) - 1; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    if (old.has(line)) continue;
+    if (FENCE_LINE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || old.has(line)) continue;
     const dropped = droppedCommentWords(line);
     if (dropped) {
       throw new MemoryError("INVALID_FORMAT", `${path}: line ${i + 1} has words its metadata comment would drop: "${dropped.slice(0, 80)}".`, {
@@ -265,13 +273,14 @@ function prepareContent(ctx: ToolContext, path: string, content: string): { text
   const fm = parsed.frontmatter;
   // YAML escapes ("\u2028", "\n"), block scalars and tags (!!binary) can turn into something other than the plain
   // one-line text that was sent: frontmatter keys and values must be plain, single-line values.
-  const fmProblem = frontmatterProblem(fm);
+  const fmProblem = frontmatterProblem(content);
   if (fmProblem) {
     const lineBreak = fmProblem.problem === "line break";
-    throw new MemoryError("INVALID_FORMAT", `${path}: frontmatter ${JSON.stringify(fmProblem.field).slice(1, -1)} ${lineBreak ? "has a line break" : "is not plain text, a number, a date or a list"}.`, {
+    const what = fmProblem.field === "" ? "frontmatter is not a set of key: value fields" : `frontmatter ${JSON.stringify(fmProblem.field).slice(1, -1)} ${lineBreak ? "has a line break" : "is not plain text, a number, a date, a list or a map"}`;
+    throw new MemoryError("INVALID_FORMAT", `${path}: ${what}.`, {
       hint: lineBreak
         ? "Write frontmatter keys and values on one line, with no line-break characters or escapes such as \\n or \\u2028."
-        : "Write frontmatter values as plain text, numbers, dates or lists, without YAML tags such as !!binary.",
+        : "Write frontmatter as key: value lines of plain text, numbers, dates, lists or maps, without YAML tags such as !!binary. name, description and review_after take one value; aliases and sources take one value or a list of them.",
       details: { path, field: fmProblem.field },
     });
   }

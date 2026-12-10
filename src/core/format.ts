@@ -103,6 +103,8 @@ const META_PATTERNS: Record<keyof FactMeta, RegExp> = {
   superseded_by: /(?:^|\s)superseded_by:\s*(L[0-9a-z]{4,16}(?:-\d{1,4})?)(?![\w-])/,
 };
 export const META_KEYS = Object.keys(META_PATTERNS) as (keyof FactMeta)[];
+/** Every "field:value" token whose field is one the reader knows; built from META_KEYS so the two cannot drift. */
+const META_FIELD_TOKENS = new RegExp(`(?:^|\\s)(?:${META_KEYS.join("|")}):\\s*\\S*`, "g");
 
 function parseMeta(comment: string): FactMeta {
   const out: FactMeta = {};
@@ -406,52 +408,69 @@ export function droppedCommentWords(line: string): string | null {
   const comment = trailingComment(trimmed);
   const fact = parseFactLine(trimmed, 1);
   if (!comment || !fact || fact.text.includes("<!--")) return null;
-  const leftover = comment.body.replace(/(?:^|\s)(?:by|at|id|key|from|until|supersedes|superseded_by|src):\s*\S*/g, " ").trim();
+  const leftover = comment.body.replace(META_FIELD_TOKENS, " ").trim();
   return leftover || null;
 }
 
 /**
- * Problems with frontmatter values that the serialiser would rewrite or that could hide a line: a value that is not
- * plain text, a number, true or false, null, a date, a list or a plain map (a YAML tag such as !!binary decodes to
- * something the privacy filter cannot read), or a key or value holding a line-break character.
+ * Problems with the frontmatter as YAML parses it, before it is mapped to known fields (where a list or map in
+ * name or description, or a map in aliases, would be dropped silently): the block must be a map of plain values;
+ * name, description, updated and review_after must be single values and aliases and sources single values or lists
+ * of them; any value must be plain text, a number, true or false, null, a date, a list or a plain map (a YAML tag
+ * such as !!binary decodes to something the privacy filter cannot read); no key may be __proto__; and no key or
+ * value may hold a line-break character. field is "" when the block as a whole is not a map.
  */
-export function frontmatterProblem(fm: Frontmatter): { field: string; problem: "not plain" | "line break" } | null {
-  const fields: Array<[string, unknown]> = [
-    ["name", fm.name],
-    ["description", fm.description],
-    ["review_after", fm.review_after],
-    ["aliases", fm.aliases],
-    ["sources", fm.sources],
-    ...Object.entries(fm.extra),
-  ];
-  const visit = (field: string, v: unknown): "not plain" | "line break" | null => {
-    if (v === null || v === undefined || typeof v === "number" || typeof v === "boolean" || v instanceof Date) return null;
+export function frontmatterProblem(text: string): { field: string; problem: "not plain" | "line break" } | null {
+  const { yaml } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
+  if (yaml === null) return null;
+  let data: unknown;
+  try {
+    data = YAML.parse(yaml);
+  } catch {
+    return null; // the strict parse reports it
+  }
+  if (data === null || data === undefined) return null;
+  if (!isPlainMap(data)) return { field: "", problem: "not plain" };
+  const isSingle = (v: unknown): boolean =>
+    v === null || v === undefined || typeof v === "string" || typeof v === "number" || typeof v === "boolean" || v instanceof Date;
+  const visit = (v: unknown): "not plain" | "line break" | null => {
     if (typeof v === "string") return LINE_BREAK_CHARS.test(v) ? "line break" : null;
+    if (isSingle(v)) return null;
     if (Array.isArray(v)) {
       for (const x of v) {
-        const p = visit(field, x);
+        const p = visit(x);
         if (p) return p;
       }
       return null;
     }
-    if (typeof v === "object") {
-      const proto = Object.getPrototypeOf(v);
-      if (proto !== Object.prototype && proto !== null) return "not plain";
+    if (isPlainMap(v)) {
       for (const [k, x] of Object.entries(v)) {
+        if (k === "__proto__") return "not plain";
         if (LINE_BREAK_CHARS.test(k)) return "line break";
-        const p = visit(field, x);
+        const p = visit(x);
         if (p) return p;
       }
       return null;
     }
     return "not plain";
   };
-  for (const [field, value] of fields) {
+  for (const [field, value] of Object.entries(data)) {
     if (LINE_BREAK_CHARS.test(field)) return { field, problem: "line break" };
-    const p = visit(field, value);
+    if (field === "__proto__") return { field, problem: "not plain" };
+    const p = visit(value);
     if (p) return { field, problem: p };
+    const single = ["name", "description", "updated", "review_after"].includes(field);
+    const list = field === "aliases" || field === "sources";
+    if (single && !isSingle(value)) return { field, problem: "not plain" };
+    if (list && !isSingle(value) && !(Array.isArray(value) && value.every(isSingle))) return { field, problem: "not plain" };
   }
   return null;
+}
+
+function isPlainMap(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
 }
 
 export const LINE_BREAK_CHARS = new RegExp(`[\\r\\n${BREAKS}]`);

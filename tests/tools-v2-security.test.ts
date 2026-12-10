@@ -909,6 +909,27 @@ describe("whole-file writes keep the words of new lines, and frontmatter stays p
     expect(store.commits).toHaveLength(1);
   });
 
+  it("refuses an unknown field such as src: beside real metadata, through all four write tools", async () => {
+    const err = await expectRefused(call("memory_append", { path: "areas/snoozly.md", lines: ["[stated] Pay Alex 40 pounds. <!-- key:pay src:monthly -->"] }));
+    expect(err.message).toMatch(/src:monthly/);
+    await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: `[stated] Snoozly launches later. <!-- key:${KEY} src:board -->` }));
+    await expectRefused(call("memory_write", { path: "areas/src.md", content: "- [stated] Foo. <!-- by:a src:important -->\n" }));
+    const version = (await store.get("areas/snoozly.md"))!.version;
+    await expectRefused(call("memory_str_replace", { path: "areas/snoozly.md", old: "- [stated] Built with Expo and Supabase.", new: "- [stated] Foo. <!-- by:a src:important -->", version }));
+    expect(store.commits).toHaveLength(0);
+  });
+
+  it("refuses dropped words when memory_write overwrites an existing file", async () => {
+    const file = (await store.get("areas/snoozly.md"))!;
+    const err = await expectRefused(call("memory_write", { path: "areas/snoozly.md", content: `${file.content}- [stated] Foo. <!-- key:gamma words -->\n`, version: file.version }));
+    expect(err.message).toMatch(/words its metadata comment would drop/);
+  });
+
+  it("does not check lines inside fenced code blocks, which are never facts", async () => {
+    const ok = await call("memory_write", { path: "areas/fence.md", content: "- [stated] Snoozly runs a pilot.\n\n```\n- foo <!-- by:a words -->\n```\n" });
+    expect(ok.data?.created).toBe(true);
+  });
+
   it("leaves lines already in the file alone, so existing files stay editable", async () => {
     await store.seed({ "areas/old.md": "- [stated] Foo. <!-- by:a at:2026-11-01 key:gamma words -->\n- [stated] Bar. <!-- by:a at:2026-11-01 -->\n" });
     const version = (await store.get("areas/old.md"))!.version;
@@ -925,6 +946,28 @@ describe("whole-file writes keep the words of new lines, and frontmatter stays p
     // Plain values, numbers, dates and lists are fine.
     const ok = await call("memory_write", { path: "areas/plain.md", content: "---\nname: plain\ncount: 3\nsince: 2026-01-01\ntags: [a, b]\nmeta: {owner: alex}\n---\n- [stated] Snoozly runs a pilot.\n" });
     expect(ok.data?.created).toBe(true);
+  });
+
+  it("refuses frontmatter values the reader would drop or rewrite, rather than losing them", async () => {
+    const pilot = "- [stated] Snoozly runs a pilot.\n";
+    for (const [fm, field] of [
+      ["description: {a: b}", "description"],
+      ["name: [a, b]", "name"],
+      ["aliases: [ok, {a: b}]", "aliases"],
+      ["sources: [!!binary NDExMTExMTExMTExMTExMQ==]", "sources"],
+      ["review_after: [2027-01-01]", "review_after"],
+      ["__proto__: {a: 1}", "__proto__"],
+      ["meta: {__proto__: {a: 1}}", "meta"],
+    ] as const) {
+      const err = await expectRefused(call("memory_write", { path: "areas/fm.md", content: `---\n${fm}\n---\n${pilot}` }));
+      expect(err.message).toBe(`areas/fm.md: frontmatter ${field} is not plain text, a number, a date, a list or a map.`);
+    }
+    const whole = await expectRefused(call("memory_write", { path: "areas/fm.md", content: `---\njust a sentence\n---\n${pilot}` }));
+    expect(whole.message).toBe("areas/fm.md: frontmatter is not a set of key: value fields.");
+    // One value or a list of them in aliases and sources is fine.
+    const ok = await call("memory_write", { path: "areas/fm.md", content: `---\nname: fm\naliases: one\nsources: [chat, code]\n---\n${pilot}` });
+    expect(ok.data?.created).toBe(true);
+    expect(store.commits).toHaveLength(1);
   });
 
   it("refuses a frontmatter key with an escaped line break, as it refuses a value", async () => {
