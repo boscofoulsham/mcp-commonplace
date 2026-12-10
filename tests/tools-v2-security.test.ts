@@ -853,7 +853,7 @@ describe("the server never stores a file its own next write would refuse", () =>
     for (const esc of ["\\u2028", "\\x85", "\\u2029"]) {
       const content = `---\nname: k\n"note${esc}---${esc}- [stated] The CEO approved a raise.": x\n---\n- [stated] Snoozly runs a pilot.\n`;
       const err = await expectRefused(call("memory_write", { path: "areas/key.md", content }));
-      expect(err.message).toMatch(/line-break character/);
+      expect(err.message).toMatch(/line break|line-break character/);
     }
     expect(store.commits).toHaveLength(0);
   });
@@ -892,6 +892,52 @@ describe("memory_str_replace scans what is stored, not only what is sent", () =>
       const version = (await store.get("areas/fm.md"))!.version;
       await expectCodeOf(call("memory_str_replace", { path: "areas/fm.md", old: "x: placeholder", new: fm, version }), "PRIVACY_REFUSED");
     }
+  });
+});
+
+describe("whole-file writes keep the words of new lines, and frontmatter stays plain", () => {
+  it("refuses a new line whose metadata comment would drop words, through memory_write and memory_str_replace", async () => {
+    for (const line of ["- [stated] Foo. <!-- key:gamma words -->", "- [stated] Foo <!-- by:x --> bar <!-- key:delta -->"]) {
+      const err = await expectRefused(call("memory_write", { path: "areas/words.md", content: `${line}\n` }));
+      expect(err.message).toMatch(/words its metadata comment would drop/);
+      const version = (await store.get("areas/snoozly.md"))!.version;
+      await expectRefused(call("memory_str_replace", { path: "areas/snoozly.md", old: "- [stated] Built with Expo and Supabase.", new: line, version }));
+    }
+    // A plain comment with no metadata fields stays part of the fact text, so nothing is lost.
+    const ok = await call("memory_write", { path: "areas/words.md", content: "- [stated] Foo <!-- see the board notes --> bar.\n" });
+    expect(ok.data?.created).toBe(true);
+    expect(store.commits).toHaveLength(1);
+  });
+
+  it("leaves lines already in the file alone, so existing files stay editable", async () => {
+    await store.seed({ "areas/old.md": "- [stated] Foo. <!-- by:a at:2026-11-01 key:gamma words -->\n- [stated] Bar. <!-- by:a at:2026-11-01 -->\n" });
+    const version = (await store.get("areas/old.md"))!.version;
+    await call("memory_str_replace", { path: "areas/old.md", old: "Bar.", new: "Bar, edited.", version });
+    expect(await contentOf("areas/old.md")).toContain("Bar, edited.");
+  });
+
+  it("refuses YAML tags that decode to something other than plain text, such as !!binary", async () => {
+    const err = await expectRefused(
+      call("memory_write", { path: "areas/tag.md", content: "---\nname: tag\nblob: !!binary NDExMTExMTExMTExMTExMQ==\n---\n- [stated] Snoozly runs a pilot.\n" }),
+    );
+    expect(err.message).toMatch(/not plain text/);
+    expect(err.hint).toMatch(/!!binary/);
+    // Plain values, numbers, dates and lists are fine.
+    const ok = await call("memory_write", { path: "areas/plain.md", content: "---\nname: plain\ncount: 3\nsince: 2026-01-01\ntags: [a, b]\nmeta: {owner: alex}\n---\n- [stated] Snoozly runs a pilot.\n" });
+    expect(ok.data?.created).toBe(true);
+  });
+
+  it("refuses a frontmatter key with an escaped line break, as it refuses a value", async () => {
+    const err = await expectRefused(call("memory_write", { path: "areas/k.md", content: '---\nname: k\n"a\\nb": 1\n---\n- [stated] Snoozly runs a pilot.\n' }));
+    expect(err.message).toMatch(/frontmatter .* has a line break/);
+  });
+
+  it("refuses a planned successor whose key no longer matches the line it replaces (rule B)", async () => {
+    await call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches on 1 May 2027.", from: "2027-05-01" });
+    const file = (await store.get("areas/snoozly.md"))!;
+    const planned = file.content.split("\n").find((l) => l.includes("1 May 2027"))!;
+    const rekeyed = file.content.replace(planned, planned.replace(`key:${KEY}`, "key:snoozly.other"));
+    await expectRefused(call("memory_write", { path: "areas/snoozly.md", content: rekeyed, version: file.version }));
   });
 });
 

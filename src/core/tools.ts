@@ -7,6 +7,9 @@ import {
   factLineMeta,
   formatFactLine,
   LINE_BREAK_CHARS,
+  droppedCommentWords,
+  DROPPED_WORDS_HINT,
+  frontmatterProblem,
   ODD_LINE_BREAK,
   normaliseKey,
   normaliseNewFactLine,
@@ -208,6 +211,27 @@ function assertStorable(path: string, text: string): void {
   });
 }
 
+/**
+ * New fact lines in a whole-file write (lines the old file did not have) must keep all their words when read back:
+ * a metadata comment holding other words, or text between two comments, would drop out of the fact. Lines already in
+ * the file are left as they are, so existing files stay editable.
+ */
+function assertNewLinesKeepWords(path: string, before: string, text: string): void {
+  const old = new Set(before.split(/\r?\n/));
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (old.has(line)) continue;
+    const dropped = droppedCommentWords(line);
+    if (dropped) {
+      throw new MemoryError("INVALID_FORMAT", `${path}: line ${i + 1} has words its metadata comment would drop: "${dropped.slice(0, 80)}".`, {
+        hint: DROPPED_WORDS_HINT,
+        details: { path, line: i + 1 },
+      });
+    }
+  }
+}
+
 /** Where the first line-break character other than \n or \r\n is: its line number and code point, or null. */
 function oddBreakAt(text: string): { line: number; code: string } | null {
   const odd = ODD_LINE_BREAK.exec(text);
@@ -239,17 +263,17 @@ function prepareContent(ctx: ToolContext, path: string, content: string): { text
   const parsed = parseMemoryFile(content, { strict: true });
   validateBody(parsed.body, bodyStartLine(content) - 1);
   const fm = parsed.frontmatter;
-  // YAML escapes ("\u2028", "\n") or block scalars can put a line break into a frontmatter value after the raw-text
-  // check above; frontmatter values must be single lines, as memory_append requires of a description.
-  const values: Array<[string, unknown]> = [["name", fm.name], ["description", fm.description], ...(fm.review_after ? [["review_after", fm.review_after] as [string, unknown]] : []), ...fm.aliases.map((a): [string, unknown] => ["aliases", a]), ...fm.sources.map((s): [string, unknown] => ["sources", s]), ...Object.entries(fm.extra)];
-  const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
-  for (const [field, value] of values) {
-    if (strings(value).some((s) => LINE_BREAK_CHARS.test(s))) {
-      throw new MemoryError("INVALID_FORMAT", `${path}: frontmatter ${field} has a line break.`, {
-        hint: "Write name, description, aliases and other frontmatter values on one line, with no line-break characters or escapes such as \\n or \\u2028.",
-        details: { path, field },
-      });
-    }
+  // YAML escapes ("\u2028", "\n"), block scalars and tags (!!binary) can turn into something other than the plain
+  // one-line text that was sent: frontmatter keys and values must be plain, single-line values.
+  const fmProblem = frontmatterProblem(fm);
+  if (fmProblem) {
+    const lineBreak = fmProblem.problem === "line break";
+    throw new MemoryError("INVALID_FORMAT", `${path}: frontmatter ${JSON.stringify(fmProblem.field).slice(1, -1)} ${lineBreak ? "has a line break" : "is not plain text, a number, a date or a list"}.`, {
+      hint: lineBreak
+        ? "Write frontmatter keys and values on one line, with no line-break characters or escapes such as \\n or \\u2028."
+        : "Write frontmatter values as plain text, numbers, dates or lists, without YAML tags such as !!binary.",
+      details: { path, field: fmProblem.field },
+    });
   }
   if (!fm.name) fm.name = slugOf(path);
   if (!fm.description) fm.description = DEFAULT_DESCRIPTION;
@@ -837,9 +861,11 @@ const memoryWrite = defineTool({
         return explainConflict(ctx, path, new MemoryError("VERSION_CONFLICT", `${path} has changed since you read it`, { details: { current: existing.version } }), "overwrite it");
       }
       assertNoSuppression(path, existing.content, text, today(ctx));
+      assertNewLinesKeepWords(path, existing.content, text);
     } else {
       // Creating: nothing can be hidden, but a new file may not plant lines that start after today.
       assertNoSuppression(path, "", text, today(ctx));
+      assertNewLinesKeepWords(path, "", text);
     }
     assertNoPrivateData(text, { path });
     let saved: StoredFile;
@@ -1100,6 +1126,7 @@ const memoryStrReplace = defineTool({
     // Size and format first, so the privacy scan only ever sees bounded text.
     const { text } = prepareContent(ctx, path, replaced);
     assertNoSuppression(path, file.content, text, today(ctx));
+    assertNewLinesKeepWords(path, file.content, text);
     // Scan every line the edit touches, not just the new text: a value can be completed across the
     // edit boundary (e.g. replacing a placeholder after "password=", or deleting the words between).
     const lineStart = replaced.lastIndexOf("\n", index - 1) + 1;

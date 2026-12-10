@@ -394,6 +394,66 @@ const TAG_HINT =
  * separators, vertical tab, form feed, U+001C to U+001E and NUL. A single fact line or a description must hold none.
  */
 const BREAKS = "\\u0085\\u2028\\u2029\\v\\f\\x1c-\\x1e\\0";
+export const DROPPED_WORDS_HINT = "Put words in the fact before the comment; keep the <!-- --> comment for metadata fields only.";
+
+/**
+ * Words in a fact line that the reader would not keep: when the line's comment is read as metadata, everything in it
+ * that is not a metadata field (including the text between two comments, since the comment runs from the first
+ * "<!--") drops out of the fact. Returns those words, or null when nothing is lost.
+ */
+export function droppedCommentWords(line: string): string | null {
+  const trimmed = line.trim();
+  const comment = trailingComment(trimmed);
+  const fact = parseFactLine(trimmed, 1);
+  if (!comment || !fact || fact.text.includes("<!--")) return null;
+  const leftover = comment.body.replace(/(?:^|\s)(?:by|at|id|key|from|until|supersedes|superseded_by|src):\s*\S*/g, " ").trim();
+  return leftover || null;
+}
+
+/**
+ * Problems with frontmatter values that the serialiser would rewrite or that could hide a line: a value that is not
+ * plain text, a number, true or false, null, a date, a list or a plain map (a YAML tag such as !!binary decodes to
+ * something the privacy filter cannot read), or a key or value holding a line-break character.
+ */
+export function frontmatterProblem(fm: Frontmatter): { field: string; problem: "not plain" | "line break" } | null {
+  const fields: Array<[string, unknown]> = [
+    ["name", fm.name],
+    ["description", fm.description],
+    ["review_after", fm.review_after],
+    ["aliases", fm.aliases],
+    ["sources", fm.sources],
+    ...Object.entries(fm.extra),
+  ];
+  const visit = (field: string, v: unknown): "not plain" | "line break" | null => {
+    if (v === null || v === undefined || typeof v === "number" || typeof v === "boolean" || v instanceof Date) return null;
+    if (typeof v === "string") return LINE_BREAK_CHARS.test(v) ? "line break" : null;
+    if (Array.isArray(v)) {
+      for (const x of v) {
+        const p = visit(field, x);
+        if (p) return p;
+      }
+      return null;
+    }
+    if (typeof v === "object") {
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null) return "not plain";
+      for (const [k, x] of Object.entries(v)) {
+        if (LINE_BREAK_CHARS.test(k)) return "line break";
+        const p = visit(field, x);
+        if (p) return p;
+      }
+      return null;
+    }
+    return "not plain";
+  };
+  for (const [field, value] of fields) {
+    if (LINE_BREAK_CHARS.test(field)) return { field, problem: "line break" };
+    const p = visit(field, value);
+    if (p) return { field, problem: p };
+  }
+  return null;
+}
+
 export const LINE_BREAK_CHARS = new RegExp(`[\\r\\n${BREAKS}]`);
 /** In whole-file content, where \n and \r\n end lines: any other line-break character. */
 export const ODD_LINE_BREAK = new RegExp(`\\r(?!\\n)|[${BREAKS}]`);
@@ -414,14 +474,11 @@ export function normaliseNewFactLine(raw: string, meta: { by: string; at: string
   const sent = trailingComment(trimmed);
   if (sent) assertMetaGrammar(sent.body);
   const fact = parseFactLine(trimmed, 1);
-  // A comment read as metadata is rewritten from its fields alone, so any other words in it would be dropped.
-  if (sent && fact && !fact.text.includes("<!--")) {
-    const leftover = sent.body.replace(/(?:^|\s)(?:by|at|id|key|from|until|supersedes|superseded_by|src):\s*\S*/g, " ").trim();
-    if (leftover) {
-      throw new MemoryError("INVALID_FORMAT", `The metadata comment has text that would be dropped: "${leftover.slice(0, 80)}".`, {
-        hint: "Put words in the fact before the comment; keep the <!-- --> comment for metadata fields only.",
-      });
-    }
+  const dropped = droppedCommentWords(trimmed);
+  if (dropped) {
+    throw new MemoryError("INVALID_FORMAT", `The metadata comment has text that would be dropped: "${dropped.slice(0, 80)}".`, {
+      hint: DROPPED_WORDS_HINT,
+    });
   }
   if (!fact || !fact.tag) {
     throw new MemoryError("INVALID_FORMAT", "The fact line has no provenance tag.", { hint: TAG_HINT });
