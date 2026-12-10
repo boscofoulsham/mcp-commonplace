@@ -300,8 +300,9 @@ describe("memory_append", () => {
 
   it("checks privacy on the new lines with the file path", async () => {
     await call("memory_append", { path: "people/alex-example.md", lines: ["[stated] Likes chess."] });
-    expect(privacy).toHaveBeenCalledTimes(1);
-    expect(privacy).toHaveBeenCalledWith("- [stated] Likes chess. <!-- by:claude-code at:2026-12-05 -->", { path: "people/alex-example.md" });
+    // Once for the new lines, and once for the existing file's decoded frontmatter, which append rewrites.
+    expect(privacy).toHaveBeenCalledTimes(2);
+    expect(privacy).toHaveBeenNthCalledWith(1, "- [stated] Likes chess. <!-- by:claude-code at:2026-12-05 -->", { path: "people/alex-example.md" });
   });
 
   it("creates a missing file with frontmatter", async () => {

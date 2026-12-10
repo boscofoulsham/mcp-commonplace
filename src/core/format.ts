@@ -414,6 +414,7 @@ export function droppedCommentWords(line: string): string | null {
 
 export type FrontmatterProblem =
   | { field: string; problem: "not plain" | "line break" | "comment" | "not a date" }
+  | { field: string; problem: "unparseable"; error: string }
   | { field: string; problem: "rewritten"; written: string; stored: string };
 
 /**
@@ -429,12 +430,14 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
   const { yaml } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
   if (yaml === null) return null;
   let doc: YAML.Document.Parsed;
+  // A block that does not parse is a problem too: append and supersede read frontmatter leniently and would
+  // otherwise replace it with defaults.
   try {
     doc = YAML.parseDocument(yaml, { logLevel: "error" });
-  } catch {
-    return null; // the strict parse reports it
+  } catch (err) {
+    return { field: "", problem: "unparseable", error: (err as Error).message.split("\n")[0] ?? "" };
   }
-  if (doc.errors.length > 0) return null; // the strict parse reports it
+  if (doc.errors.length > 0) return { field: "", problem: "unparseable", error: doc.errors[0]?.message.split("\n")[0] ?? "" };
   if (typeof doc.commentBefore === "string" || typeof doc.comment === "string") return { field: "", problem: "comment" };
   const data: unknown = doc.toJS();
   if (data === null || data === undefined) return null;

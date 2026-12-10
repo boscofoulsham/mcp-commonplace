@@ -270,6 +270,24 @@ function frontmatterError(path: string, p: FrontmatterProblem, inExistingFile = 
   });
 }
 
+/**
+ * append and supersede rewrite the frontmatter they read. Refuse a file whose frontmatter they would drop or change,
+ * or whose decoded frontmatter holds private data (rewriting would store it decoded, as plain text).
+ */
+function assertExistingFrontmatterKept(path: string, content: string): void {
+  const problem = frontmatterProblem(content);
+  if (problem) throw frontmatterError(path, problem, true);
+  try {
+    assertNoPrivateData(frontmatterStrings(content).join("\n"), { path });
+  } catch (err) {
+    if (!(err instanceof MemoryError)) throw err;
+    throw new MemoryError(err.code, `${err.message} The file's frontmatter already holds this; this write would store it decoded.`, {
+      hint: "Remove it from the frontmatter with memory_str_replace, then retry.",
+      details: err.details,
+    });
+  }
+}
+
 function frontmatterRefusal(path: string, p: FrontmatterProblem): MemoryError {
   const field = JSON.stringify(p.field).slice(1, -1);
   const where = p.field === "" ? "frontmatter" : `frontmatter ${field}`;
@@ -283,6 +301,11 @@ function frontmatterRefusal(path: string, p: FrontmatterProblem): MemoryError {
     case "comment":
       return new MemoryError("INVALID_FORMAT", `${path}: ${where} has a YAML comment, which would not be kept.`, {
         hint: "Remove # comments from the frontmatter; put the note in the description or the body.",
+        details,
+      });
+    case "unparseable":
+      return new MemoryError("INVALID_FORMAT", `${path}: the YAML frontmatter could not be parsed: ${p.error}`, {
+        hint: "Frontmatter goes between two --- lines as key: value lines, each key once. Quote values that contain a colon.",
         details,
       });
     case "not a date":
@@ -1137,8 +1160,7 @@ const memoryAppend = defineTool({
           data: { notice: DATA_NOTICE, path, version: existing.version, created: false, appended: [], skipped, needs_supersede: needsSupersede },
         };
       }
-      const fmProblem = existing ? frontmatterProblem(existing.content) : null;
-      if (fmProblem) throw frontmatterError(path, fmProblem, true);
+      if (existing) assertExistingFrontmatterKept(path, existing.content);
       fm.updated = at;
       addSource(fm, ctx.actor.client);
       const text = serialiseMemoryFile(fm, insertFacts(parsed?.body ?? "", added));
@@ -1439,8 +1461,7 @@ const memorySupersede = defineTool({
       const index = old.line - bodyStartLine(content);
       body.splice(index, 1, closed, replacement);
 
-      const fmProblem = frontmatterProblem(content);
-      if (fmProblem) throw frontmatterError(path, fmProblem, true);
+      assertExistingFrontmatterKept(path, content);
       const fm = parsed.frontmatter;
       if (!fm.name) fm.name = slugOf(path);
       if (!fm.description) fm.description = DEFAULT_DESCRIPTION;

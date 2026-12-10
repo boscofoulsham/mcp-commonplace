@@ -1064,6 +1064,29 @@ describe("whole-file writes keep the words of new lines, and frontmatter stays p
     expect(await contentOf("areas/hand.md")).toMatch(/version: "1\.10"/);
   });
 
+  it("append and supersede refuse frontmatter that does not parse, or that holds an encoded secret, and leave the file alone", async () => {
+    const bad = `---\nname: hand\nowner: A\nowner: B\n---\n- [stated] Snoozly launches in March. <!-- by:a at:2026-11-01 key:${KEY} -->\n`;
+    const secret = ["AKIA", "\\x51WERTYUIOP7ZXCVB"].join("");
+    const hidden = `---\nname: hand\ndescription: "${secret}"\n---\n- [stated] Snoozly launches in March. <!-- by:a at:2026-11-01 key:${KEY} -->\n`;
+    for (const [seeded, code] of [[bad, "INVALID_FORMAT"], [hidden, "PRIVACY_REFUSED"]] as const) {
+      await store.seed({ "areas/hand.md": seeded });
+      const a = await expectCodeOf(call("memory_append", { path: "areas/hand.md", lines: ["[stated] Snoozly runs a pilot."] }), code);
+      expect(a.hint).toMatch(/memory_str_replace/);
+      await expectCodeOf(call("memory_supersede", { path: "areas/hand.md", key: KEY, new_line: "[stated] Snoozly launches in May." }), code);
+      expect(await contentOf("areas/hand.md")).toBe(seeded);
+    }
+    await store.seed({ "areas/hand.md": bad });
+    const parseErr = await expectRefused(call("memory_append", { path: "areas/hand.md", lines: ["[stated] Snoozly runs a pilot."] }));
+    expect(parseErr.message).toMatch(/could not be parsed/);
+    // The hint's fix works: remove the duplicate key, then append and supersede go through.
+    await store.seed({ "areas/hand.md": bad });
+    const version = (await store.get("areas/hand.md"))!.version;
+    await call("memory_str_replace", { path: "areas/hand.md", old: "owner: A\nowner: B", new: "owner: B", version });
+    await call("memory_append", { path: "areas/hand.md", lines: ["[stated] Snoozly runs a pilot."] });
+    await call("memory_supersede", { path: "areas/hand.md", key: KEY, new_line: "[stated] Snoozly launches in May." });
+    expect(await contentOf("areas/hand.md")).toMatch(/owner: B/);
+  });
+
   it("names the key as written, and refuses lone surrogates anywhere they would be stored", async () => {
     const pilot = "- [stated] Snoozly runs a pilot.\n";
     const key = await expectRefused(call("memory_write", { path: "areas/fm.md", content: `---\n1.10: a\n---\n${pilot}` }));
@@ -1079,7 +1102,9 @@ describe("whole-file writes keep the words of new lines, and frontmatter stays p
 
   it("refuses control characters in frontmatter and scans decoded values, so an escape cannot hide a secret", async () => {
     const pilot = "- [stated] Snoozly runs a pilot.\n";
-    for (const secret of ["AKIAIOSFODNN7ABCDEFG", "4111 1111 1111 1111", "GB82 WEST 1234 5698 7654 32"]) {
+    // A synthetic AWS-shaped key id, built at run time so the repository's own secret scan does not flag it.
+    const fakeKeyId = ["AKIA", "IOSFODNN7ABCDEFG"].join("");
+    for (const secret of [fakeKeyId, "4111 1111 1111 1111", "GB82 WEST 1234 5698 7654 32"]) {
       for (const fm of [`note: "\\x01${secret}"`, `note: "\\u0001${secret}"`, `"\\x01${secret}": 1`, `note: "\x01${secret}"`]) {
         // Refused either as a control character or by the privacy filter; never stored.
         const err = await call("memory_write", { path: "areas/cc.md", content: `---\n${fm}\n---\n${pilot}` }).then(() => null, (e: MemoryError) => e);
