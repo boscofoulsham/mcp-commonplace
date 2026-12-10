@@ -1047,6 +1047,36 @@ describe("whole-file writes keep the words of new lines, and frontmatter stays p
     expect(store.commits).toHaveLength(1);
   });
 
+  it("append and supersede refuse to rewrite frontmatter they would change, and the hint's fix works", async () => {
+    const seeded = `---\nname: hand\n# keep me\nversion: 1.10\n---\n- [stated] Snoozly launches in March. <!-- by:a at:2026-11-01 key:${KEY} -->\n`;
+    await store.seed({ "areas/hand.md": seeded });
+    const a = await expectRefused(call("memory_append", { path: "areas/hand.md", lines: ["[stated] Snoozly runs a pilot."] }));
+    expect(a.message).toMatch(/YAML comment.*already has this/);
+    expect(a.hint).toMatch(/memory_str_replace/);
+    const b = await expectRefused(call("memory_supersede", { path: "areas/hand.md", key: KEY, new_line: "[stated] Snoozly launches in May." }));
+    expect(b.message).toMatch(/already has this/);
+    expect(await contentOf("areas/hand.md")).toBe(seeded);
+    // Fixing the frontmatter as the hint says lets both through.
+    let version = (await store.get("areas/hand.md"))!.version;
+    await call("memory_str_replace", { path: "areas/hand.md", old: "# keep me\nversion: 1.10", new: 'version: "1.10"', version });
+    await call("memory_append", { path: "areas/hand.md", lines: ["[stated] Snoozly runs a pilot."] });
+    await call("memory_supersede", { path: "areas/hand.md", key: KEY, new_line: "[stated] Snoozly launches in May." });
+    expect(await contentOf("areas/hand.md")).toMatch(/version: "1\.10"/);
+  });
+
+  it("names the key as written, and refuses lone surrogates anywhere they would be stored", async () => {
+    const pilot = "- [stated] Snoozly runs a pilot.\n";
+    const key = await expectRefused(call("memory_write", { path: "areas/fm.md", content: `---\n1.10: a\n---\n${pilot}` }));
+    expect(key.message).toBe("areas/fm.md: frontmatter 1.10 would be stored as 1.1, not 1.10.");
+    await expectRefused(call("memory_write", { path: "areas/fm.md", content: `---\nx: "\\ud800"\n---\n${pilot}` }));
+    await expectRefused(call("memory_write", { path: "areas/fm.md", content: `- [stated] Half \ud800 a pair.\n` }));
+    await expectRefused(call("memory_append", { path: "areas/fm.md", lines: ["[stated] Half \ud800 a pair."] }));
+    await expectRefused(call("memory_append", { path: "areas/fm2.md", description: "Half \udc00", lines: ["[stated] Snoozly runs a pilot."] }));
+    // A whole character outside the basic plane is fine.
+    const ok = await call("memory_write", { path: "areas/fm.md", content: "- [stated] Snoozly's mascot is \u{1F989}.\n" });
+    expect(ok.data?.created).toBe(true);
+  });
+
   it("refuses a frontmatter key with an escaped line break, as it refuses a value", async () => {
     const err = await expectRefused(call("memory_write", { path: "areas/k.md", content: '---\nname: k\n"a\\nb": 1\n---\n- [stated] Snoozly runs a pilot.\n' }));
     expect(err.message).toMatch(/frontmatter .* has a line break/);

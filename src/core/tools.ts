@@ -10,6 +10,7 @@ import {
   droppedCommentWords,
   DROPPED_WORDS_HINT,
   FENCE,
+  LONE_SURROGATE,
   frontmatterProblem,
   type FrontmatterProblem,
   ODD_LINE_BREAK,
@@ -204,6 +205,14 @@ function insertFacts(body: string, newLines: string[]): string {
  * its own next write would refuse.
  */
 function assertStorable(path: string, text: string): void {
+  const lone = LONE_SURROGATE.exec(text);
+  if (lone) {
+    const line = text.slice(0, lone.index).split("\n").length;
+    throw new MemoryError("INVALID_FORMAT", `${path}: the stored file would have a lone UTF-16 surrogate on line ${line}, which cannot be stored as UTF-8.`, {
+      hint: "Send whole characters: an escape such as \\ud800 on its own is half of one.",
+      details: { path, line },
+    });
+  }
   const at = oddBreakAt(text);
   if (!at) return;
   const { line, code } = at;
@@ -249,7 +258,17 @@ function assertNewLinesKeepWords(path: string, before: string, text: string): vo
 }
 
 /** The refusal for a frontmatter problem: what would be dropped or rewritten, and how to write it instead. */
-function frontmatterError(path: string, p: FrontmatterProblem): MemoryError {
+function frontmatterError(path: string, p: FrontmatterProblem, inExistingFile = false): MemoryError {
+  const err = frontmatterRefusal(path, p);
+  if (!inExistingFile) return err;
+  // append and supersede rewrite the frontmatter they read: refuse rather than drop or change what is there.
+  return new MemoryError("INVALID_FORMAT", `${err.message} The file already has this, and this write would change it.`, {
+    hint: `Fix the frontmatter first with memory_str_replace, then retry. ${err.hint ?? ""}`.trim(),
+    details: err.details,
+  });
+}
+
+function frontmatterRefusal(path: string, p: FrontmatterProblem): MemoryError {
   const field = JSON.stringify(p.field).slice(1, -1);
   const where = p.field === "" ? "frontmatter" : `frontmatter ${field}`;
   const details = { path, field: p.field };
@@ -1058,6 +1077,11 @@ const memoryAppend = defineTool({
         hint: "Write the description as a single sentence.",
       });
     }
+    if (description && LONE_SURROGATE.test(description)) {
+      throw new MemoryError("INVALID_FORMAT", "description has a lone UTF-16 surrogate, half of a character.", {
+        hint: "Send whole characters: an escape such as \\ud800 on its own is half of one.",
+      });
+    }
     assertNoPrivateData([...(description ? [description] : []), ...normalised].join("\n"), { path });
 
     return withConflictRetry(async () => {
@@ -1109,6 +1133,8 @@ const memoryAppend = defineTool({
           data: { notice: DATA_NOTICE, path, version: existing.version, created: false, appended: [], skipped, needs_supersede: needsSupersede },
         };
       }
+      const fmProblem = existing ? frontmatterProblem(existing.content) : null;
+      if (fmProblem) throw frontmatterError(path, fmProblem, true);
       fm.updated = at;
       addSource(fm, ctx.actor.client);
       const text = serialiseMemoryFile(fm, insertFacts(parsed?.body ?? "", added));
@@ -1409,6 +1435,8 @@ const memorySupersede = defineTool({
       const index = old.line - bodyStartLine(content);
       body.splice(index, 1, closed, replacement);
 
+      const fmProblem = frontmatterProblem(content);
+      if (fmProblem) throw frontmatterError(path, fmProblem, true);
       const fm = parsed.frontmatter;
       if (!fm.name) fm.name = slugOf(path);
       if (!fm.description) fm.description = DEFAULT_DESCRIPTION;

@@ -442,14 +442,14 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
   const topKeys = mapKeyProblem(doc.contents);
   if (topKeys) return { field: topKeys.field, problem: "not plain" };
   for (const pair of doc.contents.items) {
-    const field = YAML.isScalar(pair.key) ? String(pair.key.value) : "";
+    const field = YAML.isScalar(pair.key) ? (pair.key.source ?? String(pair.key.value)) : "";
     const p = nodeProblem(pair.key) ?? nodeProblem(pair.value);
     if (p) return { field, ...p };
   }
   const isSingle = (v: unknown): boolean =>
     v === null || v === undefined || typeof v === "string" || typeof v === "number" || typeof v === "boolean" || v instanceof Date;
   const visit = (v: unknown): "not plain" | "line break" | null => {
-    if (typeof v === "string") return LINE_BREAK_CHARS.test(v) ? "line break" : null;
+    if (typeof v === "string") return LINE_BREAK_CHARS.test(v) ? "line break" : LONE_SURROGATE.test(v) ? "not plain" : null;
     if (isSingle(v)) return null;
     if (Array.isArray(v)) {
       for (const x of v) {
@@ -462,6 +462,7 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
       for (const [k, x] of Object.entries(v)) {
         if (k === "__proto__") return "not plain";
         if (LINE_BREAK_CHARS.test(k)) return "line break";
+        if (LONE_SURROGATE.test(k)) return "not plain";
         const p = visit(x);
         if (p) return p;
       }
@@ -471,7 +472,7 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
   };
   for (const [field, value] of Object.entries(data)) {
     if (LINE_BREAK_CHARS.test(field)) return { field, problem: "line break" };
-    if (field === "__proto__") return { field, problem: "not plain" };
+    if (field === "__proto__" || LONE_SURROGATE.test(field)) return { field, problem: "not plain" };
     const p = visit(value);
     if (p) return { field, problem: p };
     const single = ["name", "description", "updated", "review_after"].includes(field);
@@ -540,6 +541,8 @@ function isPlainMap(v: unknown): v is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+/** Half of a UTF-16 surrogate pair on its own (with the u flag, a full pair is one code point and does not match). */
+export const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
 export const LINE_BREAK_CHARS = new RegExp(`[\\r\\n${BREAKS}]`);
 /** In whole-file content, where \n and \r\n end lines: any other line-break character. */
 export const ODD_LINE_BREAK = new RegExp(`\\r(?!\\n)|[${BREAKS}]`);
