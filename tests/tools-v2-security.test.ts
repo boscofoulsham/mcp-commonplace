@@ -3,7 +3,7 @@
 // memory_str_replace may not hide a current fact; write results that quote stored text carry the
 // data notice. Uses the real privacy filter.
 import { beforeEach, describe, expect, it } from "vitest";
-import { computeLineId, factLineMeta, parseFactLine } from "../src/core/format.ts";
+import { computeLineId, factLineMeta, parseFactLine, parseMemoryFile } from "../src/core/format.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import { DATA_NOTICE, MemoryError, type ToolContext, type ToolOutput } from "../src/core/types.ts";
 import { OUTPUT_SCHEMAS } from "../src/mcp/output-schemas.ts";
@@ -625,3 +625,106 @@ describe("memory_supersede and keys", () => {
   });
 });
 
+
+describe("writes refuse malformed id, supersedes, superseded_by, at, from and until values", () => {
+  // Each token used to be stored and then read as something else: the first two were dropped, id:LABCD turned the
+  // comment into fact text and from:2099-02-30 was read as a date.
+  const BAD: [string, string, string, RegExp][] = [
+    ["superseded_by:Lx-2-3", "superseded_by", "superseded_by:Lx-2-3 is not a valid line id", /superseded_by: as a line id: L, then 4 to 16 lowercase letters or digits/],
+    [`id:${OLD_ID}-10000`, "id", `id:${OLD_ID}-10000 is not a valid line id`, /id: as a line id: L, then 4 to 16 lowercase letters or digits, optionally with one suffix from -2 to -9999/],
+    ["id:LABCD", "id", "id:LABCD is not a valid line id", /id: as a line id/],
+    ["from:2099-02-30", "from", "from:2099-02-30 is not a real date", /from: as a real calendar date, YYYY-MM-DD/],
+  ];
+  const BUILT = "- [stated] Built with Expo and Supabase. <!-- by:claude-personal at:2026-11-02 -->";
+
+  async function unchanged(): Promise<void> {
+    expect(store.commits).toHaveLength(0);
+    expect(await contentOf("areas/snoozly.md")).toBe(SNOOZLY);
+  }
+
+  it.each(BAD)("memory_append refuses %s", async (token, field, problem, hint) => {
+    const err = await expectRefused(append(`[stated] Snoozly has a dark mode. <!-- ${token} -->`));
+    expect(err.message).toBe(`lines[0]: ${problem}.`);
+    expect(err.hint).toMatch(hint);
+    expect(err.details).toMatchObject({ index: 0, field });
+    await unchanged();
+  });
+
+  it.each(BAD)("memory_write refuses %s, in a new file and over an existing one", async (token, field, problem, hint) => {
+    const err = await expectRefused(call("memory_write", { path: "areas/other.md", content: `- [stated] Snoozly has a dark mode. <!-- by:a at:2026-12-01 ${token} -->\n` }));
+    expect(err.message).toBe(`Line 1: ${problem}.`);
+    expect(err.hint).toMatch(hint);
+    expect(err.details).toEqual({ line: 1, field, value: token.slice(field.length + 1) });
+    const version = (await store.get("areas/snoozly.md"))!.version;
+    const over = await expectRefused(call("memory_write", { path: "areas/snoozly.md", content: `${SNOOZLY}- [stated] Snoozly has a dark mode. <!-- ${token} -->\n`, version }));
+    expect(over.message).toBe(`Line 10: ${problem}.`);
+    expect(await store.get("areas/other.md")).toBeNull();
+    await unchanged();
+  });
+
+  it.each(BAD)("memory_str_replace refuses %s", async (token, field, problem, hint) => {
+    const version = (await store.get("areas/snoozly.md"))!.version;
+    const err = await expectRefused(
+      call("memory_str_replace", { path: "areas/snoozly.md", old: BUILT, new: BUILT.replace(" -->", ` ${token} -->`), version }),
+    );
+    expect(err.message).toBe(`Line 9: ${problem}.`);
+    expect(err.hint).toMatch(hint);
+    expect(err.details).toMatchObject({ line: 9, field });
+    await unchanged();
+  });
+
+  it.each(BAD)("memory_supersede refuses %s in new_line", async (token, field, problem, hint) => {
+    const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: `[stated] Snoozly launches on 1 May 2027. <!-- ${token} -->` }));
+    expect(err.message).toBe(`new_line: ${problem}.`);
+    expect(err.hint).toMatch(hint);
+    expect(err.details).toMatchObject({ field });
+    await unchanged();
+  });
+
+  it.each([
+    ["at:2026-12-9", "at:2026-12-9 is not a date written as YYYY-MM-DD"],
+    ["until:2027-1-01", "until:2027-1-01 is not a date written as YYYY-MM-DD"],
+    ["until:2027-04-31", "until:2027-04-31 is not a real date"],
+    ["at:2026-12-015", "at:2026-12-015 is not a date written as YYYY-MM-DD"],
+    ["supersedes:Labcd1234.", "supersedes:Labcd1234. is not a valid line id"],
+    ["from:", "from: has no value"],
+  ])("refuses %s in a whole-file write", async (token, problem) => {
+    const err = await expectRefused(call("memory_write", { path: "areas/other.md", content: `- [stated] Snoozly has a dark mode. <!-- by:a ${token} -->\n` }));
+    expect(err.message).toBe(`Line 1: ${problem}.`);
+  });
+
+  it("checks the line as stored, whose comment can start inside the text sent", async () => {
+    const err = await expectRefused(append("[stated] Snoozly <!-- until:soon --> has a dark mode."));
+    expect(err.message).toBe("lines[0]: until:soon is not a date written as YYYY-MM-DD.");
+    await unchanged();
+  });
+
+  it("still accepts well-formed values, suffixed ids and leap days", async () => {
+    const content = [
+      "- [stated] Snoozly has a dark mode. <!-- by:a at:2024-02-29 id:Lcafe0001-2 from:2024-02-29 -->",
+      "- [stated] Snoozly had a light theme. <!-- by:a at:2024-01-01 until:2024-02-29 superseded_by:Lcafe0001-2 -->",
+      "- [stated] Snoozly is built in Leeds. <!-- see the from: notes in the wiki -->",
+    ].join("\n");
+    await expect(call("memory_write", { path: "areas/other.md", content: content.split("\n").slice(0, 2).join("\n") })).resolves.toBeDefined();
+    // A comment that is not metadata may not contain a strict field name followed by a colon.
+    const err = await expectRefused(call("memory_write", { path: "areas/third.md", content }));
+    expect(err.message).toBe("Line 3: from:notes is not a date written as YYYY-MM-DD.");
+    expect(err.hint).toMatch(/If this comment is not line metadata, reword it so it does not contain "from:"/);
+  });
+
+  it("reading stays lenient, so an existing file with malformed values still loads", async () => {
+    const legacy = `${SNOOZLY}- [stated] Snoozly has a dark mode. <!-- id:LABCD -->\n- [stated] Snoozly beta opens soon. <!-- by:a at:2026-12-01 from:2099-02-30 superseded_by:Lx-2-3 -->\n`;
+    await store.seed({ "areas/legacy.md": legacy });
+    const out = await call("memory_read", { path: "areas/legacy.md" });
+    expect(out.text).toContain("Snoozly has a dark mode.");
+    const facts = parseMemoryFile(legacy).facts;
+    expect(facts.find((f) => f.text.startsWith("Snoozly has a dark mode."))?.text).toBe("Snoozly has a dark mode. <!-- id:LABCD -->");
+    const beta = facts.find((f) => f.text === "Snoozly beta opens soon.");
+    expect(beta).toMatchObject({ from: "2099-02-30" });
+    expect(beta?.supersededBy).toBeUndefined();
+    // A write to that file has to fix the malformed line first: strict parsing names it.
+    const version = (await store.get("areas/legacy.md"))!.version;
+    const err = await expectRefused(call("memory_str_replace", { path: "areas/legacy.md", old: "Expo and Supabase", new: "Expo and Postgres", version }));
+    expect(err.message).toBe("Line 10: id:LABCD is not a valid line id.");
+  });
+});

@@ -1,10 +1,10 @@
-// Property test for the temporal write rules: seeded random sequences of real tool calls (append, supersede by
-// key and by line_id, str_replace, write, delete) with random metadata edits, checking after every accepted call
-// that the rules SECURITY.md states still hold:
+// Property test for the temporal write rules: seeded random sequences of real tool calls (append, sometimes with
+// from:, until:, id:, at: or supersedes: in its comment; supersede by key and by line_id; str_replace; write; delete)
+// with random metadata edits, checking after every accepted call that the rules SECURITY.md states still hold:
 //   A. every line that starts after today is announced by a line current today whose until: is that start, whose
 //      superseded_by: names it and whose key is the same, and was written by memory_supersede;
 //   B. no fact current today ends on a later date without such a successor;
-//   C. memory_supersede and memory_append never add a second current value for a key;
+//   C. in a file, memory_append holds back, and memory_supersede refuses, a second current value for a key;
 //   D. no line current today is hidden by an edit, except by a valid supersede.
 // Two files, so lines can be moved between them; whole-file writes also duplicate and reorder lines, edit the
 // frontmatter and switch to CRLF. Each seed is fixed, so a failure reproduces exactly; the failing call sequence
@@ -38,7 +38,8 @@ function random(seed: number): () => number {
   return () => {
     // Math.imul keeps the multiply in 32 bits; a plain * loses low bits past 2^53 and collapses the sequence.
     s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff;
-    return s / 0x7fffffff;
+    // Divide by 2^31, not 2^31 - 1: s can be 0x7fffffff, and a result of exactly 1 would make pick() return undefined.
+    return s / 0x80000000;
   };
 }
 
@@ -184,8 +185,18 @@ async function runSeed(seed: number, runs: number): Promise<string[]> {
         input = { path, content: rewrite(BASE, ids, other) };
       } else if (r < 0.18) {
         op = "memory_append";
-        const k = rnd() < 0.6 ? ` <!-- key:${pick(KEYS)} -->` : "";
-        input = { path, lines: [`[stated] Fact ${Math.floor(rnd() * 5)} here.${k}`] };
+        // Sometimes one or two fields that append must refuse or limit (a future from:, an at: other than today,
+        // history and ids), so dropping one of those refusals breaks a rule here.
+        const tokens = rnd() < 0.6 ? [`key:${pick(KEYS)}`] : [];
+        if (rnd() < 0.4) {
+          const extra = 1 + Math.floor(rnd() * 2);
+          for (let i = 0; i < extra; i++) {
+            const f = pick(["from", "until", "id", "at", "supersedes"]);
+            tokens.push(`${f}:${f === "id" || f === "supersedes" ? pick([...ids, "Lcafe0001"]) : pick(DATES)}`);
+          }
+        }
+        const comment = tokens.length > 0 ? ` <!-- ${tokens.join(" ")} -->` : "";
+        input = { path, lines: [`[stated] Fact ${Math.floor(rnd() * 5)} here.${comment}`] };
       } else if (r < 0.42) {
         op = "memory_supersede";
         const from = rnd() < 0.5 ? pick(DATES.filter((d) => d >= "2026-12-01")) : undefined;
@@ -222,7 +233,10 @@ async function runSeed(seed: number, runs: number): Promise<string[]> {
         const out = await call(ctx, op, input);
         trace.push(`${op} ${JSON.stringify(input)}`);
         const after = await store.get(path);
-        if (op === "memory_delete") for (const k of [...planned.keys()]) if (k.startsWith(`${path}#`)) planned.delete(k);
+        // Forget planned lines that are gone from this file (deleted, reworded, redated or the file deleted), so a
+        // line that later reappears with that id, text and start must have been written by memory_supersede again.
+        const present = new Set((after ? parseMemoryFile(after.content).facts : []).map((f) => `${path}#${f.id}\u0000${factKey(f.text)}\u0000${f.from ?? f.at ?? ""}`));
+        for (const [k, v] of [...planned]) if (k.startsWith(`${path}#`) && !present.has(`${k}\u0000${v.text}\u0000${v.start}`)) planned.delete(k);
         if (op === "memory_supersede" && after) {
           const newId = (out.data?.new_line as { line_id?: string } | undefined)?.line_id;
           const f = parseMemoryFile(after.content).facts.find((x) => x.id === newId);
