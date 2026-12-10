@@ -63,4 +63,4 @@ Hybrid search is opt-in: a Worker without the `AI`, `VECTORIZE` and `INDEX_KV` b
 - The Worker trusts Cloudflare and GitHub as infrastructure.
 - The `by:` tag inside a memory line is written by the client and is self-asserted. The commit trailers are the record to trust.
 - Dynamic client registration is open, as MCP clients require, and each registration writes to KV. Someone could spam it to use up the free plan's 1,000 KV writes a day and block sign-ins until midnight UTC. On your own domain, a Cloudflare rate-limiting rule on `/oauth/register` (see [docs/setup.md](docs/setup.md)) reduces this; on `workers.dev` the risk is accepted.
-- A large write can exceed the free plan's 10 ms CPU per request: `node scripts/cpu-search.ts` measures a `memory_write` of a 61 KB file at a median of about 11 ms locally (Node, not measured on Workers). Search costs more after a write: see the README's Limits.
+- A large write can exceed the free plan's 10 ms CPU per request: a `memory_write` of a 61 KB file took a median of 21 ms on Workers (measured 10 December 2026). The first search after a write costs more: see the README's Limits.

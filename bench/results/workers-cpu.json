@@ -1,0 +1,184 @@
+{
+  "date": "2026-12-10T08:38:02Z",
+  "note": "The repo's own code bundled into a short-lived test Worker (deleted afterwards) with the fictional benchmark corpus in place of a GitHub repo; CPU time and subrequests per request read from Cloudflare's workersInvocationsAdaptive analytics, one phase per clock minute. Every route also seeds an in-memory store (the 'seed only' baseline). The first reconcile pass ran in a smoke test before the reconcile phase, so the phase shows 6 of the 7 passes. Cloudflare's analytics put 41 requests in the cached-search minute and 38 in the after-a-write minute although 40 were sent to each, so a few requests land in a neighbouring minute. A phase's max includes the first request in a fresh isolate, which builds the search index.",
+  "phases": [
+    {
+      "phase": "seed only (baseline)",
+      "route": "/seed",
+      "minute": "2026-12-10T08:38Z",
+      "sent": 40,
+      "failed": 0,
+      "analytics": {
+        "requests": 40,
+        "errors": 0,
+        "subrequests": 0,
+        "cpuMs": {
+          "min": 0.538,
+          "p25": 0.64,
+          "p50": 0.854,
+          "p75": 1.053,
+          "p90": 1.764,
+          "max": 3.775
+        }
+      }
+    },
+    {
+      "phase": "lexical search, cached index",
+      "route": "/search",
+      "minute": "2026-12-10T08:39Z",
+      "sent": 40,
+      "failed": 0,
+      "analytics": {
+        "requests": 41,
+        "errors": 0,
+        "subrequests": 0,
+        "cpuMs": {
+          "min": 0.507,
+          "p25": 3.668,
+          "p50": 4.091,
+          "p75": 4.989,
+          "p90": 6.581,
+          "max": 119.274
+        }
+      }
+    },
+    {
+      "phase": "lexical search after a write",
+      "route": "/search",
+      "minute": "2026-12-10T08:40Z",
+      "sent": 40,
+      "failed": 0,
+      "analytics": {
+        "requests": 38,
+        "errors": 0,
+        "subrequests": 0,
+        "cpuMs": {
+          "min": 36.965,
+          "p25": 43.2,
+          "p50": 46.853,
+          "p75": 59.714,
+          "p90": 66.249,
+          "max": 71.92
+        }
+      }
+    },
+    {
+      "phase": "memory_write of a 61 KB file",
+      "route": "/write-large",
+      "minute": "2026-12-10T08:41Z",
+      "sent": 40,
+      "failed": 0,
+      "analytics": {
+        "requests": 40,
+        "errors": 0,
+        "subrequests": 0,
+        "cpuMs": {
+          "min": 14.862,
+          "p25": 19.547,
+          "p50": 21.433,
+          "p75": 27.328,
+          "p90": 29.906,
+          "max": 42.995
+        }
+      }
+    },
+    {
+      "phase": "reconcile passes from empty",
+      "route": "/reconcile",
+      "minute": "2026-12-10T08:42Z",
+      "sent": 6,
+      "failed": 0,
+      "analytics": {
+        "requests": 6,
+        "errors": 0,
+        "subrequests": 33,
+        "cpuMs": {
+          "min": 15.346,
+          "p25": 22.884,
+          "p50": 25.214,
+          "p75": 38.615,
+          "p90": 69.492,
+          "max": 69.492
+        }
+      },
+      "reconcilePasses": [
+        {
+          "complete": false,
+          "paths": 8,
+          "skipped": 0,
+          "subrequests": 36
+        },
+        {
+          "complete": false,
+          "paths": 14,
+          "skipped": 0,
+          "subrequests": 36
+        },
+        {
+          "complete": false,
+          "paths": 18,
+          "skipped": 0,
+          "subrequests": 34
+        },
+        {
+          "complete": false,
+          "paths": 8,
+          "skipped": 0,
+          "subrequests": 36
+        },
+        {
+          "complete": false,
+          "paths": 14,
+          "skipped": 0,
+          "subrequests": 36
+        },
+        {
+          "complete": true,
+          "paths": 15,
+          "skipped": 0,
+          "subrequests": 23
+        }
+      ]
+    },
+    {
+      "phase": "hybrid search (production deps, self-heal in waitUntil)",
+      "route": "/hybrid",
+      "minute": "2026-12-10T08:47Z",
+      "sent": 40,
+      "failed": 0,
+      "analytics": {
+        "requests": 40,
+        "errors": 0,
+        "subrequests": 40,
+        "cpuMs": {
+          "min": 3.687,
+          "p25": 4.629,
+          "p50": 5.216,
+          "p75": 6.116,
+          "p90": 7.174,
+          "max": 84.461
+        }
+      }
+    },
+    {
+      "phase": "memory_append with onWrite (embed and upsert)",
+      "route": "/append",
+      "minute": "2026-12-10T08:48Z",
+      "sent": 24,
+      "failed": 0,
+      "analytics": {
+        "requests": 24,
+        "errors": 0,
+        "subrequests": 24,
+        "cpuMs": {
+          "min": 2.866,
+          "p25": 3.29,
+          "p50": 3.617,
+          "p75": 4.453,
+          "p90": 7.461,
+          "max": 13.213
+        }
+      }
+    }
+  ]
+}
