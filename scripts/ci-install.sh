@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI install. npm skips an optional dependency silently when its install fails (onnxruntime-node fetches a
 # binary), and the model tests and the benchmark then fail later. This checks @huggingface/transformers loads
-# and retries npm ci up to three times. A hard npm ci failure stops the script at once (set -e); only the
+# and tries npm ci up to three times. A hard npm ci failure stops the script at once (set -e); only the
 # silent skip is retried.
 set -euo pipefail
 for attempt in 1 2 3; do

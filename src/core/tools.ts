@@ -11,6 +11,8 @@ import {
   DROPPED_WORDS_HINT,
   FENCE,
   LONE_SURROGATE,
+  UNPLAIN_CHAR,
+  frontmatterStrings,
   frontmatterProblem,
   type FrontmatterProblem,
   ODD_LINE_BREAK,
@@ -263,7 +265,7 @@ function frontmatterError(path: string, p: FrontmatterProblem, inExistingFile = 
   if (!inExistingFile) return err;
   // append and supersede rewrite the frontmatter they read: refuse rather than drop or change what is there.
   return new MemoryError("INVALID_FORMAT", `${err.message} The file already has this, and this write would change it.`, {
-    hint: `Fix the frontmatter first with memory_str_replace, then retry. ${err.hint ?? ""}`.trim(),
+    hint: `Fix every frontmatter problem in one memory_str_replace (the next one is reported if more remain), then retry. ${err.hint ?? ""}`.trim(),
     details: err.details,
   });
 }
@@ -337,6 +339,8 @@ function prepareContent(ctx: ToolContext, path: string, content: string): { text
   // one-line text that was sent: frontmatter keys and values must be plain, single-line values.
   const fmProblem = frontmatterProblem(content);
   if (fmProblem) throw frontmatterError(path, fmProblem);
+  // Scan the decoded keys and values too, so the filter never depends on how YAML escapes were written.
+  assertNoPrivateData(frontmatterStrings(content).join("\n"), { path });
   if (!fm.name) fm.name = slugOf(path);
   if (!fm.description) fm.description = DEFAULT_DESCRIPTION;
   fm.updated = today(ctx);
@@ -1077,9 +1081,9 @@ const memoryAppend = defineTool({
         hint: "Write the description as a single sentence.",
       });
     }
-    if (description && LONE_SURROGATE.test(description)) {
-      throw new MemoryError("INVALID_FORMAT", "description has a lone UTF-16 surrogate, half of a character.", {
-        hint: "Send whole characters: an escape such as \\ud800 on its own is half of one.",
+    if (description && UNPLAIN_CHAR.test(description)) {
+      throw new MemoryError("INVALID_FORMAT", "description has a control character or a lone UTF-16 surrogate.", {
+        hint: "Write the description as plain text: no control characters, and whole characters only (an escape such as \\ud800 on its own is half of one).",
       });
     }
     assertNoPrivateData([...(description ? [description] : []), ...normalised].join("\n"), { path });

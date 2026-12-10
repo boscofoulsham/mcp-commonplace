@@ -1077,6 +1077,27 @@ describe("whole-file writes keep the words of new lines, and frontmatter stays p
     expect(ok.data?.created).toBe(true);
   });
 
+  it("refuses control characters in frontmatter and scans decoded values, so an escape cannot hide a secret", async () => {
+    const pilot = "- [stated] Snoozly runs a pilot.\n";
+    for (const secret of ["AKIAIOSFODNN7ABCDEFG", "4111 1111 1111 1111", "GB82 WEST 1234 5698 7654 32"]) {
+      for (const fm of [`note: "\\x01${secret}"`, `note: "\\u0001${secret}"`, `"\\x01${secret}": 1`, `note: "\x01${secret}"`]) {
+        // Refused either as a control character or by the privacy filter; never stored.
+        const err = await call("memory_write", { path: "areas/cc.md", content: `---\n${fm}\n---\n${pilot}` }).then(() => null, (e: MemoryError) => e);
+        expect(err?.code, fm).toMatch(/^(INVALID_FORMAT|PRIVACY_REFUSED)$/);
+      }
+    }
+    const cc = await expectRefused(call("memory_write", { path: "areas/cc.md", content: `---\nnote: "a\\x01b"\n---\n${pilot}` }));
+    expect(cc.message).toMatch(/frontmatter note is not plain text/);
+    // Without the control character, the decoded scan still catches a secret written with escapes.
+    const esc = await expectCodeOf(call("memory_write", { path: "areas/cc.md", content: `---\nnote: "\\x41KIAIOSFODNN7ABCDEFG"\n---\n${pilot}` }), "PRIVACY_REFUSED");
+    expect(esc.code).toBe("PRIVACY_REFUSED");
+    await expectRefused(call("memory_append", { path: "areas/cc2.md", description: "Bell \x07 here", lines: ["[stated] Snoozly runs a pilot."] }));
+    // A tab is fine.
+    const ok = await call("memory_write", { path: "areas/cc.md", content: `---\nnote: "a\\tb"\n---\n${pilot}` });
+    expect(ok.data?.created).toBe(true);
+    expect(store.commits).toHaveLength(1);
+  });
+
   it("refuses a frontmatter key with an escaped line break, as it refuses a value", async () => {
     const err = await expectRefused(call("memory_write", { path: "areas/k.md", content: '---\nname: k\n"a\\nb": 1\n---\n- [stated] Snoozly runs a pilot.\n' }));
     expect(err.message).toMatch(/frontmatter .* has a line break/);

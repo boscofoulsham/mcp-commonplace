@@ -449,7 +449,7 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
   const isSingle = (v: unknown): boolean =>
     v === null || v === undefined || typeof v === "string" || typeof v === "number" || typeof v === "boolean" || v instanceof Date;
   const visit = (v: unknown): "not plain" | "line break" | null => {
-    if (typeof v === "string") return LINE_BREAK_CHARS.test(v) ? "line break" : LONE_SURROGATE.test(v) ? "not plain" : null;
+    if (typeof v === "string") return LINE_BREAK_CHARS.test(v) ? "line break" : UNPLAIN_CHAR.test(v) ? "not plain" : null;
     if (isSingle(v)) return null;
     if (Array.isArray(v)) {
       for (const x of v) {
@@ -462,7 +462,7 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
       for (const [k, x] of Object.entries(v)) {
         if (k === "__proto__") return "not plain";
         if (LINE_BREAK_CHARS.test(k)) return "line break";
-        if (LONE_SURROGATE.test(k)) return "not plain";
+        if (UNPLAIN_CHAR.test(k)) return "not plain";
         const p = visit(x);
         if (p) return p;
       }
@@ -472,7 +472,7 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
   };
   for (const [field, value] of Object.entries(data)) {
     if (LINE_BREAK_CHARS.test(field)) return { field, problem: "line break" };
-    if (field === "__proto__" || LONE_SURROGATE.test(field)) return { field, problem: "not plain" };
+    if (field === "__proto__" || UNPLAIN_CHAR.test(field)) return { field, problem: "not plain" };
     const p = visit(value);
     if (p) return { field, problem: p };
     const single = ["name", "description", "updated", "review_after"].includes(field);
@@ -543,6 +543,39 @@ function isPlainMap(v: unknown): v is Record<string, unknown> {
 
 /** Half of a UTF-16 surrogate pair on its own (with the u flag, a full pair is one code point and does not match). */
 export const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
+/**
+ * A character a plain one-line value cannot hold as written: a control character other than tab (the serialiser
+ * would store it as an escape such as \x01, which also hides the text after it from the privacy filter's word
+ * boundaries) or a lone UTF-16 surrogate. Line-break characters are reported separately.
+ */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point of this pattern
+export const UNPLAIN_CHAR = /[\x00-\x08\x0e-\x1f\x7f-\x9f]|[\uD800-\uDFFF]/u;
+
+/** Every frontmatter key and string value as YAML decodes it, for the privacy filter (escapes decoded). */
+export function frontmatterStrings(text: string): string[] {
+  const { yaml } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
+  if (yaml === null) return [];
+  let data: unknown;
+  try {
+    data = YAML.parse(yaml, { logLevel: "error" });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object" && !(v instanceof Date)) {
+      for (const [k, x] of Object.entries(v)) {
+        out.push(k);
+        walk(x);
+      }
+    }
+  };
+  walk(data);
+  return out;
+}
+
 export const LINE_BREAK_CHARS = new RegExp(`[\\r\\n${BREAKS}]`);
 /** In whole-file content, where \n and \r\n end lines: any other line-break character. */
 export const ODD_LINE_BREAK = new RegExp(`\\r(?!\\n)|[${BREAKS}]`);
