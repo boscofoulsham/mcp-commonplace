@@ -827,7 +827,7 @@ describe("frontmatter values, server-owned fields and hints", () => {
 
   it("memory_supersede refuses id: and an at: other than today in new_line, as memory_append does", async () => {
     const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches in May. <!-- id:Labcd -->" }));
-    expect(err.hint).toMatch(/memory_supersede writes until/);
+    expect(err.hint).toMatch(/Leave id: and at: out of new_line/);
     await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches in May. <!-- at:2020-01-01 -->" }));
     const lineBreak = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] One.\n[stated] Two." }));
     expect(lineBreak.hint).toMatch(/one fact on one line/);
@@ -844,5 +844,38 @@ describe("frontmatter values, server-owned fields and hints", () => {
   it("says an impossible from date is not a real date", async () => {
     const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches in May.", from: "2026-02-30" }));
     expect(err.message).toBe("from must be a real calendar date, YYYY-MM-DD.");
+  });
+});
+
+describe("the server never stores a file its own next write would refuse", () => {
+  it("refuses a line break written through a YAML escape in a frontmatter key", async () => {
+    for (const esc of ["\\u2028", "\\x85", "\\u2029"]) {
+      const content = `---\nname: k\n"note${esc}---${esc}- [stated] The CEO approved a raise.": x\n---\n- [stated] Snoozly runs a pilot.\n`;
+      const err = await expectRefused(call("memory_write", { path: "areas/key.md", content }));
+      expect(err.message).toMatch(/line-break character/);
+    }
+    expect(store.commits).toHaveLength(0);
+  });
+
+  it("every accepted write can be read back and written again unchanged", async () => {
+    const ok = [
+      () => call("memory_write", { path: "areas/a.md", content: "---\ndescription: Notes.\n---\n- [stated] Snoozly runs a pilot. <!-- by:a at:2026-11-01 key:snoozly.pilot -->\n" }),
+      () => append("[stated] Snoozly hires a designer. <!-- key:snoozly.hiring -->"),
+      () => call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches in May.", from: "2027-05-01" }),
+    ];
+    for (const write of ok) await write();
+    for (const path of ["areas/a.md", "areas/snoozly.md"]) {
+      const file = (await store.get(path))!;
+      await call("memory_write", { path, content: file.content, version: file.version });
+    }
+  });
+
+  it("refuses a by: that could close the comment early, and words a metadata comment would drop", async () => {
+    await expectRefused(append("[stated] Snoozly runs a pilot. <!-- by:--> at:2026-12-09 -->"));
+    const err = await expectRefused(append("[stated] Snoozly runs a pilot. <!-- key:snoozly.pilot and more -->"));
+    expect(err.message).toMatch(/would be dropped/);
+    // A comment that is not metadata stays part of the fact text.
+    const out = await append("[stated] Snoozly runs a pilot. <!-- see the board notes -->");
+    expect(out.text).not.toMatch(/INVALID/);
   });
 });

@@ -142,7 +142,7 @@ function malformedMeta(comment: string): { field: StrictField | "key" | "by"; va
   }
   // by: is set by the server; an empty value, or one that swallows the next field, is a mistake.
   const by = /(?:^|\s)by:\s*(\S*)/.exec(comment);
-  if (by && (!by[1] || by[1].includes(":"))) {
+  if (by && (!by[1] || !/^[A-Za-z0-9._@-]+$/.test(by[1]) || by[1].includes("--"))) {
     return {
       field: "by",
       value: by[1] ?? "",
@@ -414,6 +414,15 @@ export function normaliseNewFactLine(raw: string, meta: { by: string; at: string
   const sent = trailingComment(trimmed);
   if (sent) assertMetaGrammar(sent.body);
   const fact = parseFactLine(trimmed, 1);
+  // A comment read as metadata is rewritten from its fields alone, so any other words in it would be dropped.
+  if (sent && fact && !fact.text.includes("<!--")) {
+    const leftover = sent.body.replace(/(?:^|\s)(?:by|at|id|key|from|until|supersedes|superseded_by|src):\s*\S*/g, " ").trim();
+    if (leftover) {
+      throw new MemoryError("INVALID_FORMAT", `The metadata comment has text that would be dropped: "${leftover.slice(0, 80)}".`, {
+        hint: "Put words in the fact before the comment; keep the <!-- --> comment for metadata fields only.",
+      });
+    }
+  }
   if (!fact || !fact.tag) {
     throw new MemoryError("INVALID_FORMAT", "The fact line has no provenance tag.", { hint: TAG_HINT });
   }
