@@ -8,8 +8,8 @@
 // With wrangler (pass -c to every Worker command, so the repo's own wrangler.toml, named mcp-commonplace, is never
 // used):
 //   node scripts/live-check/build-corpus.ts
-//   npx wrangler vectorize create mcp-commonplace-measure --dimensions=384 --metric=cosine
-//   npx wrangler kv namespace create mcp-commonplace-measure-INDEX_KV               (note the id it prints)
+//   npx wrangler vectorize create mcp-commonplace-measure --dimensions=384 --metric=cosine --no-update-config
+//   npx wrangler kv namespace create mcp-commonplace-measure-INDEX_KV --no-update-config   (note the id it prints)
 //   save scripts/live-check/measure.wrangler.toml (git-ignored) with name = "mcp-commonplace-measure",
 //     main = "measure-worker.ts", compatibility_date = "2026-12-01", compatibility_flags = ["nodejs_compat"],
 //     [ai] binding = "AI"; [[vectorize]] binding = "VECTORIZE", index_name = "mcp-commonplace-measure";

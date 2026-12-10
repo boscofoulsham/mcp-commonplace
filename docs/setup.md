@@ -1,6 +1,6 @@
 # Setup
 
-About 10 minutes. You need a GitHub account, a Cloudflare account (the free plan is enough) and Node 22.18 or later.
+About 10 minutes. You need a GitHub account, a Cloudflare account (the free plan covers requests and KV; see the README's [Limits](../README.md#limits) for CPU) and Node 22.18 or later.
 
 **Fast path:** once you have the private repo, the storage token (step 2), your numeric id (step 3) and, optionally, a GitHub OAuth app (step 8), one command does the rest. It signs in to Cloudflare, creates the KV namespace, writes `wrangler.local.toml`, deploys and asks for the secrets with hidden input:
 

@@ -124,7 +124,21 @@ const LINE_ID_VALUE = /^L[0-9a-z]{4,16}(?:-\d{1,4})?$/;
 const DATE_VALUE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The first id, supersedes, superseded_by, at, from or until token in a comment whose value is malformed. */
-function malformedMeta(comment: string): { field: StrictField; value: string; problem: string; hint: string } | null {
+function malformedMeta(comment: string): { field: StrictField | "key"; value: string; problem: string; hint: string } | null {
+  // A field written twice is ambiguous to a reader (the parser takes the first); refuse it on write.
+  const seen = new Set<string>();
+  for (const m of comment.matchAll(/(?:^|\s)(id|supersedes|superseded_by|at|from|until|key):/g)) {
+    const field = m[1] as StrictField | "key";
+    if (seen.has(field)) {
+      return {
+        field,
+        value: "",
+        problem: `${field}: appears twice in one comment`,
+        hint: `Keep one ${field}: per line. If this comment is not line metadata, reword it so it does not contain "${field}:".`,
+      };
+    }
+    seen.add(field);
+  }
   for (const m of comment.matchAll(STRICT_TOKEN)) {
     const field = m[1] as StrictField;
     const value = m[2] ?? "";

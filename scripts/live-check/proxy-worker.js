@@ -5,8 +5,8 @@
 // x-check-token header, set as a secret at deploy time, and it only runs the two models the repo uses. Deploy it
 // under its own name with its own index and namespace, never in place of an mcp-commonplace Worker, and delete all
 // three when the check is done. With wrangler (any names work; these are the ones used on 9 December 2026):
-//   npx wrangler vectorize create mcp-commonplace-live-check --dimensions=384 --metric=cosine
-//   npx wrangler kv namespace create mcp-commonplace-live-check-INDEX_KV        (note the id it prints)
+//   npx wrangler vectorize create mcp-commonplace-live-check --dimensions=384 --metric=cosine --no-update-config
+//   npx wrangler kv namespace create mcp-commonplace-live-check-INDEX_KV --no-update-config   (note the id it prints)
 //   save scripts/live-check/wrangler.toml (git-ignored) with name = "mcp-commonplace-live-check",
 //     main = "proxy-worker.js", compatibility_date = "2026-12-01", [ai] binding = "AI",
 //     [[vectorize]] binding = "VECTORIZE", index_name = "mcp-commonplace-live-check" and

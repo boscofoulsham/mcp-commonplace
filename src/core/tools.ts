@@ -201,6 +201,13 @@ function insertFacts(body: string, newLines: string[]): string {
  */
 function prepareContent(ctx: ToolContext, path: string, content: string): { text: string; fm: Frontmatter } {
   assertSize(path, content);
+  // A lone carriage return renders as a line break in most viewers but is not one to the parser, so a second line
+  // could hide inside the first. Line endings must be \n or \r\n.
+  if (/\r(?!\n)/.test(content)) {
+    throw new MemoryError("INVALID_FORMAT", `${path}: content has a carriage return that is not followed by a line feed.`, {
+      hint: "End lines with \\n (or \\r\\n).",
+    });
+  }
   const parsed = parseMemoryFile(content, { strict: true });
   validateBody(parsed.body, bodyStartLine(content) - 1);
   const fm = parsed.frontmatter;
