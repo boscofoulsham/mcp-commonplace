@@ -1057,7 +1057,7 @@ describe("whole-file writes keep the words of new lines, and frontmatter stays p
     expect(b.message).toMatch(/already has this/);
     expect(await contentOf("areas/hand.md")).toBe(seeded);
     // Fixing the frontmatter as the hint says lets both through.
-    let version = (await store.get("areas/hand.md"))!.version;
+    const version = (await store.get("areas/hand.md"))!.version;
     await call("memory_str_replace", { path: "areas/hand.md", old: "# keep me\nversion: 1.10", new: 'version: "1.10"', version });
     await call("memory_append", { path: "areas/hand.md", lines: ["[stated] Snoozly runs a pilot."] });
     await call("memory_supersede", { path: "areas/hand.md", key: KEY, new_line: "[stated] Snoozly launches in May." });
