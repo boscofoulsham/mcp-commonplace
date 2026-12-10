@@ -125,7 +125,8 @@ const DATE_VALUE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The first id, supersedes, superseded_by, at, from or until token in a comment whose value is malformed. */
 function malformedMeta(comment: string): { field: StrictField | "key" | "by"; value: string; problem: string; hint: string } | null {
-  // A field written twice is ambiguous to a reader (the parser takes the first); refuse it on write.
+  // A field written twice is ambiguous to a reader (the parser takes the first); refuse it on write. Empty values are
+  // reported by the per-field checks below, so a bare "by:" is not mistaken for a repeat.
   const seen = new Set<string>();
   for (const m of comment.matchAll(/(?:^|\s)(id|supersedes|superseded_by|at|from|until|key|by):/g)) {
     const field = m[1] as StrictField | "key" | "by";
@@ -138,6 +139,16 @@ function malformedMeta(comment: string): { field: StrictField | "key" | "by"; va
       };
     }
     seen.add(field);
+  }
+  // by: is set by the server; an empty value, or one that swallows the next field, is a mistake.
+  const by = /(?:^|\s)by:\s*(\S*)/.exec(comment);
+  if (by && (!by[1] || by[1].includes(":"))) {
+    return {
+      field: "by",
+      value: by[1] ?? "",
+      problem: by[1] ? `by:${by[1]} is not a client name` : "by: has no value",
+      hint: "Leave by: out; the server sets it.",
+    };
   }
   // A key: the reader would not accept is dropped silently on read, so the caller's key would be lost.
   const key = /(?:^|\s)key:\s*(\S*)/.exec(comment);
@@ -387,7 +398,10 @@ const TAG_HINT =
  * Characters that some viewers show as a line break: \n, \r, NEL, the Unicode line and paragraph separators,
  * vertical tab and form feed. A single fact line or a description must hold none of them.
  */
-export const LINE_BREAK_CHARS = /[\r\n\u0085\u2028\u2029\v\f]/;
+const BREAKS = "\\u0085\\u2028\\u2029\\v\\f\\x1c-\\x1e\\0";
+export const LINE_BREAK_CHARS = new RegExp(`[\\r\\n${BREAKS}]`);
+/** In whole-file content, where \n and \r\n end lines: any other line-break character. */
+export const ODD_LINE_BREAK = new RegExp(`\\r(?!\\n)|[${BREAKS}]`);
 
 export function normaliseNewFactLine(raw: string, meta: { by: string; at: string }): string {
   if (typeof raw !== "string") throw new MemoryError("INVALID_FORMAT", "A fact line must be a string.", { hint: TAG_HINT });

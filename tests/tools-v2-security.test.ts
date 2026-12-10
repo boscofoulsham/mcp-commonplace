@@ -801,3 +801,48 @@ describe("every write tool refuses the same line-break characters, malformed key
     await expectRefused(call("memory_str_replace", { path: "areas/snoozly.md", old: planned, new: planned.replace(" -->", " superseded_by:Lcafe0001 -->"), version }));
   });
 });
+
+describe("frontmatter values, server-owned fields and hints", () => {
+  it("refuses a line break smuggled into frontmatter through a YAML escape or block scalar", async () => {
+    const forms = [
+      'description: "Sleep\\u2028two"',
+      'description: "a\\nb"',
+      "description: |\n  a\n  b",
+      'aliases: ["x\\u2029y"]',
+      'name: "n\\u0085m"',
+    ];
+    for (const fm of forms) {
+      const err = await expectRefused(call("memory_write", { path: "areas/fm.md", content: `---\n${fm}\n---\n- [stated] Snoozly runs a pilot.\n` }));
+      expect(err.message).toMatch(/frontmatter .* has a line break/);
+    }
+    expect(store.commits).toHaveLength(0);
+  });
+
+  it("refuses U+001C to U+001E and NUL like the other line-break characters", async () => {
+    for (const sep of ["\x1c", "\x1d", "\x1e", "\0"]) {
+      await expectRefused(call("memory_write", { path: "areas/sep.md", content: `- [stated] One.${sep}Two.\n` }));
+      await expectRefused(append(`[stated] One.${sep}Two.`));
+    }
+  });
+
+  it("memory_supersede refuses id: and an at: other than today in new_line, as memory_append does", async () => {
+    const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches in May. <!-- id:Labcd -->" }));
+    expect(err.hint).toMatch(/memory_supersede writes until/);
+    await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches in May. <!-- at:2020-01-01 -->" }));
+    const lineBreak = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] One.\n[stated] Two." }));
+    expect(lineBreak.hint).toMatch(/one fact on one line/);
+    expect(store.commits).toHaveLength(0);
+  });
+
+  it("refuses an empty by: or one that swallows the next field, with a hint to leave it out", async () => {
+    for (const c of ["<!-- by: at:2026-12-09 -->", "<!-- by: -->"]) {
+      const err = await expectRefused(append(`[stated] Snoozly runs a pilot. ${c}`));
+      expect(err.hint).toMatch(/Leave by: out/);
+    }
+  });
+
+  it("says an impossible from date is not a real date", async () => {
+    const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches in May.", from: "2026-02-30" }));
+    expect(err.message).toBe("from must be a real calendar date, YYYY-MM-DD.");
+  });
+});

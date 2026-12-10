@@ -7,6 +7,7 @@ import {
   factLineMeta,
   formatFactLine,
   LINE_BREAK_CHARS,
+  ODD_LINE_BREAK,
   normaliseKey,
   normaliseNewFactLine,
   parseFactLine,
@@ -205,18 +206,30 @@ function prepareContent(ctx: ToolContext, path: string, content: string): { text
   // A lone carriage return, and the Unicode line and paragraph separators, NEL, vertical tab and form feed, can show
   // as a line break in some viewers but are not one to the parser, so a second line could seem to hide inside the
   // first. Line endings must be \n or \r\n.
-  const odd = /\r(?!\n)|[\u0085\u2028\u2029\v\f]/.exec(content);
+  const odd = ODD_LINE_BREAK.exec(content);
   if (odd) {
     const line = content.slice(0, odd.index).split("\n").length;
     const code = `U+${(odd[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
     throw new MemoryError("INVALID_FORMAT", `${path}: line ${line} has ${code}, a line-break character other than \\n or \\r\\n.`, {
-      hint: "End lines with \\n (or \\r\\n), and remove other line-break characters (a lone carriage return, U+2028, U+2029, NEL, vertical tab or form feed).",
+      hint: "End lines with \\n (or \\r\\n), and remove other line-break characters (a lone carriage return, U+2028, U+2029, NEL, vertical tab, form feed, U+001C to U+001E or NUL).",
       details: { path, line, char: code },
     });
   }
   const parsed = parseMemoryFile(content, { strict: true });
   validateBody(parsed.body, bodyStartLine(content) - 1);
   const fm = parsed.frontmatter;
+  // YAML escapes ("\u2028", "\n") or block scalars can put a line break into a frontmatter value after the raw-text
+  // check above; frontmatter values must be single lines, as memory_append requires of a description.
+  const values: Array<[string, unknown]> = [["name", fm.name], ["description", fm.description], ...fm.aliases.map((a): [string, unknown] => ["aliases", a]), ...fm.sources.map((s): [string, unknown] => ["sources", s]), ...Object.entries(fm.extra)];
+  const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+  for (const [field, value] of values) {
+    if (strings(value).some((s) => LINE_BREAK_CHARS.test(s))) {
+      throw new MemoryError("INVALID_FORMAT", `${path}: frontmatter ${field} has a line break.`, {
+        hint: "Write name, description, aliases and other frontmatter values on one line, with no line-break characters or escapes such as \\n or \\u2028.",
+        details: { path, field },
+      });
+    }
+  }
   if (!fm.name) fm.name = slugOf(path);
   if (!fm.description) fm.description = DEFAULT_DESCRIPTION;
   fm.updated = today(ctx);
@@ -412,7 +425,7 @@ async function notifyWrite(ctx: ToolContext, path: string, saved: StoredFile | n
 /** Validates an optional YYYY-MM-DD input such as as_of or from. */
 function dateInput(value: string, field: string): string {
   if (!isIsoDate(value)) {
-    throw new MemoryError("INVALID_FORMAT", `${field} must be a date written as YYYY-MM-DD.`, {
+    throw new MemoryError("INVALID_FORMAT", `${field} must be a real calendar date, YYYY-MM-DD.`, {
       hint: `Pass a real calendar date, e.g. "2026-12-09", or omit ${field} for today.`,
       details: { field },
     });
@@ -1159,9 +1172,17 @@ function parseNewLine(raw: string, meta: { by: string; at: string }): { line: st
     line = normaliseNewFactLine(raw, meta);
   } catch (err) {
     if (err instanceof MemoryError) {
-      throw new MemoryError(err.code, `new_line: ${err.message}`, { ...(err.hint ? { hint: err.hint } : {}), ...(err.details ? { details: err.details } : {}) });
+      const lineBreak = err.message.includes("line break");
+      const hint = lineBreak ? "new_line must be one fact on one line; remove the line break. To add further facts, use memory_append." : err.hint;
+      throw new MemoryError(err.code, `new_line: ${err.message}`, { ...(hint ? { hint } : {}), ...(err.details ? { details: err.details } : {}) });
     }
     throw err;
+  }
+  // id: and at: are the server's, as in memory_append (checked after the grammar, so a malformed value gets the more specific error): refuse them rather than silently dropping or replacing them.
+  const sentComment = open === -1 ? "" : raw.slice(open);
+  const sentAt = /(?:^|\s)at:\s*(\S+)/.exec(sentComment)?.[1];
+  if (/(?:^|\s)id:/.test(sentComment) || (sentAt !== undefined && sentAt !== meta.at)) {
+    throw new MemoryError("INVALID_FORMAT", "new_line must not carry id: or an at: other than today.", { hint: SET_BY_SERVER_HINT });
   }
   const fact = parseFactLine(line, 1);
   if (!fact?.tag) throw new MemoryError("INVALID_FORMAT", "new_line has no provenance tag.");
