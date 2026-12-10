@@ -1020,6 +1020,33 @@ describe("whole-file writes keep the words of new lines, and frontmatter stays p
     expect(store.commits).toHaveLength(1);
   });
 
+  it("refuses frontmatter keys that would collide or change, anchors, empty list items and impossible dates", async () => {
+    const pilot = "- [stated] Snoozly runs a pilot.\n";
+    const cases: Array<[string, RegExp]> = [
+      ['1: a\n"1": b', /frontmatter 1 is not plain text/],
+      ['flag: x\ntrue: a\n"true": b', /frontmatter true is not plain text/],
+      ["~: a", /frontmatter is not a set of key: value fields/],
+      ['m: {1: a, "1": b}', /frontmatter m is not plain text/],
+      ["m: {~: a}", /frontmatter m is not plain text/],
+      ["? [a, b]\n: c", /frontmatter/],
+      ["b: &x [1, 2]\nc: *x", /frontmatter b is not plain text/],
+      ["b: &x hello", /frontmatter b is not plain text/],
+      ["aliases: [a, null]", /frontmatter aliases is not plain text/],
+      ['sources: [a, ""]', /frontmatter sources is not plain text/],
+      ["review_after: 2027-02-30", /review_after is not a date/],
+    ];
+    for (const [fm, message] of cases) {
+      const err = await expectRefused(call("memory_write", { path: "areas/fm.md", content: `---\n${fm}\n---\n${pilot}` }));
+      expect(err.message, fm).toMatch(message);
+    }
+    // A non-finite number's hint offers only the quoted form, which works.
+    const inf = await expectRefused(call("memory_write", { path: "areas/fm.md", content: `---\nx: .inf\n---\n${pilot}` }));
+    expect(inf.hint).toBe('Quote it (".inf") to keep it as text.');
+    const ok = await call("memory_write", { path: "areas/fm.md", content: `---\nx: ".inf"\n"<<": {a: 1}\n---\n${pilot}` });
+    expect(ok.data?.created).toBe(true);
+    expect(store.commits).toHaveLength(1);
+  });
+
   it("refuses a frontmatter key with an escaped line break, as it refuses a value", async () => {
     const err = await expectRefused(call("memory_write", { path: "areas/k.md", content: '---\nname: k\n"a\\nb": 1\n---\n- [stated] Snoozly runs a pilot.\n' }));
     expect(err.message).toMatch(/frontmatter .* has a line break/);

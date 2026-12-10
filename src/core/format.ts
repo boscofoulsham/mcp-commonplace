@@ -304,7 +304,7 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
   let frontmatter = emptyFrontmatter();
   if (yaml !== null) {
     try {
-      frontmatter = toFrontmatter(YAML.parse(yaml));
+      frontmatter = toFrontmatter(YAML.parse(yaml, { logLevel: "error" }));
     } catch (err) {
       if (opts.strict) {
         throw new MemoryError("INVALID_FORMAT", `The YAML frontmatter could not be parsed: ${(err as Error).message.split("\n")[0]}`, {
@@ -430,7 +430,7 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
   if (yaml === null) return null;
   let doc: YAML.Document.Parsed;
   try {
-    doc = YAML.parseDocument(yaml);
+    doc = YAML.parseDocument(yaml, { logLevel: "error" });
   } catch {
     return null; // the strict parse reports it
   }
@@ -439,6 +439,8 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
   const data: unknown = doc.toJS();
   if (data === null || data === undefined) return null;
   if (!isPlainMap(data) || !YAML.isMap(doc.contents)) return { field: "", problem: "not plain" };
+  const topKeys = mapKeyProblem(doc.contents);
+  if (topKeys) return { field: topKeys.field, problem: "not plain" };
   for (const pair of doc.contents.items) {
     const field = YAML.isScalar(pair.key) ? String(pair.key.value) : "";
     const p = nodeProblem(pair.key) ?? nodeProblem(pair.value);
@@ -475,8 +477,9 @@ export function frontmatterProblem(text: string): FrontmatterProblem | null {
     const single = ["name", "description", "updated", "review_after"].includes(field);
     const list = field === "aliases" || field === "sources";
     if (single && !isSingle(value)) return { field, problem: "not plain" };
-    if (list && !isSingle(value) && !(Array.isArray(value) && value.every(isSingle))) return { field, problem: "not plain" };
-    if (field === "review_after" && value !== null && value !== undefined && value !== "" && !(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value))) {
+    const item = (v: unknown): boolean => isSingle(v) && v !== null && v !== undefined && v !== "";
+    if (list && !isSingle(value) && !(Array.isArray(value) && value.every(item))) return { field, problem: "not plain" };
+    if (field === "review_after" && value !== null && value !== undefined && value !== "" && !(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && isIsoDate(value))) {
       return { field, problem: "not a date" };
     }
   }
@@ -489,7 +492,11 @@ function nodeProblem(node: unknown): Omit<Extract<FrontmatterProblem, { problem:
   let found: ReturnType<typeof nodeProblem> = null;
   YAML.visit(node as YAML.Node, (_key, n) => {
     if (!YAML.isNode(n)) return undefined;
-    if (n.tag) {
+    if (n.tag || YAML.isAlias(n) || ("anchor" in n && n.anchor)) {
+      found = { problem: "not plain" };
+      return YAML.visit.BREAK;
+    }
+    if (YAML.isMap(n) && mapKeyProblem(n)) {
       found = { problem: "not plain" };
       return YAML.visit.BREAK;
     }
@@ -508,6 +515,23 @@ function nodeProblem(node: unknown): Omit<Extract<FrontmatterProblem, { problem:
     return undefined;
   });
   return found;
+}
+
+/**
+ * A map whose keys would not come back as written: a key that is not plain text or a number (a list, a map, an
+ * alias), an empty or null key (~ is stored as ""), or two keys that read as the same text (1 and "1"), where the
+ * second would replace the first.
+ */
+function mapKeyProblem(map: YAML.YAMLMap): { field: string } | null {
+  const seen = new Set<string>();
+  for (const pair of map.items) {
+    const key = pair.key;
+    if (!YAML.isScalar(key) || key.value === null || key.value === undefined || key.value === "") return { field: YAML.isScalar(key) ? "" : String(key) };
+    const text = String(key.value);
+    if (seen.has(text)) return { field: text };
+    seen.add(text);
+  }
+  return null;
 }
 
 function isPlainMap(v: unknown): v is Record<string, unknown> {

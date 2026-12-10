@@ -268,7 +268,7 @@ function frontmatterError(path: string, p: FrontmatterProblem): MemoryError {
       return new MemoryError("INVALID_FORMAT", `${path}: frontmatter review_after is not a date.`, { hint: "Write review_after as YYYY-MM-DD, e.g. 2027-03-01.", details });
     case "rewritten":
       return new MemoryError("INVALID_FORMAT", `${path}: ${where} would be stored as ${p.stored}, not ${p.written}.`, {
-        hint: `Quote it ("${p.written}") to keep it as text, or write ${p.stored}.`,
+        hint: Number.isFinite(Number(p.stored)) || p.stored === "true" || p.stored === "false" ? `Quote it ("${p.written}") to keep it as text, or write ${p.stored}.` : `Quote it ("${p.written}") to keep it as text.`,
         details,
       });
     default:
@@ -276,7 +276,7 @@ function frontmatterError(path: string, p: FrontmatterProblem): MemoryError {
         "INVALID_FORMAT",
         p.field === "" ? `${path}: frontmatter is not a set of key: value fields.` : `${path}: ${where} is not plain text, a number, a date, a list or a map.`,
         {
-          hint: "Write frontmatter as key: value lines of plain text, numbers, dates, lists or maps, without YAML tags such as !!binary or !!str. name, description and review_after take one value; aliases and sources take one value or a list of them.",
+          hint: "Write frontmatter as key: value lines of plain text, numbers, dates, lists or maps, without YAML tags such as !!binary or !!str, anchors (&a, *a), or keys that are empty or repeat another key. name, description and review_after take one value; aliases and sources take one value or a list of non-empty values.",
           details,
         },
       );
