@@ -6,7 +6,8 @@
 // Writes bench/results/live-check.json and prints a summary. --write-only reruns only the last step (a write
 // through the production onWrite hook, then searching until Vectorize serves it) and updates that field,
 // stamped with its own date, and the note. What it does not cover: the code runs in Node, not
-// in workerd, so Workers CPU time and the platform's own subrequest limit are not measured; each binding call is
+// in workerd, so Workers CPU time and the platform's own subrequest limit are not measured here (measure-worker.ts
+// and measure.ts measure them inside workerd); each binding call is
 // one HTTP request to the test Worker, and reconcile's own meter counts subrequests as the Worker would.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

@@ -112,6 +112,25 @@ describe("normaliseNewFactLine keeps temporal metadata", () => {
   });
 });
 
+describe("strict parsing of metadata values", () => {
+  const file = (comment: string) => `---\nname: x\ndescription: d\n---\n- [stated] Snoozly has a dark mode. <!-- ${comment} -->\n`;
+  it.each(["superseded_by:Lx-2-3", "id:Labcd1234-10000", "id:LABCD", "from:2099-02-30", "at:2026-12-015", "until:"])(
+    "refuses %s when strict and reads the file when not",
+    (comment) => {
+      expect(() => parseMemoryFile(file(comment), { strict: true })).toThrow(/^Line 5: /);
+      expect(parseMemoryFile(file(comment)).facts).toHaveLength(1);
+    },
+  );
+  it("accepts every well-formed field", () => {
+    const comment = "by:a at:2024-02-29 id:Labcd1234-9999 key:k from:2024-02-29 until:2025-01-01 supersedes:Labcd superseded_by:L0123456789abcdef";
+    expect(parseMemoryFile(file(comment), { strict: true }).facts[0]).toMatchObject({ id: "Labcd1234-9999", supersedes: "Labcd", supersededBy: "L0123456789abcdef" });
+  });
+  it("leaves comments without those fields alone", () => {
+    expect(parseMemoryFile(file("by:a note at the end"), { strict: true }).facts[0]?.by).toBe("a");
+    expect(parseMemoryFile(file("see the wiki"), { strict: true }).facts[0]?.text).toBe("Snoozly has a dark mode. <!-- see the wiki -->");
+  });
+});
+
 describe("normaliseKey", () => {
   it.each([
     ["Snoozly Launch Date", "snoozly-launch-date"],

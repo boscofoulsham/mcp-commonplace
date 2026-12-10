@@ -69,6 +69,8 @@ A fact line can carry these fields in its trailing comment, in this order when t
 
 A comment that contains none of these fields is left as part of the fact text, exactly as in v1.
 
+Writes are stricter than reads. `memory_append`, `memory_write`, `memory_str_replace` and the `new_line` of `memory_supersede` refuse a fact line whose trailing comment has an `id`, `supersedes`, `superseded_by`, `at`, `from` or `until` value that does not fit the table, such as `id:LABCD`, `superseded_by:Lx-2-3` or the impossible date `from:2099-02-30`. They also refuse a comment that writes one of those fields, or `key`, twice (the parser would take the first), and `memory_write` and `memory_str_replace` refuse content with a carriage return that is not part of a `\r\n` line ending. The error (INVALID_FORMAT) names the field, its value and the valid form. Reading stays lenient, so an existing file with such a value still loads, but a whole-file edit to it is refused until that line is fixed.
+
 ### Worked example
 
 Snoozly's launch date was 3 March 2027 when it was recorded on 2 November 2026. On 9 December 2026 it moved to 14 April 2027. The `memory_supersede` tool, given the key `snoozly.launch-date` and the new line, writes this in one commit:
@@ -89,7 +91,7 @@ Every fact line has an id, shown in read and search results and used by `memory_
 - Computed ids are `L` followed by 8 hexadecimal characters: a 32-bit FNV-1a hash over the line's text and its `at:` date. The text is normalised first: surrounding space trimmed, runs of whitespace collapsed to one space and letters lower-cased. The provenance tag and the comment are not part of it. To compute one by hand, for example when editing a file in a clone, run `node scripts/line-id.ts "<fact text>" <at-date>`.
 - Adding or changing metadata (`until`, `superseded_by`, `key`, `from`) keeps the id. Editing the fact's text, or its `at:` date, makes a new fact with a new id.
 - An explicit `id:` in the comment always wins.
-- Ids are unique within a file. A repeated id (same text and date, or an `id:` written on more than one line) gets the first of `-2`, `-3`, ... that no other line in the file uses.
+- Ids are unique within a file. A repeated id (same text and date, or an `id:` written on more than one line) gets the first of `-2`, `-3`, ... that no other line in the file uses. The suffix goes on the base id, with any suffix it already has dropped, so a repeated `L6c1d2885-2` becomes `L6c1d2885-3`, never `L6c1d2885-2-2`.
 - The retrieval id used by the benchmark and by markscheme is `<path>#<line id>`, for example `areas/snoozly.md#L6c1d2885`. A hit on a file as a whole, rather than on a line, is `<path>#file`.
 
 ### The temporal rule

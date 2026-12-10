@@ -9,3 +9,5 @@ wrangler.local.toml
 .cache/
 .markscheme/
 scripts/live-check/wrangler.toml
+scripts/live-check/corpus.generated.json
+scripts/live-check/measure.wrangler.toml

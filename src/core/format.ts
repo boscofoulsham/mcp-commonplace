@@ -1,5 +1,6 @@
 // Memory file format (DESIGN 2.2): YAML frontmatter, then one fact per line with a provenance tag.
 import YAML from "yaml";
+import { isIsoDate } from "./temporal.ts";
 import { LIMITS, MemoryError, type FactLine, type Frontmatter, type ParsedMemoryFile, type Provenance } from "./types.ts";
 
 export const PROVENANCE_TAGS: readonly Provenance[] = ["stated", "inferred", "observed"];
@@ -113,6 +114,67 @@ function parseMeta(comment: string): FactMeta {
 }
 
 /**
+ * Fields whose values have a fixed grammar. The tolerant reader skips a value outside it (or reads
+ * only its valid start), so a write that sent one would be stored as something else; strict
+ * parsing refuses it instead.
+ */
+type StrictField = "id" | "supersedes" | "superseded_by" | "at" | "from" | "until";
+const STRICT_TOKEN = /(?:^|\s)(id|supersedes|superseded_by|at|from|until):\s*(\S*)/g;
+const LINE_ID_VALUE = /^L[0-9a-z]{4,16}(?:-\d{1,4})?$/;
+const DATE_VALUE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The first id, supersedes, superseded_by, at, from or until token in a comment whose value is malformed. */
+function malformedMeta(comment: string): { field: StrictField | "key"; value: string; problem: string; hint: string } | null {
+  // A field written twice is ambiguous to a reader (the parser takes the first); refuse it on write.
+  const seen = new Set<string>();
+  for (const m of comment.matchAll(/(?:^|\s)(id|supersedes|superseded_by|at|from|until|key):/g)) {
+    const field = m[1] as StrictField | "key";
+    if (seen.has(field)) {
+      return {
+        field,
+        value: "",
+        problem: `${field}: appears twice in one comment`,
+        hint: `Keep one ${field}: per line. If this comment is not line metadata, reword it so it does not contain "${field}:".`,
+      };
+    }
+    seen.add(field);
+  }
+  for (const m of comment.matchAll(STRICT_TOKEN)) {
+    const field = m[1] as StrictField;
+    const value = m[2] ?? "";
+    const notMeta = `If this comment is not line metadata, reword it so it does not contain "${field}:".`;
+    if (field === "id" || field === "supersedes" || field === "superseded_by") {
+      if (LINE_ID_VALUE.test(value)) continue;
+      return {
+        field,
+        value,
+        problem: value ? `${field}:${value} is not a valid line id` : `${field}: has no value`,
+        hint: `Write ${field}: as a line id: L, then 4 to 16 lowercase letters or digits, optionally with one suffix from -2 to -9999, e.g. ${field}:L6c1d2885 or ${field}:L6c1d2885-2. ${notMeta}`,
+      };
+    }
+    if (DATE_VALUE.test(value) && isIsoDate(value)) continue;
+    return {
+      field,
+      value,
+      problem: !value ? `${field}: has no value` : DATE_VALUE.test(value) ? `${field}:${value} is not a real date` : `${field}:${value} is not a date written as YYYY-MM-DD`,
+      hint: `Write ${field}: as a real calendar date, YYYY-MM-DD, e.g. ${field}:2026-12-01. ${notMeta}`,
+    };
+  }
+  return null;
+}
+
+/** Throws INVALID_FORMAT when a trailing comment carries a malformed id, supersedes, superseded_by, at, from or until. */
+function assertMetaGrammar(comment: string, line?: number): void {
+  const bad = malformedMeta(comment);
+  if (!bad) return;
+  const where = line === undefined ? "" : `Line ${line}: `;
+  throw new MemoryError("INVALID_FORMAT", `${where}${bad.problem}.`, {
+    hint: bad.hint,
+    details: { ...(line === undefined ? {} : { line }), field: bad.field, value: bad.value },
+  });
+}
+
+/**
  * The metadata fields a fact line's trailing comment carries, exactly as parseFactLine reads them
  * ({} when there is no metadata comment). Unlike FactLine it tells an explicit id: apart from a
  * computed one, so memory_append can refuse fields the server owns.
@@ -157,8 +219,10 @@ export function computeLineId(text: string, at?: string): string {
 /**
  * Parses one body line as a fact. Accepts "- [tag] text", "[tag] text" (no bullet) and
  * untagged bullets ("- text", tag null). Returns null for headings, blank lines and paragraph text.
+ * With strict (write time), a trailing comment whose id, supersedes, superseded_by, at, from or
+ * until value is malformed throws INVALID_FORMAT; without it (read time) such a value is ignored.
  */
-export function parseFactLine(raw: string, line: number, section?: string): FactLine | null {
+export function parseFactLine(raw: string, line: number, section?: string, opts: ParseOptions = {}): FactLine | null {
   const clean = raw.replace(/\r$/, "");
   let rest = clean.trim();
   if (!rest) return null;
@@ -177,6 +241,7 @@ export function parseFactLine(raw: string, line: number, section?: string): Fact
   let meta: FactMeta = {};
   const m = trailingComment(rest);
   if (m) {
+    if (opts.strict) assertMetaGrammar(m.body, line);
     const parsed = parseMeta(m.body);
     if (Object.keys(parsed).length > 0) {
       meta = parsed;
@@ -198,13 +263,17 @@ export function parseFactLine(raw: string, line: number, section?: string): Fact
 }
 
 export interface ParseOptions {
-  /** Throw INVALID_FORMAT on malformed YAML frontmatter instead of falling back to defaults. */
+  /**
+   * Write-time parsing: throw INVALID_FORMAT on malformed YAML frontmatter, and on a fact line whose trailing comment
+   * has a malformed id, supersedes, superseded_by, at, from or until, instead of falling back to defaults or ignoring it.
+   */
   strict?: boolean;
 }
 
 /**
  * Tolerant parser. Missing or broken frontmatter gives defaults (name ""), unknown keys go to extra,
- * fact lines are collected with their 1-based file line number and nearest heading.
+ * fact lines are collected with their 1-based file line number and nearest heading. strict is for
+ * writes: see ParseOptions.
  */
 export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMemoryFile {
   const { yaml, body, bodyStartLine } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
@@ -234,7 +303,7 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
       section = h[2] || undefined;
       return;
     }
-    const fact = parseFactLine(raw, bodyStartLine + i, section);
+    const fact = parseFactLine(raw, bodyStartLine + i, section, opts);
     if (fact) facts.push(fact);
   });
   // Ids are unique within a file: a repeated id (same text and date, or a claimed id:) gets "-2", "-3"..., the
@@ -300,7 +369,8 @@ const TAG_HINT =
 
 /**
  * Normalises a new fact line for append: accepts "- [stated] x" or "[stated] x", adds the bullet and
- * fills in missing "by:"/"at:" metadata. Throws INVALID_FORMAT for missing tags, newlines or over-long lines.
+ * fills in missing "by:"/"at:" metadata. Throws INVALID_FORMAT for missing tags, newlines, over-long lines or a
+ * malformed id, supersedes, superseded_by, at, from or until in the comment as sent or as stored.
  */
 export function normaliseNewFactLine(raw: string, meta: { by: string; at: string }): string {
   if (typeof raw !== "string") throw new MemoryError("INVALID_FORMAT", "A fact line must be a string.", { hint: TAG_HINT });
@@ -310,6 +380,8 @@ export function normaliseNewFactLine(raw: string, meta: { by: string; at: string
     });
   }
   const trimmed = raw.replace(/\s+$/, "").replace(/^\s+/, "");
+  const sent = trailingComment(trimmed);
+  if (sent) assertMetaGrammar(sent.body);
   const fact = parseFactLine(trimmed, 1);
   if (!fact || !fact.tag) {
     throw new MemoryError("INVALID_FORMAT", "The fact line has no provenance tag.", { hint: TAG_HINT });
@@ -323,6 +395,10 @@ export function normaliseNewFactLine(raw: string, meta: { by: string; at: string
     ...(fact.supersedes ? { supersedes: fact.supersedes } : {}),
     ...(fact.supersededBy ? { superseded_by: fact.supersededBy } : {}),
   });
+  // The stored line too: text such as "a <!-- until:x --> b" has no trailing comment as sent, but its
+  // comment runs to the one the server appends, so it would be read as metadata once stored.
+  const stored = trailingComment(out);
+  if (stored) assertMetaGrammar(stored.body);
   if (out.length > LIMITS.maxLineChars) {
     throw new MemoryError("INVALID_FORMAT", `The fact line is longer than ${LIMITS.maxLineChars} characters.`, {
       hint: "Keep one short fact per line; split long notes into several facts.",

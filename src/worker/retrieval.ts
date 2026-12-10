@@ -19,9 +19,10 @@
 //   many of them as fit its budget. Later searches continue where the last one stopped, and "retrieval:head" is
 //   written only when nothing is left.
 //
-// Workers limits: the free plan allows 50 subrequests per invocation, and the reconcile shares that with the search
-// that scheduled it (sign-in KV reads, the snapshot, the query embedding, the Vectorize query, the rerank). So a
-// reconcile counts every binding call it makes and never goes past RECONCILE_SUBREQUEST_BUDGET (40). Before each
+// Workers limits: on the free plan, Workers AI, Vectorize and KV calls count against a limit of 1,000 calls to
+// Cloudflare services per invocation and the GitHub snapshot against 50 external subrequests. The reconcile shares
+// those with the search that scheduled it, and keeps a conservative budget: it counts every binding call it makes
+// against RECONCILE_SUBREQUEST_BUDGET (40) and never goes past it. Before each
 // file it checks the worst case for that file (pathSyncCost) still fits, and embeds at most RECONCILE_MAX_DOCS new
 // lines per pass; a file with more is split across passes. Embedding is batched 100 texts per AI call (the model's
 // documented maximum). A file that fails is recorded under "idx-failed:<path>" with a count and the head; after
@@ -42,7 +43,7 @@ import { UPSERT_CHUNK, createOnWrite, desiredVectorIds, syncIndex } from "../sto
 
 export const HEAD_KEY = "retrieval:head";
 export const FAILED_PREFIX = "idx-failed:";
-/** Subrequests one reconcile may make, out of the 50 the free plan allows per invocation. */
+/** Binding calls one reconcile may make: a conservative budget, well under the free plan's per-invocation limits. */
 export const RECONCILE_SUBREQUEST_BUDGET = 40;
 /** New lines one reconcile embeds; bounds its wall time as well as its subrequests. */
 export const RECONCILE_MAX_DOCS = 200;
