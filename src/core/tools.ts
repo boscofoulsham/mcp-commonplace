@@ -6,6 +6,7 @@ import {
   factKey,
   factLineMeta,
   formatFactLine,
+  LINE_BREAK_CHARS,
   normaliseKey,
   normaliseNewFactLine,
   parseFactLine,
@@ -204,9 +205,13 @@ function prepareContent(ctx: ToolContext, path: string, content: string): { text
   // A lone carriage return, and the Unicode line and paragraph separators, NEL, vertical tab and form feed, can show
   // as a line break in some viewers but are not one to the parser, so a second line could seem to hide inside the
   // first. Line endings must be \n or \r\n.
-  if (/\r(?!\n)|[\u0085\u2028\u2029\v\f]/.test(content)) {
-    throw new MemoryError("INVALID_FORMAT", `${path}: content has a line-break character other than \\n or \\r\\n (a lone carriage return, U+2028, U+2029, NEL, vertical tab or form feed).`, {
-      hint: "End lines with \\n (or \\r\\n), and remove other line-break characters.",
+  const odd = /\r(?!\n)|[\u0085\u2028\u2029\v\f]/.exec(content);
+  if (odd) {
+    const line = content.slice(0, odd.index).split("\n").length;
+    const code = `U+${(odd[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
+    throw new MemoryError("INVALID_FORMAT", `${path}: line ${line} has ${code}, a line-break character other than \\n or \\r\\n.`, {
+      hint: "End lines with \\n (or \\r\\n), and remove other line-break characters (a lone carriage return, U+2028, U+2029, NEL, vertical tab or form feed).",
+      details: { path, line, char: code },
     });
   }
   const parsed = parseMemoryFile(content, { strict: true });
@@ -944,6 +949,11 @@ const memoryAppend = defineTool({
     const normalised = prepared.map((p) => p.line);
     const newFacts = prepared.map((p) => p.fact);
     const description = input.description?.trim();
+    if (description && LINE_BREAK_CHARS.test(description)) {
+      throw new MemoryError("INVALID_FORMAT", "description must be one line, with no line-break characters.", {
+        hint: "Write the description as a single sentence.",
+      });
+    }
     assertNoPrivateData([...(description ? [description] : []), ...normalised].join("\n"), { path });
 
     return withConflictRetry(async () => {

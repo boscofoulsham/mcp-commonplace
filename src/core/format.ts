@@ -124,11 +124,11 @@ const LINE_ID_VALUE = /^L[0-9a-z]{4,16}(?:-\d{1,4})?$/;
 const DATE_VALUE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The first id, supersedes, superseded_by, at, from or until token in a comment whose value is malformed. */
-function malformedMeta(comment: string): { field: StrictField | "key"; value: string; problem: string; hint: string } | null {
+function malformedMeta(comment: string): { field: StrictField | "key" | "by"; value: string; problem: string; hint: string } | null {
   // A field written twice is ambiguous to a reader (the parser takes the first); refuse it on write.
   const seen = new Set<string>();
-  for (const m of comment.matchAll(/(?:^|\s)(id|supersedes|superseded_by|at|from|until|key):/g)) {
-    const field = m[1] as StrictField | "key";
+  for (const m of comment.matchAll(/(?:^|\s)(id|supersedes|superseded_by|at|from|until|key|by):/g)) {
+    const field = m[1] as StrictField | "key" | "by";
     if (seen.has(field)) {
       return {
         field,
@@ -138,6 +138,17 @@ function malformedMeta(comment: string): { field: StrictField | "key"; value: st
       };
     }
     seen.add(field);
+  }
+  // A key: the reader would not accept is dropped silently on read, so the caller's key would be lost.
+  const key = /(?:^|\s)key:\s*(\S*)/.exec(comment);
+  if (key && !/^[a-z0-9][a-z0-9._-]{0,99}$/.test(key[1] ?? "")) {
+    const value = key[1] ?? "";
+    return {
+      field: "key",
+      value,
+      problem: value ? `key:${value} is not a valid key` : "key: has no value",
+      hint: `Write key: in lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit, e.g. key:snoozly.launch. If this comment is not line metadata, reword it so it does not contain "key:".`,
+    };
   }
   for (const m of comment.matchAll(STRICT_TOKEN)) {
     const field = m[1] as StrictField;
@@ -372,9 +383,15 @@ const TAG_HINT =
  * fills in missing "by:"/"at:" metadata. Throws INVALID_FORMAT for missing tags, newlines, over-long lines or a
  * malformed id, supersedes, superseded_by, at, from or until in the comment as sent or as stored.
  */
+/**
+ * Characters that some viewers show as a line break: \n, \r, NEL, the Unicode line and paragraph separators,
+ * vertical tab and form feed. A single fact line or a description must hold none of them.
+ */
+export const LINE_BREAK_CHARS = /[\r\n\u0085\u2028\u2029\v\f]/;
+
 export function normaliseNewFactLine(raw: string, meta: { by: string; at: string }): string {
   if (typeof raw !== "string") throw new MemoryError("INVALID_FORMAT", "A fact line must be a string.", { hint: TAG_HINT });
-  if (/[\r\n]/.test(raw)) {
+  if (LINE_BREAK_CHARS.test(raw)) {
     throw new MemoryError("INVALID_FORMAT", "A fact line must not contain a line break.", {
       hint: "Send each fact as a separate item in lines[].",
     });

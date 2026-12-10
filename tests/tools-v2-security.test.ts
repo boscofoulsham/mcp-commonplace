@@ -757,3 +757,47 @@ describe("writes refuse repeated metadata fields and lone carriage returns", () 
     expect(ok.data?.created).toBe(true);
   });
 });
+
+describe("every write tool refuses the same line-break characters, malformed keys and repeated by:", () => {
+  const SEPS = ["\n", "\r", " ", " ", "\u0085", "\v", "\f"];
+
+  it("memory_append refuses them in a line and in a new file's description", async () => {
+    for (const sep of SEPS) {
+      await expectRefused(call("memory_append", { path: "areas/sep.md", lines: [`[stated] One.${sep}[stated] Two.`] }));
+      await expectRefused(call("memory_append", { path: "areas/sep.md", lines: ["[stated] One."], description: `Notes.${sep}More.` }));
+    }
+    expect(store.commits).toHaveLength(0);
+  });
+
+  it("memory_supersede refuses them in new_line", async () => {
+    for (const sep of SEPS) {
+      await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: `[stated] One.${sep}[stated] Two.` }));
+    }
+    expect(store.commits).toHaveLength(0);
+  });
+
+  it("names the line and character when whole-file content has one", async () => {
+    const err = await expectRefused(
+      call("memory_write", { path: "areas/sep.md", content: "- [stated] One. <!-- by:a at:2026-11-01 -->\n- [stated] Two. Three. <!-- by:a at:2026-11-01 -->\n" }),
+    );
+    expect(err.message).toMatch(/line 2 has U\+2028/);
+    expect(err.details).toMatchObject({ line: 2, char: "U+2028" });
+  });
+
+  it("refuses a key: the reader would drop, and a by: written twice", async () => {
+    for (const k of ["key:A.B", "key:", "key:-x"]) {
+      const err = await expectRefused(append(`[stated] Snoozly has a pilot. <!-- ${k} -->`));
+      expect(err.message).toMatch(/key:/);
+    }
+    await expectRefused(append("[stated] Snoozly has a pilot. <!-- by:x by:y -->"));
+    await expectRefused(call("memory_write", { path: "areas/k.md", content: "- [stated] Snoozly has a pilot. <!-- by:a at:2026-11-01 key:Snoozly -->\n" }));
+    expect(store.commits).toHaveLength(0);
+  });
+
+  it("refuses closing a planned line by hand, so a planned change cannot chain", async () => {
+    await call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches on 1 May 2027.", from: "2027-05-01" });
+    const planned = (await contentOf("areas/snoozly.md")).split("\n").find((l) => l.includes("1 May 2027"))!;
+    const version = (await store.get("areas/snoozly.md"))!.version;
+    await expectRefused(call("memory_str_replace", { path: "areas/snoozly.md", old: planned, new: planned.replace(" -->", " superseded_by:Lcafe0001 -->"), version }));
+  });
+});
