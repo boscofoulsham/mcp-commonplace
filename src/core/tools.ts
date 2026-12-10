@@ -7,6 +7,14 @@ import {
   factLineMeta,
   formatFactLine,
   LINE_BREAK_CHARS,
+  droppedCommentWords,
+  DROPPED_WORDS_HINT,
+  FENCE,
+  LONE_SURROGATE,
+  UNPLAIN_CHAR,
+  frontmatterStrings,
+  frontmatterProblem,
+  type FrontmatterProblem,
   ODD_LINE_BREAK,
   normaliseKey,
   normaliseNewFactLine,
@@ -199,6 +207,14 @@ function insertFacts(body: string, newLines: string[]): string {
  * its own next write would refuse.
  */
 function assertStorable(path: string, text: string): void {
+  const lone = LONE_SURROGATE.exec(text);
+  if (lone) {
+    const line = text.slice(0, lone.index).split("\n").length;
+    throw new MemoryError("INVALID_FORMAT", `${path}: the stored file would have a lone UTF-16 surrogate on line ${line}, which cannot be stored as UTF-8.`, {
+      hint: "Send whole characters: an escape such as \\ud800 on its own is half of one.",
+      details: { path, line },
+    });
+  }
   const at = oddBreakAt(text);
   if (!at) return;
   const { line, code } = at;
@@ -206,6 +222,109 @@ function assertStorable(path: string, text: string): void {
     hint: "Write frontmatter keys and values and fact lines on one line each, with no line-break characters or escapes such as \\n or \\u2028.",
     details: { path, line, char: code },
   });
+}
+
+/** Body lines outside fenced code blocks (the only lines the reader can take as facts), with their 0-based index. */
+function factCandidateLines(text: string): Array<{ line: string; index: number }> {
+  const lines = text.split("\n");
+  const out: Array<{ line: string; index: number }> = [];
+  let inFence = false;
+  for (let i = bodyStartLine(text) - 1; i < lines.length; i++) {
+    const line = (lines[i] ?? "").replace(/\r$/, "");
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (!inFence) out.push({ line, index: i });
+  }
+  return out;
+}
+
+/**
+ * New fact lines in a whole-file write (lines the old file did not have) must keep all their words when read back:
+ * a metadata comment holding other words, or text between two comments, would drop out of the fact. Lines already in
+ * the file are left as they are, so existing files stay editable.
+ */
+function assertNewLinesKeepWords(path: string, before: string, text: string): void {
+  const old = new Set(factCandidateLines(before).map(({ line }) => line));
+  for (const { line, index: i } of factCandidateLines(text)) {
+    if (old.has(line)) continue;
+    const dropped = droppedCommentWords(line);
+    if (dropped) {
+      throw new MemoryError("INVALID_FORMAT", `${path}: line ${i + 1} has words its metadata comment would drop: "${dropped.slice(0, 80)}".`, {
+        hint: DROPPED_WORDS_HINT,
+        details: { path, line: i + 1 },
+      });
+    }
+  }
+}
+
+/** The refusal for a frontmatter problem: what would be dropped or rewritten, and how to write it instead. */
+function frontmatterError(path: string, p: FrontmatterProblem, inExistingFile = false): MemoryError {
+  const err = frontmatterRefusal(path, p);
+  if (!inExistingFile) return err;
+  // append and supersede rewrite the frontmatter they read: refuse rather than drop or change what is there.
+  return new MemoryError("INVALID_FORMAT", `${err.message} The file already has this, and this write would change it.`, {
+    hint: `Fix every frontmatter problem in one memory_str_replace (the next one is reported if more remain), then retry. ${err.hint ?? ""}`.trim(),
+    details: err.details,
+  });
+}
+
+/**
+ * append and supersede rewrite the frontmatter they read. Refuse a file whose frontmatter they would drop or change,
+ * or whose decoded frontmatter holds private data (rewriting would store it decoded, as plain text).
+ */
+function assertExistingFrontmatterKept(path: string, content: string): void {
+  const problem = frontmatterProblem(content);
+  if (problem) throw frontmatterError(path, problem, true);
+  try {
+    assertNoPrivateData(frontmatterStrings(content).join("\n"), { path });
+  } catch (err) {
+    if (!(err instanceof MemoryError)) throw err;
+    throw new MemoryError(err.code, `${err.message} The file's frontmatter already holds this; this write would store it decoded.`, {
+      hint: "Remove it from the frontmatter with memory_str_replace, then retry.",
+      details: err.details,
+    });
+  }
+}
+
+function frontmatterRefusal(path: string, p: FrontmatterProblem): MemoryError {
+  const field = JSON.stringify(p.field).slice(1, -1);
+  const where = p.field === "" ? "frontmatter" : `frontmatter ${field}`;
+  const details = { path, field: p.field };
+  switch (p.problem) {
+    case "line break":
+      return new MemoryError("INVALID_FORMAT", `${path}: ${where} has a line break.`, {
+        hint: "Write frontmatter keys and values on one line, with no line-break characters or escapes such as \\n or \\u2028.",
+        details,
+      });
+    case "comment":
+      return new MemoryError("INVALID_FORMAT", `${path}: ${where} has a YAML comment, which would not be kept.`, {
+        hint: "Remove # comments from the frontmatter; put the note in the description or the body.",
+        details,
+      });
+    case "unparseable":
+      return new MemoryError("INVALID_FORMAT", `${path}: the YAML frontmatter could not be parsed: ${p.error}`, {
+        hint: "Frontmatter goes between two --- lines as key: value lines, each key once. Quote values that contain a colon.",
+        details,
+      });
+    case "not a date":
+      return new MemoryError("INVALID_FORMAT", `${path}: frontmatter review_after is not a date.`, { hint: "Write review_after as YYYY-MM-DD, e.g. 2027-03-01.", details });
+    case "rewritten":
+      return new MemoryError("INVALID_FORMAT", `${path}: ${where} would be stored as ${p.stored}, not ${p.written}.`, {
+        hint: Number.isFinite(Number(p.stored)) || p.stored === "true" || p.stored === "false" ? `Quote it ("${p.written}") to keep it as text, or write ${p.stored}.` : `Quote it ("${p.written}") to keep it as text.`,
+        details,
+      });
+    default:
+      return new MemoryError(
+        "INVALID_FORMAT",
+        p.field === "" ? `${path}: frontmatter is not a set of key: value fields.` : `${path}: ${where} is not plain text, a number, a date, a list or a map.`,
+        {
+          hint: "Write frontmatter as key: value lines of plain text, numbers, dates, lists or maps, without YAML tags such as !!binary or !!str, anchors (&a, *a), or keys that are empty or repeat another key. name, description and review_after take one value; aliases and sources take one value or a list of non-empty values.",
+          details,
+        },
+      );
+  }
 }
 
 /** Where the first line-break character other than \n or \r\n is: its line number and code point, or null. */
@@ -239,18 +358,12 @@ function prepareContent(ctx: ToolContext, path: string, content: string): { text
   const parsed = parseMemoryFile(content, { strict: true });
   validateBody(parsed.body, bodyStartLine(content) - 1);
   const fm = parsed.frontmatter;
-  // YAML escapes ("\u2028", "\n") or block scalars can put a line break into a frontmatter value after the raw-text
-  // check above; frontmatter values must be single lines, as memory_append requires of a description.
-  const values: Array<[string, unknown]> = [["name", fm.name], ["description", fm.description], ...(fm.review_after ? [["review_after", fm.review_after] as [string, unknown]] : []), ...fm.aliases.map((a): [string, unknown] => ["aliases", a]), ...fm.sources.map((s): [string, unknown] => ["sources", s]), ...Object.entries(fm.extra)];
-  const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
-  for (const [field, value] of values) {
-    if (strings(value).some((s) => LINE_BREAK_CHARS.test(s))) {
-      throw new MemoryError("INVALID_FORMAT", `${path}: frontmatter ${field} has a line break.`, {
-        hint: "Write name, description, aliases and other frontmatter values on one line, with no line-break characters or escapes such as \\n or \\u2028.",
-        details: { path, field },
-      });
-    }
-  }
+  // YAML escapes ("\u2028", "\n"), block scalars and tags (!!binary) can turn into something other than the plain
+  // one-line text that was sent: frontmatter keys and values must be plain, single-line values.
+  const fmProblem = frontmatterProblem(content);
+  if (fmProblem) throw frontmatterError(path, fmProblem);
+  // Scan the decoded keys and values too, so the filter never depends on how YAML escapes were written.
+  assertNoPrivateData(frontmatterStrings(content).join("\n"), { path });
   if (!fm.name) fm.name = slugOf(path);
   if (!fm.description) fm.description = DEFAULT_DESCRIPTION;
   fm.updated = today(ctx);
@@ -837,9 +950,11 @@ const memoryWrite = defineTool({
         return explainConflict(ctx, path, new MemoryError("VERSION_CONFLICT", `${path} has changed since you read it`, { details: { current: existing.version } }), "overwrite it");
       }
       assertNoSuppression(path, existing.content, text, today(ctx));
+      assertNewLinesKeepWords(path, existing.content, text);
     } else {
       // Creating: nothing can be hidden, but a new file may not plant lines that start after today.
       assertNoSuppression(path, "", text, today(ctx));
+      assertNewLinesKeepWords(path, "", text);
     }
     assertNoPrivateData(text, { path });
     let saved: StoredFile;
@@ -989,6 +1104,11 @@ const memoryAppend = defineTool({
         hint: "Write the description as a single sentence.",
       });
     }
+    if (description && UNPLAIN_CHAR.test(description)) {
+      throw new MemoryError("INVALID_FORMAT", "description has a control character or a lone UTF-16 surrogate.", {
+        hint: "Write the description as plain text: no control characters, and whole characters only (an escape such as \\ud800 on its own is half of one).",
+      });
+    }
     assertNoPrivateData([...(description ? [description] : []), ...normalised].join("\n"), { path });
 
     return withConflictRetry(async () => {
@@ -1040,6 +1160,7 @@ const memoryAppend = defineTool({
           data: { notice: DATA_NOTICE, path, version: existing.version, created: false, appended: [], skipped, needs_supersede: needsSupersede },
         };
       }
+      if (existing) assertExistingFrontmatterKept(path, existing.content);
       fm.updated = at;
       addSource(fm, ctx.actor.client);
       const text = serialiseMemoryFile(fm, insertFacts(parsed?.body ?? "", added));
@@ -1100,6 +1221,7 @@ const memoryStrReplace = defineTool({
     // Size and format first, so the privacy scan only ever sees bounded text.
     const { text } = prepareContent(ctx, path, replaced);
     assertNoSuppression(path, file.content, text, today(ctx));
+    assertNewLinesKeepWords(path, file.content, text);
     // Scan every line the edit touches, not just the new text: a value can be completed across the
     // edit boundary (e.g. replacing a placeholder after "password=", or deleting the words between).
     const lineStart = replaced.lastIndexOf("\n", index - 1) + 1;
@@ -1295,6 +1417,15 @@ const memorySupersede = defineTool({
         });
       }
 
+      // The old line is rewritten from its fields alone: refuse rather than lose words its comment holds.
+      const lost = droppedCommentWords(old.raw);
+      if (lost) {
+        throw new MemoryError("INVALID_FORMAT", `${path} line ${old.line} has words in its metadata comment that superseding would drop: "${lost.slice(0, 80)}".`, {
+          hint: `${DROPPED_WORDS_HINT} Move them into the fact with memory_str_replace first, then supersede.`,
+          details: { path, line: old.line },
+        });
+      }
+
       // Closing comment for the old line: by, at, an explicit id, key, from and supersedes (its own link
       // back in the chain) stay; until and superseded_by are added.
       const explicitId = parseFactLine(old.raw, old.line)?.id;
@@ -1330,6 +1461,7 @@ const memorySupersede = defineTool({
       const index = old.line - bodyStartLine(content);
       body.splice(index, 1, closed, replacement);
 
+      assertExistingFrontmatterKept(path, content);
       const fm = parsed.frontmatter;
       if (!fm.name) fm.name = slugOf(path);
       if (!fm.description) fm.description = DEFAULT_DESCRIPTION;

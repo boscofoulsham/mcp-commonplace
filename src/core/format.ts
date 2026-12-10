@@ -22,7 +22,7 @@ function trailingComment(text: string): { index: number; body: string } | null {
   return { index: open, body: text.slice(open + 4, end.length - 3) };
 }
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
-const FENCE = /^\s{0,3}(```|~~~)/;
+export const FENCE = /^\s{0,3}(```|~~~)/;
 
 export function emptyFrontmatter(): Frontmatter {
   return { name: "", description: "", aliases: [], sources: [], extra: {} };
@@ -103,6 +103,8 @@ const META_PATTERNS: Record<keyof FactMeta, RegExp> = {
   superseded_by: /(?:^|\s)superseded_by:\s*(L[0-9a-z]{4,16}(?:-\d{1,4})?)(?![\w-])/,
 };
 export const META_KEYS = Object.keys(META_PATTERNS) as (keyof FactMeta)[];
+/** Every "field:value" token whose field is one the reader knows; built from META_KEYS so the two cannot drift. */
+const META_FIELD_TOKENS = new RegExp(`(?:^|\\s)(?:${META_KEYS.join("|")}):\\s*\\S*`, "g");
 
 function parseMeta(comment: string): FactMeta {
   const out: FactMeta = {};
@@ -302,7 +304,7 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
   let frontmatter = emptyFrontmatter();
   if (yaml !== null) {
     try {
-      frontmatter = toFrontmatter(YAML.parse(yaml));
+      frontmatter = toFrontmatter(YAML.parse(yaml, { logLevel: "error" }));
     } catch (err) {
       if (opts.strict) {
         throw new MemoryError("INVALID_FORMAT", `The YAML frontmatter could not be parsed: ${(err as Error).message.split("\n")[0]}`, {
@@ -394,6 +396,189 @@ const TAG_HINT =
  * separators, vertical tab, form feed, U+001C to U+001E and NUL. A single fact line or a description must hold none.
  */
 const BREAKS = "\\u0085\\u2028\\u2029\\v\\f\\x1c-\\x1e\\0";
+export const DROPPED_WORDS_HINT = "Put words in the fact before the comment; keep the <!-- --> comment for metadata fields only.";
+
+/**
+ * Words in a fact line that the reader would not keep: when the line's comment is read as metadata, everything in it
+ * that is not a metadata field (including the text between two comments, since the comment runs from the first
+ * "<!--") drops out of the fact. Returns those words, or null when nothing is lost.
+ */
+export function droppedCommentWords(line: string): string | null {
+  const trimmed = line.trim();
+  const comment = trailingComment(trimmed);
+  const fact = parseFactLine(trimmed, 1);
+  if (!comment || !fact || fact.text.includes("<!--")) return null;
+  const leftover = comment.body.replace(META_FIELD_TOKENS, " ").trim();
+  return leftover || null;
+}
+
+export type FrontmatterProblem =
+  | { field: string; problem: "not plain" | "line break" | "comment" | "not a date" }
+  | { field: string; problem: "unparseable"; error: string }
+  | { field: string; problem: "rewritten"; written: string; stored: string };
+
+/**
+ * Problems with the frontmatter as written, which the server would otherwise drop or rewrite when it stores the
+ * file: the block must be a map of plain values; name, description, updated and review_after must be single values
+ * (review_after a YYYY-MM-DD date) and aliases and sources single values or lists of them; any value must be plain
+ * text, a number, true or false, null, a list or a plain map, with no YAML tag (such as !!binary, which decodes to
+ * something the privacy filter cannot read); a number or true/false must be written as it would be stored (1.10 or
+ * 0x1F would come back as 1.1 or 31); no YAML comments, which are not kept; no __proto__ key; and no line-break
+ * character in a key or value. field is "" when the problem is with the block as a whole.
+ */
+export function frontmatterProblem(text: string): FrontmatterProblem | null {
+  const { yaml } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
+  if (yaml === null) return null;
+  let doc: YAML.Document.Parsed;
+  // A block that does not parse is a problem too: append and supersede read frontmatter leniently and would
+  // otherwise replace it with defaults.
+  try {
+    doc = YAML.parseDocument(yaml, { logLevel: "error" });
+  } catch (err) {
+    return { field: "", problem: "unparseable", error: (err as Error).message.split("\n")[0] ?? "" };
+  }
+  if (doc.errors.length > 0) return { field: "", problem: "unparseable", error: doc.errors[0]?.message.split("\n")[0] ?? "" };
+  if (typeof doc.commentBefore === "string" || typeof doc.comment === "string") return { field: "", problem: "comment" };
+  const data: unknown = doc.toJS();
+  if (data === null || data === undefined) return null;
+  if (!isPlainMap(data) || !YAML.isMap(doc.contents)) return { field: "", problem: "not plain" };
+  const topKeys = mapKeyProblem(doc.contents);
+  if (topKeys) return { field: topKeys.field, problem: "not plain" };
+  for (const pair of doc.contents.items) {
+    const field = YAML.isScalar(pair.key) ? (pair.key.source ?? String(pair.key.value)) : "";
+    const p = nodeProblem(pair.key) ?? nodeProblem(pair.value);
+    if (p) return { field, ...p };
+  }
+  const isSingle = (v: unknown): boolean =>
+    v === null || v === undefined || typeof v === "string" || typeof v === "number" || typeof v === "boolean" || v instanceof Date;
+  const visit = (v: unknown): "not plain" | "line break" | null => {
+    if (typeof v === "string") return LINE_BREAK_CHARS.test(v) ? "line break" : UNPLAIN_CHAR.test(v) ? "not plain" : null;
+    if (isSingle(v)) return null;
+    if (Array.isArray(v)) {
+      for (const x of v) {
+        const p = visit(x);
+        if (p) return p;
+      }
+      return null;
+    }
+    if (isPlainMap(v)) {
+      for (const [k, x] of Object.entries(v)) {
+        if (k === "__proto__") return "not plain";
+        if (LINE_BREAK_CHARS.test(k)) return "line break";
+        if (UNPLAIN_CHAR.test(k)) return "not plain";
+        const p = visit(x);
+        if (p) return p;
+      }
+      return null;
+    }
+    return "not plain";
+  };
+  for (const [field, value] of Object.entries(data)) {
+    if (LINE_BREAK_CHARS.test(field)) return { field, problem: "line break" };
+    if (field === "__proto__" || UNPLAIN_CHAR.test(field)) return { field, problem: "not plain" };
+    const p = visit(value);
+    if (p) return { field, problem: p };
+    const single = ["name", "description", "updated", "review_after"].includes(field);
+    const list = field === "aliases" || field === "sources";
+    if (single && !isSingle(value)) return { field, problem: "not plain" };
+    const item = (v: unknown): boolean => isSingle(v) && v !== null && v !== undefined && v !== "";
+    if (list && !isSingle(value) && !(Array.isArray(value) && value.every(item))) return { field, problem: "not plain" };
+    if (field === "review_after" && value !== null && value !== undefined && value !== "" && !(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && isIsoDate(value))) {
+      return { field, problem: "not a date" };
+    }
+  }
+  return null;
+}
+
+/** A tag, a comment, or a number or true/false the server would store differently, anywhere in this YAML node. */
+function nodeProblem(node: unknown): Omit<Extract<FrontmatterProblem, { problem: "rewritten" }>, "field"> | { problem: "not plain" | "comment" } | null {
+  if (node === null || node === undefined) return null;
+  let found: ReturnType<typeof nodeProblem> = null;
+  YAML.visit(node as YAML.Node, (_key, n) => {
+    if (!YAML.isNode(n)) return undefined;
+    if (n.tag || YAML.isAlias(n) || ("anchor" in n && n.anchor)) {
+      found = { problem: "not plain" };
+      return YAML.visit.BREAK;
+    }
+    if (YAML.isMap(n) && mapKeyProblem(n)) {
+      found = { problem: "not plain" };
+      return YAML.visit.BREAK;
+    }
+    if (typeof n.commentBefore === "string" || typeof n.comment === "string") {
+      found = { problem: "comment" };
+      return YAML.visit.BREAK;
+    }
+    if (YAML.isScalar(n) && (typeof n.value === "number" || typeof n.value === "boolean")) {
+      const written = (n.source ?? "").trim();
+      const stored = String(n.value);
+      if (written !== stored) {
+        found = { problem: "rewritten", written, stored };
+        return YAML.visit.BREAK;
+      }
+    }
+    return undefined;
+  });
+  return found;
+}
+
+/**
+ * A map whose keys would not come back as written: a key that is not plain text or a number (a list, a map, an
+ * alias), an empty or null key (~ is stored as ""), or two keys that read as the same text (1 and "1"), where the
+ * second would replace the first.
+ */
+function mapKeyProblem(map: YAML.YAMLMap): { field: string } | null {
+  const seen = new Set<string>();
+  for (const pair of map.items) {
+    const key = pair.key;
+    if (!YAML.isScalar(key) || key.value === null || key.value === undefined || key.value === "") return { field: YAML.isScalar(key) ? "" : String(key) };
+    const text = String(key.value);
+    if (seen.has(text)) return { field: text };
+    seen.add(text);
+  }
+  return null;
+}
+
+function isPlainMap(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
+/** Half of a UTF-16 surrogate pair on its own (with the u flag, a full pair is one code point and does not match). */
+export const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
+/**
+ * A character a plain one-line value cannot hold as written: a control character other than tab (the serialiser
+ * would store it as an escape such as \x01, which also hides the text after it from the privacy filter's word
+ * boundaries) or a lone UTF-16 surrogate. Line-break characters are reported separately.
+ */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point of this pattern
+export const UNPLAIN_CHAR = /[\x00-\x08\x0e-\x1f\x7f-\x9f]|[\uD800-\uDFFF]/u;
+
+/** Every frontmatter key and string value as YAML decodes it, for the privacy filter (escapes decoded). */
+export function frontmatterStrings(text: string): string[] {
+  const { yaml } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
+  if (yaml === null) return [];
+  let data: unknown;
+  try {
+    data = YAML.parse(yaml, { logLevel: "error" });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object" && !(v instanceof Date)) {
+      for (const [k, x] of Object.entries(v)) {
+        out.push(k);
+        walk(x);
+      }
+    }
+  };
+  walk(data);
+  return out;
+}
+
 export const LINE_BREAK_CHARS = new RegExp(`[\\r\\n${BREAKS}]`);
 /** In whole-file content, where \n and \r\n end lines: any other line-break character. */
 export const ODD_LINE_BREAK = new RegExp(`\\r(?!\\n)|[${BREAKS}]`);
@@ -414,14 +599,11 @@ export function normaliseNewFactLine(raw: string, meta: { by: string; at: string
   const sent = trailingComment(trimmed);
   if (sent) assertMetaGrammar(sent.body);
   const fact = parseFactLine(trimmed, 1);
-  // A comment read as metadata is rewritten from its fields alone, so any other words in it would be dropped.
-  if (sent && fact && !fact.text.includes("<!--")) {
-    const leftover = sent.body.replace(/(?:^|\s)(?:by|at|id|key|from|until|supersedes|superseded_by|src):\s*\S*/g, " ").trim();
-    if (leftover) {
-      throw new MemoryError("INVALID_FORMAT", `The metadata comment has text that would be dropped: "${leftover.slice(0, 80)}".`, {
-        hint: "Put words in the fact before the comment; keep the <!-- --> comment for metadata fields only.",
-      });
-    }
+  const dropped = droppedCommentWords(trimmed);
+  if (dropped) {
+    throw new MemoryError("INVALID_FORMAT", `The metadata comment has text that would be dropped: "${dropped.slice(0, 80)}".`, {
+      hint: DROPPED_WORDS_HINT,
+    });
   }
   if (!fact || !fact.tag) {
     throw new MemoryError("INVALID_FORMAT", "The fact line has no provenance tag.", { hint: TAG_HINT });
