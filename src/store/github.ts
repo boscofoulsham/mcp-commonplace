@@ -8,8 +8,8 @@
 //
 // The storage token must never appear in an error: every message taken from GitHub is scrubbed.
 
-import { isMemoryPath, normalisePath } from "../core/paths.ts";
-import { MemoryError, type CommitInfo, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
+import { assertDocumentChanges, entryKind, normalisePath } from "../core/paths.ts";
+import { MemoryError, type CommitInfo, type FileChange, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 import { TtlCache } from "./cache.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
 import { gitBlobSha } from "./memory.ts";
@@ -42,8 +42,11 @@ const ACCEPT_RAW = "application/vnd.github.raw+json";
 const DEFAULT_USER_AGENT = "mcp-commonplace";
 /** Retries after the first attempt, for 5xx responses only. */
 const MAX_RETRIES = 2;
-/** Tree levels fetched by the snapshot query; paths have at most 4 segments (DESIGN 2.1). */
-const TREE_DEPTH = 4;
+/**
+ * Tree levels fetched by the snapshot query. Memory paths have at most 4 segments (DESIGN 2.1); a
+ * project document part, projects/<p>/docs/<slug>/part-001.md, has 5.
+ */
+const TREE_DEPTH = 5;
 /** Git mode of a symbolic link (0o120000); such entries are never memory files. */
 const SYMLINK_MODE = 0o120000;
 const MAX_UPSTREAM_MESSAGE = 200;
@@ -108,6 +111,15 @@ export const SNAPSHOT_QUERY = `query MemorySnapshot($owner: String!, $name: Stri
     ref(qualifiedName: $qualifiedName) { target { oid } }
     object(expression: $expression) { ... on Tree { ${treeSelection(TREE_DEPTH)} } }
   }
+}`;
+
+/**
+ * One commit with many file changes (documents: all parts and the index at once). GitHub applies it only if
+ * the branch still points at expectedHeadOid. The commit's author is the token's owner: this mutation takes
+ * no author, so COMMIT_AUTHOR_NAME and COMMIT_AUTHOR_EMAIL do not apply to it.
+ */
+export const COMMIT_MUTATION = `mutation MemoryCommit($input: CreateCommitOnBranchInput!) {
+  createCommitOnBranch(input: $input) { commit { oid } }
 }`;
 
 interface GqlEntry {
@@ -213,7 +225,7 @@ export class GitHubStore implements MemoryStore {
     walkTree(repository.object?.entries ?? [], "", 1, includeEvals, files, truncated);
     // Each truncated blob costs one or two more requests, so only re-read files the tools can use;
     // large unrelated files in the repository must not exhaust the Worker's subrequest budget.
-    for (const path of truncated.filter((p) => isMemoryPath(p) || (includeEvals && isEvalPath(p)))) {
+    for (const path of truncated.filter((p) => entryKind(p) !== null || (includeEvals && isEvalPath(p)))) {
       const full = await this.get(path);
       if (full) files.push(full);
     }
@@ -321,6 +333,40 @@ export class GitHubStore implements MemoryStore {
     } finally {
       this.cache.clear();
     }
+  }
+
+  async commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
+    assertDocumentChanges(changes.map((c) => c.path));
+    for (const c of changes) assertSafePath(c.path);
+    const [headline, ...rest] = commitMessage("put", subject, info).split("\n");
+    const input = {
+      branch: { repositoryNameWithOwner: `${this.owner}/${this.repo}`, branchName: this.branch },
+      message: { headline, body: rest.join("\n").trim() },
+      expectedHeadOid: expectedHead,
+      fileChanges: {
+        additions: changes.filter((c) => c.content !== null).map((c) => ({ path: c.path, contents: utf8ToBase64(c.content as string) })),
+        deletions: changes.filter((c) => c.content === null).map((c) => ({ path: c.path })),
+      },
+    };
+    try {
+      const { res } = await this.request("POST", `${this.apiBase}/graphql`, { body: { query: COMMIT_MUTATION, variables: { input } } });
+      if (!res.ok) throw await this.failure(res, "write");
+      const json = (await readJson(res)) as GqlResponse & { data?: { createCommitOnBranch?: { commit?: { oid?: string } } | null } | null };
+      const errors = json.errors ?? [];
+      // The branch moved since the snapshot (another write, or an earlier attempt of this one that answered 5xx).
+      if (errors.some((e) => e.type === "STALE_DATA" || /expected branch to point to/i.test(e.message ?? ""))) {
+        throw new MemoryError("VERSION_CONFLICT", "The memory changed since it was read", { hint: "Read again and retry." });
+      }
+      this.checkGraphQlErrors(res, json);
+      if (!json.data?.createCommitOnBranch?.commit?.oid) {
+        throw new MemoryError("UPSTREAM_ERROR", "GitHub did not confirm the commit", { hint: "Check the memory repository's history, then retry." });
+      }
+    } finally {
+      this.cache.clear();
+    }
+    const out: StoredFile[] = [];
+    for (const c of changes) if (c.content !== null) out.push({ path: c.path, content: c.content, version: await gitBlobSha(c.content) });
+    return out;
   }
 
   // -- HTTP -----------------------------------------------------------------

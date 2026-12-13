@@ -17,7 +17,9 @@ export type ErrorCode =
   | "NOT_UNIQUE"
   | "UPSTREAM_ERROR"
   | "RATE_LIMITED"
-  | "FORBIDDEN";
+  | "FORBIDDEN"
+  /** A feature this deployment has not set up, e.g. file storage without an R2 bucket. */
+  | "NOT_CONFIGURED";
 
 /** The only error type tools surface to clients. Messages must never contain secrets or tokens. */
 export class MemoryError extends Error {
@@ -80,6 +82,20 @@ export interface MemoryStore {
   put(path: string, content: string, expectedVersion: Version | null, info: CommitInfo): Promise<StoredFile>;
   /** Delete; VERSION_CONFLICT if the version differs, NOT_FOUND if missing. */
   delete(path: string, expectedVersion: Version, info: CommitInfo): Promise<void>;
+  /**
+   * Optional: several creates, updates and deletes as one commit, applied only if the store's head is still
+   * `expectedHead` (Snapshot.head), VERSION_CONFLICT otherwise. All or nothing. `subject` names the change in
+   * the commit message (e.g. a document folder). Returns the stored files, deletes left out. Every store in this
+   * repository has it; it is optional so a MemoryStore written elsewhere against the v2 interface still works,
+   * with one write per file (documents.ts says how readers stay consistent then).
+   */
+  commitMany?(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]>;
+}
+
+/** One file in a commitMany: new content, or null to delete it. */
+export interface FileChange {
+  path: string;
+  content: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -174,6 +190,50 @@ export interface ToolContext {
   now: () => Date;
   /** v2: embedder, vector index and reranker for hybrid search; absent means lexical (BM25) only. */
   retrieval?: RetrievalDeps;
+  /** Binary file storage (R2 plus signed URLs); absent means the file tools answer NOT_CONFIGURED. */
+  files?: FileDeps;
+  /** Why file storage is off, when the deployment tried to set it up and something is missing. No secrets. */
+  filesProblem?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Binary files (docs/memory-format.md, "Files"). Bytes live in a blob store (Cloudflare R2 in
+// production); Git keeps only a metadata file per stored file.
+// ---------------------------------------------------------------------------
+
+export interface BlobInfo {
+  key: string;
+  /** Bytes. */
+  size: number;
+  contentType?: string;
+  /** Lowercase hex SHA-256 the store itself verified or recorded at upload, when it reports one. */
+  sha256?: string;
+}
+
+/** Object storage for file bytes. R2 in the Worker, an in-memory fake in tests. */
+export interface BlobStore {
+  head(key: string): Promise<BlobInfo | null>;
+  /**
+   * Stores bytes under key. With sha256 set the store must refuse bytes whose SHA-256 differs
+   * (R2 does this itself), throwing MemoryError INVALID_FORMAT.
+   */
+  put(key: string, bytes: Uint8Array, opts: { contentType: string; sha256: string; metadata?: Record<string, string> }): Promise<BlobInfo>;
+  get(key: string): Promise<{ info: BlobInfo; body: ReadableStream<Uint8Array> } | null>;
+  /** Deleting a missing key is not an error. */
+  delete(key: string): Promise<void>;
+  /** One page of keys, oldest first not guaranteed; for memory_clean_up_files. */
+  list(cursor?: string): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; cursor?: string }>;
+}
+
+/** What the file tools need: the bytes store, the URL signing secret, where the URLs point and who is asking. */
+export interface FileDeps {
+  blobs: BlobStore;
+  /** HMAC key for upload and download URLs; at least 32 characters. */
+  urlSecret: string;
+  /** Origin the signed URLs use, e.g. "https://mcp-commonplace.example.workers.dev". */
+  baseUrl: string;
+  /** Numeric GitHub user id of the caller; every signed URL is bound to it. */
+  principal: string;
 }
 
 /** Text returned to the MCP client. Tool wiring turns MemoryError into isError results. */
@@ -259,6 +319,8 @@ export interface RetrievalQuery {
   /** YYYY-MM-DD; default today. Lines not current on this date are excluded unless includeHistory. */
   asOf?: string;
   includeHistory?: boolean;
+  /** Only search these kinds of entry (memory files, saved documents, stored files' metadata); default all. */
+  kinds?: ReadonlyArray<"memory" | "document" | "file">;
   limit: number;
   now: Date;
 }
