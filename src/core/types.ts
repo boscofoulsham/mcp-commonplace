@@ -17,7 +17,9 @@ export type ErrorCode =
   | "NOT_UNIQUE"
   | "UPSTREAM_ERROR"
   | "RATE_LIMITED"
-  | "FORBIDDEN";
+  | "FORBIDDEN"
+  /** A feature this deployment has not set up, e.g. file storage without an R2 bucket. */
+  | "NOT_CONFIGURED";
 
 /** The only error type tools surface to clients. Messages must never contain secrets or tokens. */
 export class MemoryError extends Error {
@@ -174,6 +176,48 @@ export interface ToolContext {
   now: () => Date;
   /** v2: embedder, vector index and reranker for hybrid search; absent means lexical (BM25) only. */
   retrieval?: RetrievalDeps;
+  /** Binary file storage (R2 plus signed URLs); absent means the file tools answer NOT_CONFIGURED. */
+  files?: FileDeps;
+  /** Why file storage is off, when the deployment tried to set it up and something is missing. No secrets. */
+  filesProblem?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Binary files (docs/memory-format.md, "Files"). Bytes live in a blob store (Cloudflare R2 in
+// production); Git keeps only a metadata file per stored file.
+// ---------------------------------------------------------------------------
+
+export interface BlobInfo {
+  key: string;
+  /** Bytes. */
+  size: number;
+  contentType?: string;
+  /** Lowercase hex SHA-256 the store itself verified or recorded at upload, when it reports one. */
+  sha256?: string;
+}
+
+/** Object storage for file bytes. R2 in the Worker, an in-memory fake in tests. */
+export interface BlobStore {
+  head(key: string): Promise<BlobInfo | null>;
+  /**
+   * Stores bytes under key. With sha256 set the store must refuse bytes whose SHA-256 differs
+   * (R2 does this itself), throwing MemoryError INVALID_FORMAT.
+   */
+  put(key: string, bytes: Uint8Array, opts: { contentType: string; sha256: string; metadata?: Record<string, string> }): Promise<BlobInfo>;
+  get(key: string): Promise<{ info: BlobInfo; body: ReadableStream<Uint8Array> } | null>;
+  /** Deleting a missing key is not an error. */
+  delete(key: string): Promise<void>;
+}
+
+/** What the file tools need: the bytes store, the URL signing secret, where the URLs point and who is asking. */
+export interface FileDeps {
+  blobs: BlobStore;
+  /** HMAC key for upload and download URLs; at least 32 characters. */
+  urlSecret: string;
+  /** Origin the signed URLs use, e.g. "https://mcp-commonplace.example.workers.dev". */
+  baseUrl: string;
+  /** Numeric GitHub user id of the caller; every signed URL is bound to it. */
+  principal: string;
 }
 
 /** Text returned to the MCP client. Tool wiring turns MemoryError into isError results. */

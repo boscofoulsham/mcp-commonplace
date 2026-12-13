@@ -1,8 +1,9 @@
 // Retrieval corpus (DESIGN 7.4): a snapshot turned into RetrievalDocs, one per searchable body line
 // plus one file-level doc per memory file. Built once per snapshot and day, then cached, so a
 // request spends its CPU on scoring rather than on YAML parsing.
-import { computeLineId, parseMemoryFile } from "../format.ts";
-import { isMemoryPath, slugOf } from "../paths.ts";
+import { currentDocumentPaths } from "../documents.ts";
+import { computeLineId, parseFrontmatterAndBody, parseMemoryFile } from "../format.ts";
+import { entryKind, parseDocumentPath, slugOf } from "../paths.ts";
 import { isFactStale } from "../staleness.ts";
 import { isoDay } from "../temporal.ts";
 import type { RetrievalDoc, Snapshot } from "../types.ts";
@@ -61,7 +62,8 @@ function fingerprint(snapshot: Snapshot): string {
  * Searchable lines are the ones v1 searchSnapshot scores, minus fenced code: fact lines (tagged or
  * untagged bullets) and plain paragraph lines; headings, blank lines, fence markers and lines inside
  * fences are skipped. Historical and superseded lines are included: filterCorpus decides per query.
- * Non-memory paths (eval logs, stray files) are skipped.
+ * Saved documents and stored files' metadata are searchable too (textDocs). Other paths (eval logs,
+ * stray files) are skipped.
  *
  * Fact docs use the parser's stable id (explicit id: wins). Plain lines use computeLineId over the
  * trimmed line; a repeat within the file gets "-2", "-3" like repeated fact ids.
@@ -79,7 +81,17 @@ export function buildCorpus(snapshot: Snapshot, now: Date): RetrievalDoc[] {
     corpusCache.set(key, hit);
     return hit.docs;
   }
-  const docs = Object.freeze(snapshot.files.flatMap((f) => (isMemoryPath(f.path) ? fileDocs(f.path, f.content, f.version, now) : []))) as RetrievalDoc[];
+  const current = currentDocumentPaths(snapshot.files);
+  const docs = Object.freeze(
+    snapshot.files.flatMap((f) => {
+      const kind = entryKind(f.path);
+      if (kind === "memory") return fileDocs(f.path, f.content, f.version, now);
+      // A part left over from an older or unfinished save is not searchable (see documents.ts).
+      if (kind === "document") return current.has(f.path) ? textDocs(f.path, f.content, f.version, "document") : [];
+      if (kind === "file") return textDocs(f.path, f.content, f.version, "file");
+      return [];
+    }),
+  ) as RetrievalDoc[];
   corpusCache.delete(key);
   corpusCache.set(key, { fingerprint: fp, docs });
   while (corpusCache.size > CORPUS_CACHE_SIZE) {
@@ -172,6 +184,72 @@ function fileDocs(path: string, content: string, version: string, now: Date): Re
       }),
     );
   });
+  return out;
+}
+
+/** Longest passage built from consecutive document lines; a longer single line stays whole. */
+export const PASSAGE_CHARS = 1000;
+
+/**
+ * Docs for a saved document file or a stored file's metadata. Their bodies are plain text, not facts,
+ * so they are indexed as passages: runs of non-blank lines up to PASSAGE_CHARS, which keeps a
+ * transcript's short turns together and gives the reranker and embedder enough context. Headings are
+ * passages too, and set the section of what follows. A document index and a file's metadata also get
+ * a file-level doc from the title and description; parts do not, so a long document is not found
+ * once per part for its title alone. A split document's index body only lists its parts and is skipped.
+ */
+function textDocs(path: string, content: string, version: string, kind: "document" | "file"): RetrievalDoc[] {
+  const { frontmatter: fm, body, bodyStartLine } = parseFrontmatterAndBody(content);
+  const title = typeof fm.extra.title === "string" && fm.extra.title ? fm.extra.title : fm.name || slugOf(path);
+  const shared = {
+    path,
+    version,
+    fileName: title,
+    aliases: Object.freeze([] as string[]) as string[],
+    description: fm.description,
+    ...(fm.updated ? { updated: fm.updated } : {}),
+    tag: null,
+    stale: false,
+  };
+  const out: RetrievalDoc[] = [];
+  const where = kind === "document" ? parseDocumentPath(path) : null;
+  const isIndex = kind === "file" || where?.part === 0;
+  if (isIndex) {
+    out.push(Object.freeze({ ...shared, id: `${path}#${FILE_LINE_ID}`, line: 1, lineId: FILE_LINE_ID, text: fm.description || title, fileLevel: true }));
+  }
+  const splitIndex = where?.part === 0 && typeof fm.extra.parts === "number" && fm.extra.parts > 0;
+  if (splitIndex) return out;
+
+  const used = new Set<string>();
+  let section: string | undefined;
+  let buf: string[] = [];
+  let start = 0;
+  const flush = (): void => {
+    if (buf.length === 0) return;
+    const text = buf.join(" ");
+    const lineId = uniqueId(computeLineId(text), used);
+    out.push(Object.freeze({ ...shared, id: `${path}#${lineId}`, line: start, lineId, text, ...(section ? { section } : {}), fileLevel: false }));
+    buf = [];
+  };
+  body.split("\n").forEach((raw, i) => {
+    const trimmed = raw.trim();
+    const line = bodyStartLine + i;
+    if (!trimmed || FENCE.test(raw)) {
+      flush();
+      return;
+    }
+    const h = HEADING.exec(raw);
+    if (h) {
+      flush();
+      section = h[2] || undefined;
+    }
+    const size = buf.reduce((n, l) => n + l.length + 1, 0);
+    if (buf.length > 0 && size + trimmed.length > PASSAGE_CHARS) flush();
+    if (buf.length === 0) start = line;
+    buf.push(trimmed);
+    if (h) flush();
+  });
+  flush();
   return out;
 }
 

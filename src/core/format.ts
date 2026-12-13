@@ -295,6 +295,24 @@ export interface ParseOptions {
 }
 
 /**
+ * Frontmatter and body only, without fact parsing: for documents and file metadata, whose body is
+ * plain text. The body is returned exactly as stored (CRLF read as LF), so a document reads back as saved.
+ * Broken frontmatter gives defaults, as in parseMemoryFile.
+ */
+export function parseFrontmatterAndBody(text: string): { frontmatter: Frontmatter; body: string; bodyStartLine: number } {
+  const { yaml, body, bodyStartLine } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
+  let frontmatter = emptyFrontmatter();
+  if (yaml !== null) {
+    try {
+      frontmatter = toFrontmatter(YAML.parse(yaml, { logLevel: "error" }));
+    } catch {
+      // Tolerant: defaults.
+    }
+  }
+  return { frontmatter, body, bodyStartLine };
+}
+
+/**
  * Tolerant parser. Missing or broken frontmatter gives defaults (name ""), unknown keys go to extra,
  * fact lines are collected with their 1-based file line number and nearest heading. strict is for
  * writes: see ParseOptions.

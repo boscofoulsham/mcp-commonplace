@@ -1,0 +1,300 @@
+// File tools and the /files/ HTTP routes end to end, over the in-memory store and blob store:
+// request an upload, PUT the bytes as curl would, complete, search, download and delete. Covers
+// signed URL expiry and scope, size and SHA-256 mismatches, the unscanned-image flag and cleanup.
+import { describe, expect, it } from "vitest";
+import { sha256Hex } from "../src/core/documents.ts";
+import { signToken, type UploadClaims } from "../src/core/files.ts";
+import { TOOLS } from "../src/core/tools.ts";
+import { MemoryError, type ToolContext } from "../src/core/types.ts";
+import { InMemoryBlobStore } from "../src/store/blobs-memory.ts";
+import { InMemoryStore } from "../src/store/memory.ts";
+import { handleFileRequest } from "../src/worker/files.ts";
+import { fakePng, fileArgs, putBytes, routeDeps, TEST_ORIGIN, TEST_PRINCIPAL, TEST_URL_SECRET, testFileDeps } from "./files-fakes.ts";
+
+const NOW_MS = Date.parse("2026-12-13T10:00:00Z");
+const PDF = "application/pdf";
+
+async function setup(opts: { blobs?: InMemoryBlobStore; principal?: string } = {}) {
+  const store = new InMemoryStore();
+  await store.seed({ "profile.md": "---\nname: profile\ndescription: Who the user is\n---\n- [stated] Alex Example runs Snoozly.\n" });
+  const files = testFileDeps(opts.blobs ?? new InMemoryBlobStore(), opts.principal ?? TEST_PRINCIPAL);
+  let now = NOW_MS;
+  const ctx: ToolContext = { store, actor: { client: "claude-test", user: "alex" }, now: () => new Date(now), files };
+  return {
+    store,
+    files,
+    ctx,
+    clock: { get: () => now, advance: (ms: number) => (now += ms) },
+  };
+}
+
+async function call(ctx: ToolContext, name: string, input: Record<string, unknown>): Promise<{ text: string; data: Record<string, unknown> }> {
+  const out = await TOOLS.find((t) => t.name === name)!.handler(ctx, input);
+  return { text: out.text, data: out.data ?? {} };
+}
+
+async function refusal(ctx: ToolContext, name: string, input: Record<string, unknown>): Promise<MemoryError> {
+  try {
+    await call(ctx, name, input);
+  } catch (err) {
+    if (err instanceof MemoryError) return err;
+    throw err;
+  }
+  throw new Error(`${name} did not refuse`);
+}
+
+function pdfBytes(text = "%PDF-1.7 synthetic board deck"): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+/** Request, upload and complete in one go; returns the completed result. */
+async function store(env: Awaited<ReturnType<typeof setup>>, bytes: Uint8Array, mime: string, name: string, complete: Record<string, unknown> = {}) {
+  const req = await call(env.ctx, "memory_request_upload", await fileArgs(name, bytes, mime));
+  const res = await putBytes(env.files, String(req.data.upload_url), bytes, mime, { now: env.clock.get });
+  expect(res.status).toBe(201);
+  return call(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: `The ${name} file`, ...complete });
+}
+
+describe("upload flow", () => {
+  it("stores a PDF: signed URL, PUT, size and SHA-256 check, metadata in Git, bytes in the blob store", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("Board deck.pdf", bytes, PDF));
+    expect(req.data).toMatchObject({ path: "files/board-deck.md", slug: "board-deck", method: "PUT", headers: { "Content-Type": PDF } });
+    expect(String(req.data.upload_url)).toMatch(new RegExp(`^${TEST_ORIGIN}/files/upload/[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$`));
+    expect(req.data.expires_at).toBe("2026-12-13T10:15:00.000Z");
+    expect(String(req.data.curl)).toContain(`-H 'Content-Type: ${PDF}' --data-binary @`);
+
+    const res = await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
+    expect(res.status).toBe(201);
+    expect(env.files.blobs.size).toBe(1);
+
+    const done = await call(env.ctx, "memory_complete_upload", {
+      upload_id: req.data.upload_id,
+      description: "Board deck for the December meeting",
+      extracted_text: "Board deck. Revenue grew in the pilot. Churn fell after onboarding changes.",
+      source: "https://example.com/deck.pdf",
+    });
+    expect(done.data).toMatchObject({ path: "files/board-deck.md", size: bytes.length, sha256: await sha256Hex(bytes), mime_type: PDF, privacy_scan: "extracted_text" });
+    expect(done.text).toContain("checked the extracted text only");
+    const meta = (await env.store.get("files/board-deck.md"))!;
+    expect(meta.content).toContain("r2_key: files/board-deck/");
+    expect(meta.content).not.toContain("%PDF");
+    expect(env.store.commits.at(-1)).toMatchObject({ path: "files/board-deck.md", info: { tool: "memory_complete_upload" } });
+  });
+
+  it("stores an image with no extracted text, flagged as not privacy-scanned in the result, the metadata and the list", async () => {
+    const env = await setup();
+    const done = await store(env, fakePng(), "image/png", "receipt.png");
+    expect(done.data.privacy_scan).toBe("none");
+    expect(done.text).toContain("Not privacy-scanned");
+    expect((await env.store.get("files/receipt.md"))!.content).toContain("privacy_scan: none");
+    const list = await call(env.ctx, "memory_list", { type: "file" });
+    expect(list.data.files).toEqual([expect.objectContaining({ type: "file", path: "files/receipt.md", privacy_scan: "none", mime_type: "image/png" })]);
+    expect(list.text).toContain("not privacy-scanned");
+    const got = await call(env.ctx, "memory_get_file", { slug: "receipt" });
+    expect(got.text).toContain("Not privacy-scanned");
+  });
+
+  it("completing twice returns the stored file; a second file with the same name gets its own slug", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
+    await call(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" });
+    const again = await call(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" });
+    expect(again.data).toMatchObject({ already_completed: true, path: "files/deck.md" });
+    const second = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", pdfBytes("%PDF v2"), PDF));
+    expect(second.data.path).toBe("files/deck-2.md");
+    expect((await refusal(env.ctx, "memory_request_upload", { ...(await fileArgs("deck.pdf", bytes, PDF)), slug: "deck" })).code).toBe("ALREADY_EXISTS");
+  });
+
+  it("keeps project files under the project", async () => {
+    const env = await setup();
+    const req = await call(env.ctx, "memory_request_upload", { ...(await fileArgs("plan.pdf", pdfBytes(), PDF)), project: "snoozly" });
+    expect(req.data.path).toBe("projects/snoozly/files/plan.md");
+  });
+});
+
+describe("signed URL scope and expiry at the HTTP routes", () => {
+  it("refuses an expired upload URL, a wrong type, a wrong size, a second upload and an unknown user", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    const url = String(req.data.upload_url);
+    expect((await putBytes(env.files, url, bytes, PDF, { now: () => NOW_MS + 15 * 60_000 })).status).toBe(403);
+    expect((await putBytes(env.files, url, bytes, "image/png", { now: env.clock.get })).status).toBe(415);
+    expect((await putBytes(env.files, url, pdfBytes("%PDF short"), PDF, { now: env.clock.get })).status).toBe(413);
+    // A lying Content-Length is caught while reading the body.
+    expect((await putBytes(env.files, url, new Uint8Array(bytes.length + 5), PDF, { now: env.clock.get, headers: { "Content-Length": String(bytes.length) } })).status).toBe(413);
+    expect((await putBytes(env.files, url, bytes, PDF, { now: env.clock.get, allowed: ["2002"] })).status).toBe(403);
+    expect(env.files.blobs.size).toBe(0);
+    expect((await putBytes(env.files, url, bytes, PDF, { now: env.clock.get })).status).toBe(201);
+    expect((await putBytes(env.files, url, bytes, PDF, { now: env.clock.get })).status).toBe(409);
+  });
+
+  it("refuses bytes whose SHA-256 differs from the one requested, storing nothing", async () => {
+    const env = await setup();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", pdfBytes("%PDF-1.7 aaaa"), PDF));
+    const res = await putBytes(env.files, String(req.data.upload_url), pdfBytes("%PDF-1.7 bbbb"), PDF, { now: env.clock.get });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: "sha256_mismatch" });
+    expect(env.files.blobs.size).toBe(0);
+  });
+
+  it("refuses a URL with an edited token, another server's key, the wrong method or a query", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    const url = String(req.data.upload_url);
+    const forged = await signToken("another-server-key-that-is-long-enough", { v: 1, op: "put", key: "files/x/1", gid: TEST_PRINCIPAL, exp: NOW_MS / 1000 + 600, size: 3, mime: PDF, sha256: "0".repeat(64), slug: "x", filename: "x.pdf" } satisfies UploadClaims);
+    expect((await putBytes(env.files, `${TEST_ORIGIN}/files/upload/${forged}`, bytes, PDF, { now: env.clock.get })).status).toBe(403);
+    const rd = routeDeps(env.files, { now: env.clock.get });
+    expect((await handleFileRequest(new Request(url, { method: "POST", body: bytes }), rd)).status).toBe(405);
+    expect((await handleFileRequest(new Request(`${url}?x=1`, { method: "PUT", body: bytes }), rd)).status).toBe(404);
+    expect((await handleFileRequest(new Request(`${TEST_ORIGIN}/files/other/abc`), rd)).status).toBe(404);
+    // An upload URL is not a download URL, and the other way round.
+    expect((await handleFileRequest(new Request(url.replace("/upload/", "/download/")), rd)).status).toBe(403);
+  });
+
+  it("serves a download only for its key, as an attachment, until it expires or the user is removed", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    await store(env, bytes, PDF, "Board deck.pdf");
+    const got = await call(env.ctx, "memory_get_file", { path: "files/board-deck.md" });
+    expect(got.data).toMatchObject({ expires_at: "2026-12-13T10:10:00.000Z", filename: "Board deck.pdf", privacy_scan: "none" });
+    const url = String(got.data.download_url);
+    const rd = routeDeps(env.files, { now: env.clock.get });
+    const res = await handleFileRequest(new Request(url), rd);
+    expect(res.status).toBe(200);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+    expect(res.headers.get("content-type")).toBe(PDF);
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="Board deck.pdf"');
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toContain("sandbox");
+    expect((await handleFileRequest(new Request(url, { method: "HEAD" }), rd)).status).toBe(200);
+    expect((await handleFileRequest(new Request(url, { method: "PUT", body: bytes }), rd)).status).toBe(405);
+    expect((await handleFileRequest(new Request(url), routeDeps(env.files, { now: () => NOW_MS + 10 * 60_000 }))).status).toBe(403);
+    expect((await handleFileRequest(new Request(url), routeDeps(env.files, { now: env.clock.get, allowed: ["2002"] }))).status).toBe(403);
+    // A download URL cannot be used to upload.
+    expect((await putBytes(env.files, url.replace("/download/", "/upload/"), bytes, PDF, { now: env.clock.get })).status).toBe(403);
+  });
+});
+
+describe("memory_complete_upload checks", () => {
+  it("says the bytes have not arrived when the PUT has not happened", async () => {
+    const env = await setup();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", pdfBytes(), PDF));
+    expect((await refusal(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" })).code).toBe("NOT_FOUND");
+  });
+
+  it("rejects and deletes stored bytes whose size or SHA-256 differ (store that reports no checksum)", async () => {
+    const blobs = new InMemoryBlobStore(false);
+    const env = await setup({ blobs });
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    const key = (JSON.parse(atob(String(req.data.upload_id).split(".")[0]!.replace(/-/g, "+").replace(/_/g, "/"))) as UploadClaims).key;
+    // Bytes that reached the bucket some other way: same size, different content.
+    blobs.seed(key, new Uint8Array(bytes.length).fill(7), PDF);
+    const sha = await refusal(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" });
+    expect(sha.code).toBe("INVALID_FORMAT");
+    expect(sha.message).toContain("SHA-256");
+    expect(blobs.has(key)).toBe(false);
+    blobs.seed(key, new Uint8Array(bytes.length + 1), PDF);
+    const size = await refusal(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" });
+    expect(size.code).toBe("INVALID_FORMAT");
+    expect(size.details).toMatchObject({ expected: bytes.length, actual: bytes.length + 1 });
+    expect(blobs.has(key)).toBe(false);
+    expect(await env.store.get("files/deck.md")).toBeNull();
+  });
+
+  it("hashes the bytes itself when the store reports no checksum, and accepts matching bytes", async () => {
+    const blobs = new InMemoryBlobStore(false);
+    const env = await setup({ blobs });
+    const done = await store(env, pdfBytes(), PDF, "deck.pdf");
+    expect(done.data.sha256).toBe(await sha256Hex(pdfBytes()));
+    expect(blobs.ops.some((o) => o.op === "get")).toBe(true);
+  });
+
+  it("accepts an upload id within the grace hour after expiry, then refuses it; refuses another user's id", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
+    const other = { ...env.ctx, files: { ...env.files, principal: "2002" } };
+    expect((await refusal(other, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" })).code).toBe("FORBIDDEN");
+    env.clock.advance(75 * 60_000);
+    expect((await refusal(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" })).code).toBe("FORBIDDEN");
+    expect((await refusal(env.ctx, "memory_complete_upload", { upload_id: "garbage", description: "Deck" })).code).toBe("FORBIDDEN");
+  });
+
+  it("refuses private data in extracted text but keeps the bytes, so the call can be retried with it removed", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("statement.pdf", bytes, PDF));
+    await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
+    const card = ["4111", "1111", "1111", "1111"].join(" ");
+    const err = await refusal(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Statement", extracted_text: `Paid with card ${card}` });
+    expect(err.code).toBe("PRIVACY_REFUSED");
+    expect(env.files.blobs.size).toBe(1);
+    expect(await env.store.get("files/statement.md")).toBeNull();
+    const ok = await call(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Statement", extracted_text: "Paid with a card (number removed)." });
+    expect(ok.data.privacy_scan).toBe("extracted_text");
+  });
+});
+
+describe("stored files in search, get and delete", () => {
+  it("finds a file by its extracted text and description", async () => {
+    const env = await setup();
+    await store(env, pdfBytes(), PDF, "lease.pdf", { extracted_text: "Tenancy agreement for the Shoreditch studio, twelve months from January." });
+    const res = await call(env.ctx, "memory_search", { query: "Shoreditch tenancy" });
+    expect((res.data.results as Array<Record<string, unknown>>)[0]).toMatchObject({ type: "file", path: "files/lease.md" });
+    expect(res.text).toContain("(file) files/lease.md");
+  });
+
+  it("deletes the metadata and the bytes, with a version check first", async () => {
+    const env = await setup();
+    await store(env, pdfBytes(), PDF, "deck.pdf");
+    expect((await refusal(env.ctx, "memory_delete_file", { path: "files/deck.md", version: "stale" })).code).toBe("VERSION_CONFLICT");
+    expect(env.files.blobs.size).toBe(1);
+    const version = (await env.store.get("files/deck.md"))!.version;
+    const del = await call(env.ctx, "memory_delete_file", { slug: "deck", version });
+    expect(del.data).toMatchObject({ deleted: true, bytes_deleted: true });
+    expect(env.files.blobs.size).toBe(0);
+    expect(await env.store.get("files/deck.md")).toBeNull();
+    expect((await refusal(env.ctx, "memory_get_file", { slug: "deck" })).code).toBe("NOT_FOUND");
+  });
+
+  it("reports bytes it could not delete instead of failing after the metadata is gone", async () => {
+    const env = await setup();
+    await store(env, pdfBytes(), PDF, "deck.pdf");
+    const version = (await env.store.get("files/deck.md"))!.version;
+    env.files.blobs.delete = async () => Promise.reject(new Error("bucket unavailable"));
+    const del = await call(env.ctx, "memory_delete_file", { slug: "deck", version });
+    expect(del.data).toMatchObject({ deleted: true, bytes_deleted: false });
+    expect(String(del.data.key)).toMatch(/^files\/deck\//);
+  });
+});
+
+describe("without file storage", () => {
+  it("answers NOT_CONFIGURED, with the deployment's reason when there is one", async () => {
+    const env = await setup();
+    const bare: ToolContext = { store: env.store, actor: env.ctx.actor, now: env.ctx.now };
+    const args = await fileArgs("deck.pdf", pdfBytes(), PDF);
+    const err = await refusal(bare, "memory_request_upload", args);
+    expect(err.code).toBe("NOT_CONFIGURED");
+    expect(err.hint).toContain("docs/setup.md");
+    const half = await refusal({ ...bare, filesProblem: "The FILES bucket is bound but the FILE_URL_SECRET secret is missing." }, "memory_get_file", { slug: "x" });
+    expect(half.hint).toContain("FILE_URL_SECRET");
+    // Documents still work.
+    expect((await call(bare, "memory_save_document", { title: "T", description: "D", source_url: "urn:x:1", source_type: "other", text: "hi" })).data.parts).toBe(0);
+  });
+});
+
+describe("signing key", () => {
+  it("is never echoed in a result", async () => {
+    const env = await setup();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", pdfBytes(), PDF));
+    expect(JSON.stringify(req)).not.toContain(TEST_URL_SECRET);
+  });
+});

@@ -9,10 +9,14 @@ import { DATA_NOTICE, type ToolContext, type ToolDef } from "../src/core/types.t
 import { GENERIC_OUTPUT_SCHEMA, OUTPUT_SCHEMAS, outputSchemaFor } from "../src/mcp/output-schemas.ts";
 import { runTool } from "../src/mcp/register.ts";
 import type { InMemoryStore } from "../src/store/memory.ts";
+import { fakePng, fileArgs, putBytes, testFileDeps } from "./files-fakes.ts";
 import { LEGACY, MODERN, resultOf, rpc, seededContext } from "./mcp-rpc.ts";
 
 interface RunState {
   store: InMemoryStore;
+  files: ReturnType<typeof testFileDeps>;
+  /** The tool context's clock, so signed URLs are checked at the same time they were made. */
+  now: () => number;
   /** Last structuredContent per tool name. */
   last: Map<string, Record<string, unknown>>;
 }
@@ -63,6 +67,25 @@ const SAMPLE_CALLS: Record<string, SampleInput[]> = {
     }),
   ],
   log_outcome: [(s) => ({ handback_id: String(s.last.get("log_handback")?.id), kind: "accepted" })],
+  memory_save_document: [
+    () => ({ title: "Snoozly launch brief", description: "Launch brief", source_url: "https://example.com/brief", source_type: "gdoc", text: "# Brief\n\nSnoozly launches in spring." }),
+    () => ({ title: "Long transcript", description: "Call transcript", source_url: "urn:call:test", source_type: "transcript", text: "Speaker: a line of the call.\n".repeat(4000) }),
+    () => ({ title: "Snoozly launch brief", description: "Launch brief", source_url: "https://example.com/brief", source_type: "gdoc", text: "# Brief\n\nSnoozly launches in spring." }),
+  ],
+  memory_read_document: [() => ({ slug: "snoozly-launch-brief" }), () => ({ slug: "long-transcript", part: 2 }), () => ({ slug: "long-transcript", max_chars: 100 })],
+  memory_delete_document: [async (s) => ({ slug: "snoozly-launch-brief", version: await versionOf(s, "docs/snoozly-launch-brief/index.md") })],
+  memory_request_upload: [async () => fileArgs("scan.png", fakePng(), "image/png")],
+  memory_complete_upload: [
+    async (s) => {
+      const req = s.last.get("memory_request_upload")!;
+      const res = await putBytes(s.files, String(req.upload_url), fakePng(), "image/png", { now: s.now });
+      if (res.status !== 201) throw new Error(`test setup: upload answered ${res.status}`);
+      return { upload_id: String(req.upload_id), description: "A test scan" };
+    },
+    (s) => ({ upload_id: String(s.last.get("memory_request_upload")!.upload_id), description: "A test scan" }),
+  ],
+  memory_get_file: [() => ({ path: "files/scan.md" })],
+  memory_delete_file: [async (s) => ({ path: "files/scan.md", version: await versionOf(s, "files/scan.md") })],
 };
 
 describe("output schema coverage", () => {
@@ -112,8 +135,10 @@ describe.each([LEGACY, MODERN])("every tool through the real server (%s)", (vers
   });
 
   it("returns structuredContent that matches the tool's schema for every sample call", async () => {
-    const { store, ctx } = await seededContext();
-    const state: RunState = { store, last: new Map() };
+    const { store, ctx: base } = await seededContext();
+    const files = testFileDeps();
+    const ctx = { ...base, files };
+    const state: RunState = { store, files, now: () => base.now().getTime(), last: new Map() };
     const calls: string[] = [];
     for (const def of TOOLS) {
       for (const sample of SAMPLE_CALLS[def.name] ?? []) {

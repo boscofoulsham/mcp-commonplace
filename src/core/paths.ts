@@ -154,3 +154,115 @@ export function slugOf(path: string): string {
   const last = path.split("/").pop() ?? path;
   return last.replace(/\.(md|jsonl)$/, "");
 }
+
+// ---------------------------------------------------------------------------
+// Documents and stored files (docs/memory-format.md). These sit beside memory files, not inside
+// the memory layout above: normalisePath refuses them, so memory_write, memory_append and the other
+// fact tools can never touch them, and only the document and file tools write them.
+// ---------------------------------------------------------------------------
+
+/** Most parts a document may have; part names have three digits. */
+export const MAX_DOCUMENT_PARTS = 999;
+const PART_FILE = /^part-(\d{3})\.md$/;
+
+export interface DocumentPath {
+  /** "docs/<slug>" or "projects/<project>/docs/<slug>". */
+  dir: string;
+  slug: string;
+  project?: string;
+  /** 0 for index.md, otherwise the part number. */
+  part: number;
+}
+
+export interface FileMetaPath {
+  path: string;
+  slug: string;
+  project?: string;
+}
+
+/** True when `s` is a valid slug (lowercase ASCII letters, digits and hyphens, 1 to 64 characters). */
+export function isSlug(s: string): boolean {
+  return SLUG.test(s);
+}
+
+/** Folder of a document, e.g. "docs/stackfix-prep" or "projects/snoozly/docs/launch-plan". */
+export function documentDir(slug: string, project?: string): string {
+  return project ? `projects/${project}/docs/${slug}` : `docs/${slug}`;
+}
+
+/** Path of a document's part file; part 0 is index.md. */
+export function documentFile(dir: string, part: number): string {
+  return part === 0 ? `${dir}/index.md` : `${dir}/part-${String(part).padStart(3, "0")}.md`;
+}
+
+/** Parses a document file path (index.md or part-NNN.md), or returns null for anything else. */
+export function parseDocumentPath(path: string): DocumentPath | null {
+  if (typeof path !== "string" || path.length > 300 || /[^\x20-\x7e]/.test(path)) return null;
+  const seg = path.split("/");
+  let project: string | undefined;
+  let rest: string[];
+  if (seg[0] === "docs" && seg.length === 3) rest = seg.slice(1);
+  else if (seg[0] === "projects" && seg.length === 5 && seg[2] === "docs" && SLUG.test(seg[1] ?? "")) {
+    project = seg[1];
+    rest = seg.slice(3);
+  } else return null;
+  const [slug, file] = rest as [string, string];
+  if (!SLUG.test(slug)) return null;
+  let part: number;
+  if (file === "index.md") part = 0;
+  else {
+    const m = PART_FILE.exec(file);
+    if (!m) return null;
+    part = Number(m[1]);
+    if (part < 1) return null;
+  }
+  return { dir: documentDir(slug, project), slug, ...(project ? { project } : {}), part };
+}
+
+/** Path of a stored file's metadata, e.g. "files/scan.md" or "projects/snoozly/files/deck.md". */
+export function fileMetaPath(slug: string, project?: string): string {
+  return project ? `projects/${project}/files/${slug}.md` : `files/${slug}.md`;
+}
+
+/** Parses a stored file's metadata path, or returns null for anything else. */
+export function parseFileMetaPath(path: string): FileMetaPath | null {
+  if (typeof path !== "string" || path.length > 300 || /[^\x20-\x7e]/.test(path)) return null;
+  const seg = path.split("/");
+  let project: string | undefined;
+  let file: string;
+  if (seg[0] === "files" && seg.length === 2) file = seg[1] ?? "";
+  else if (seg[0] === "projects" && seg.length === 4 && seg[2] === "files" && SLUG.test(seg[1] ?? "")) {
+    project = seg[1];
+    file = seg[3] ?? "";
+  } else return null;
+  if (!file.endsWith(".md")) return null;
+  const slug = file.slice(0, -3);
+  if (!SLUG.test(slug)) return null;
+  return { path, slug, ...(project ? { project } : {}) };
+}
+
+/** What kind of stored file a path is: a memory file, a document file (index or part), a file's metadata, or null. */
+export function entryKind(path: string): "memory" | "document" | "file" | null {
+  if (isMemoryPath(path)) return "memory";
+  if (parseDocumentPath(path)) return "document";
+  if (parseFileMetaPath(path)) return "file";
+  return null;
+}
+
+/** Turns free text (a title or file name) into a slug: lowercase ASCII words joined by hyphens, at most 64 characters. */
+export function slugify(text: string, fallback = "document"): string {
+  const ascii = text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const slug = ascii.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 56).replace(/-+$/, "");
+  return SLUG.test(slug) ? slug : fallback;
+}
+
+/** Checks an optional project slug input; throws INVALID_PATH for a bad one. */
+export function checkProject(project: string | undefined): string | undefined {
+  if (project === undefined || project === "") return undefined;
+  if (!SLUG.test(project)) {
+    throw new MemoryError("INVALID_PATH", `Invalid project "${project.replace(/[^\x20-\x7e]/g, "?").slice(0, 80)}".`, {
+      hint: "A project is a slug: lowercase letters, digits and hyphens, e.g. snoozly.",
+    });
+  }
+  return project;
+}

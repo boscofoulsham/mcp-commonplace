@@ -37,7 +37,15 @@ declare global {
       /** Index bookkeeping (per-file manifests, failure records), kept apart from OAUTH_KV and its write quota. */
       INDEX_KV?: KVNamespace;
 
+      /**
+       * Optional file storage: the R2 bucket that holds stored files' bytes (docs/setup.md, "File storage").
+       * Without it, or without FILE_URL_SECRET, the file tools answer NOT_CONFIGURED.
+       */
+      FILES?: R2Bucket;
+
       // secrets
+      /** HMAC key (at least 32 characters) for signed upload and download URLs. Only needed with FILES. */
+      FILE_URL_SECRET?: string;
       GITHUB_CLIENT_ID: string;
       GITHUB_CLIENT_SECRET: string;
       /** Fine-grained token scoped to the memory repo (Contents read/write, Metadata read). */

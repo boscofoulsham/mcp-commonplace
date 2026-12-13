@@ -8,7 +8,7 @@
 //
 // The storage token must never appear in an error: every message taken from GitHub is scrubbed.
 
-import { isMemoryPath, normalisePath } from "../core/paths.ts";
+import { entryKind, normalisePath } from "../core/paths.ts";
 import { MemoryError, type CommitInfo, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 import { TtlCache } from "./cache.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
@@ -42,8 +42,11 @@ const ACCEPT_RAW = "application/vnd.github.raw+json";
 const DEFAULT_USER_AGENT = "mcp-commonplace";
 /** Retries after the first attempt, for 5xx responses only. */
 const MAX_RETRIES = 2;
-/** Tree levels fetched by the snapshot query; paths have at most 4 segments (DESIGN 2.1). */
-const TREE_DEPTH = 4;
+/**
+ * Tree levels fetched by the snapshot query. Memory paths have at most 4 segments (DESIGN 2.1); a
+ * project document part, projects/<p>/docs/<slug>/part-001.md, has 5.
+ */
+const TREE_DEPTH = 5;
 /** Git mode of a symbolic link (0o120000); such entries are never memory files. */
 const SYMLINK_MODE = 0o120000;
 const MAX_UPSTREAM_MESSAGE = 200;
@@ -213,7 +216,7 @@ export class GitHubStore implements MemoryStore {
     walkTree(repository.object?.entries ?? [], "", 1, includeEvals, files, truncated);
     // Each truncated blob costs one or two more requests, so only re-read files the tools can use;
     // large unrelated files in the repository must not exhaust the Worker's subrequest budget.
-    for (const path of truncated.filter((p) => isMemoryPath(p) || (includeEvals && isEvalPath(p)))) {
+    for (const path of truncated.filter((p) => entryKind(p) !== null || (includeEvals && isEvalPath(p)))) {
       const full = await this.get(path);
       if (full) files.push(full);
     }
