@@ -298,6 +298,7 @@ Each connection signs in separately and gets a label on the consent page (`claud
 - A redirect host allowlist, the OAuth library's consent helpers (confused-deputy protection) and PKCE S256.
 - Tokens hashed in KV, props encrypted, 8-hour access tokens; the GitHub OAuth token is never stored.
 - A fine-grained storage token limited to one repo, held as a Worker secret.
+- Optional rate limiting with the Workers Rate Limiting binding, which also works on `workers.dev`: per client IP on the sign-in, token and registration endpoints, and per user on `/mcp` ([docs/setup.md](docs/setup.md#12-optional-rate-limiting)).
 - A privacy filter on every write that refuses secrets, card numbers, bank and government ids, and personal health records. It is pattern based (regexes, checksums and word lists), so it is a safety net, not a guarantee.
 - Memory is labelled as data on read and common injection markers are refused on write. Prompt injection through memory is reduced, not solved; [SECURITY.md](SECURITY.md) says what remains.
 

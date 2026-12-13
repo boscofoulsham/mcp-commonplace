@@ -57,3 +57,22 @@ enabled = true
 # [[kv_namespaces]]
 # binding = "INDEX_KV"
 # id = "<index-kv-namespace-id>"
+
+# Rate limiting (optional). Works on workers.dev too, where WAF rate-limiting rules cannot be used. Each binding
+# is independent; without it that check does not run. Uncomment and redeploy; nothing needs creating first.
+# namespace_id is any positive integer as a string, unique among the rate limiters in your Cloudflare account.
+# period must be 10 or 60 (seconds). Counts are per Cloudflare location and approximate, so treat these as
+# flood protection, not exact quotas. Over the limit the Worker answers 429 with Retry-After: 60.
+# AUTH_RATE_LIMITER: per client IP on /authorize, /callback, /oauth/token and /oauth/register. One sign-in takes
+# about five requests there, and each client refreshes its token through /oauth/token about every 8 hours.
+# [[ratelimits]]
+# name = "AUTH_RATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 20, period = 60 }
+#
+# MCP_RATE_LIMITER: per GitHub user on /mcp, after the token and allowlist checks. Keep it generous: an agent can
+# make many tool calls in a burst.
+# [[ratelimits]]
+# name = "MCP_RATE_LIMITER"
+# namespace_id = "1002"
+# simple = { limit = 300, period = 60 }

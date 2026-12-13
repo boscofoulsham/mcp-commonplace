@@ -37,6 +37,12 @@ declare global {
       /** Index bookkeeping (per-file manifests, failure records), kept apart from OAUTH_KV and its write quota. */
       INDEX_KV?: KVNamespace;
 
+      // Optional rate limiting (Workers Rate Limiting binding); each one left out means no limit there.
+      /** Per client IP on /authorize, /callback, /oauth/token and /oauth/register. */
+      AUTH_RATE_LIMITER?: RateLimit;
+      /** Per GitHub user on /mcp, checked after the token, allowlist and scope checks. */
+      MCP_RATE_LIMITER?: RateLimit;
+
       // secrets
       GITHUB_CLIENT_ID: string;
       GITHUB_CLIENT_SECRET: string;
