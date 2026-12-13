@@ -77,12 +77,16 @@ export async function runDocuments(
   docQueries: DocumentQuery[],
   splits: Split[],
   now: Date,
-  /** Embedder and an index holding the fact lines and the documents' passages; absent means lexical only. */
-  hybrid?: RetrievalDeps | { unavailable: string },
+  /**
+   * For hybrid: `alone`, an index of the fact lines only (the "without documents" searches), and `withDocs`, one
+   * that also holds the documents' passages. Absent means lexical only.
+   */
+  hybrid?: { alone: RetrievalDeps; withDocs: RetrievalDeps } | { unavailable: string },
 ): Promise<DocumentsResult> {
   const withDocs: Snapshot = { head: `${snapshot.head}+documents`, files: [...snapshot.files, ...documentFiles] };
   const dirs = new Set(documentFiles.map((f) => f.path.split("/").slice(0, 2).join("/")));
-  const measure = (deps?: RetrievalDeps): Promise<DocumentsMeasures> => measureAll(snapshot, withDocs, cases, docQueries, splits, now, deps);
+  const measure = (deps?: { alone: RetrievalDeps; withDocs: RetrievalDeps }): Promise<DocumentsMeasures> =>
+    measureAll(snapshot, withDocs, cases, docQueries, splits, now, deps);
   return {
     cap: MAX_HITS_PER_ENTRY,
     documents: { count: dirs.size, files: documentFiles.length },
@@ -98,7 +102,7 @@ async function measureAll(
   docQueries: DocumentQuery[],
   splits: Split[],
   now: Date,
-  deps: RetrievalDeps | undefined,
+  deps: { alone: RetrievalDeps; withDocs: RetrievalDeps } | undefined,
 ): Promise<DocumentsMeasures> {
   const facts: Partial<Record<Split, FactRecall>> = {};
   for (const split of splits) {
@@ -107,9 +111,9 @@ async function measureAll(
     const capped: number[] = [];
     const uncapped: number[] = [];
     for (const c of selected) {
-      without.push(recallAtK(await ids(snapshot, c.query, c.asOf, now, MAX_HITS_PER_ENTRY, deps), c.gold, 5));
-      capped.push(recallAtK(await ids(withDocs, c.query, c.asOf, now, MAX_HITS_PER_ENTRY, deps), c.gold, 5));
-      uncapped.push(recallAtK(await ids(withDocs, c.query, c.asOf, now, undefined, deps), c.gold, 5));
+      without.push(recallAtK(await ids(snapshot, c.query, c.asOf, now, MAX_HITS_PER_ENTRY, deps?.alone), c.gold, 5));
+      capped.push(recallAtK(await ids(withDocs, c.query, c.asOf, now, MAX_HITS_PER_ENTRY, deps?.withDocs), c.gold, 5));
+      uncapped.push(recallAtK(await ids(withDocs, c.query, c.asOf, now, undefined, deps?.withDocs), c.gold, 5));
     }
     const w = mean(without);
     const cp = mean(capped);
@@ -117,9 +121,10 @@ async function measureAll(
     facts[split] = { n: selected.length, without: w, capped: cp, uncapped: un, retention: ratio(cp, w), retentionUncapped: ratio(un, w) };
   }
 
-  const inTop5 = async (q: DocumentQuery, cap: number | undefined, snap: Snapshot = withDocs): Promise<number> => {
+  const inTop5 = async (q: DocumentQuery, cap: number | undefined, alone = false): Promise<number> => {
     const prefix = "document" in q ? `${q.document}/` : `${q.fact_path}#`;
-    return (await ids(snap, q.query, undefined, now, cap, deps)).slice(0, 5).some((id) => id.startsWith(prefix)) ? 1 : 0;
+    const found = alone ? await ids(snapshot, q.query, undefined, now, cap, deps?.alone) : await ids(withDocs, q.query, undefined, now, cap, deps?.withDocs);
+    return found.slice(0, 5).some((id) => id.startsWith(prefix)) ? 1 : 0;
   };
   const score = async (qs: DocumentQuery[]): Promise<QueryScores> => {
     const alone: number[] = [];
@@ -131,7 +136,7 @@ async function measureAll(
       hits.push(h);
       if (h === 0) missed.push(q.id);
       hitsUncapped.push(await inTop5(q, undefined));
-      alone.push(await inTop5(q, MAX_HITS_PER_ENTRY, snapshot));
+      alone.push(await inTop5(q, MAX_HITS_PER_ENTRY, true));
     }
     return { n: qs.length, alone: mean(alone), recall5: mean(hits), recall5Uncapped: mean(hitsUncapped), missed };
   };

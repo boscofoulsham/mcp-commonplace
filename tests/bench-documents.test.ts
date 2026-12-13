@@ -38,8 +38,10 @@ describe("documents suite", () => {
     const embedder = new FakeEmbedder();
     const index = new InMemoryVectorIndex();
     await syncIndex(buildCorpus({ head: "all", files: [...data.snapshot.files, ...files] }, BENCH_NOW), embedder, index);
+    const factsOnly = new InMemoryVectorIndex();
+    await syncIndex(buildCorpus(data.snapshot, BENCH_NOW), embedder, factsOnly);
     const queries: DocumentQuery[] = [{ id: "d-x", query: "who is recording the launch video voiceover?", document: "docs/app-v2-launch-planning-call" }];
-    const res = await runDocuments(data.snapshot, files, data.retrieval.slice(0, 5), queries, ["test", "dev"], BENCH_NOW, { embedder, index });
+    const res = await runDocuments(data.snapshot, files, data.retrieval.slice(0, 5), queries, ["test", "dev"], BENCH_NOW, { alone: { embedder, index: factsOnly }, withDocs: { embedder, index } });
     expect(res.hybrid && !("unavailable" in res.hybrid)).toBe(true);
     const hybrid = res.hybrid as Exclude<typeof res.hybrid, { unavailable: string } | undefined>;
     expect(hybrid.docQueries.n).toBe(1);

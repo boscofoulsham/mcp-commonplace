@@ -118,10 +118,12 @@ async function main(): Promise<number> {
     const queries = parseJsonl("documents.jsonl", await readFile(file, "utf8"), DocumentQuerySchema);
     const documentFiles = await benchDocuments(BENCH_NOW);
     // Hybrid needs the documents' passages embedded too; the fact lines come from the embedding cache.
-    let hybrid: RetrievalDeps | { unavailable: string } = { unavailable: "nothing was embedded in this run (--no-embed, or no suite needed the model)" };
+    let hybrid: { alone: RetrievalDeps; withDocs: RetrievalDeps } | { unavailable: string } = {
+      unavailable: "nothing was embedded in this run (--no-embed, or no suite needed the model)",
+    };
     if (embedded) {
       const all = buildCorpus({ head: "documents", files: [...data.snapshot.files, ...documentFiles] }, BENCH_NOW);
-      hybrid = (await embedCorpus(all)).deps;
+      hybrid = { alone: embedded.deps, withDocs: (await embedCorpus(all)).deps };
     }
     report.documents = await runDocuments(data.snapshot, documentFiles, data.retrieval, queries, splits, BENCH_NOW, hybrid);
   }
