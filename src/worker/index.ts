@@ -16,6 +16,9 @@
 // - v2 hybrid search: the retrieval dependencies are built per request from the optional AI and
 //   VECTORIZE bindings (undefined without them, so search stays lexical), and only after the
 //   allowlist and scope checks, so a refused request never touches Workers AI or Vectorize.
+// - Optional rate limiting (rate-limit.ts): AUTH_RATE_LIMITER is checked before the provider, so a
+//   refused sign-in, token or registration request never reaches KV; MCP_RATE_LIMITER is checked per
+//   user after the allowlist and scope checks. Without the bindings neither check runs.
 import { insufficientScope, OAuthProvider, type OAuthResourceAuth } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import type { ToolContext } from "../core/types.ts";
@@ -26,6 +29,7 @@ import { DEFAULT_CLIENT_LABEL, isAllowed, isLoopbackHost, isValidClientLabel } f
 import { authHandler, SCOPE, type Props } from "./auth.ts";
 import { loadConfig, NOT_CONFIGURED_MESSAGE, type WorkerConfig } from "./config.ts";
 import { errorResponse } from "./consent-page.ts";
+import { limitAuthRequest, mcpTooManyRequests, underLimit } from "./rate-limit.ts";
 
 /** Server version reported to MCP clients (serverInfo). Keep in step with package.json. */
 export const VERSION = "2.0.0";
@@ -80,6 +84,11 @@ export const apiHandler = {
     const auth = (ctx as ExecutionContext & { auth?: OAuthResourceAuth }).auth;
     if (!auth) return jsonError(403, "forbidden", "This request was not authorised.");
     if (!auth.scope.includes(SCOPE)) return insufficientScope(auth, [SCOPE]);
+    // Per user, after the checks above, so the key is a verified id. No binding, no check.
+    if (!(await underLimit(env.MCP_RATE_LIMITER, props.githubId, "MCP_RATE_LIMITER"))) {
+      console.warn("rate limited: mcp");
+      return mcpTooManyRequests();
+    }
 
     const store = storeFor(cfg);
     const retrieval = retrievalDepsFromEnv(env, store, ctx);
@@ -125,6 +134,8 @@ function providerFor(resource: string): OAuthProvider<Env> {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const limited = await limitAuthRequest(request, env.AUTH_RATE_LIMITER);
+    if (limited) return limited;
     const result = loadConfig(env);
     if (!result.ok) {
       const url = new URL(request.url);

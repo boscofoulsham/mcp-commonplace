@@ -128,9 +128,26 @@ Expect JSON listing `authorization_endpoint`, `token_endpoint`, `registration_en
 
 Then connect a client: [clients.md](clients.md).
 
-## 12. Optional: rate-limit client registration
+## 12. Optional: rate limiting
 
-Client registration at `/oauth/register` is open, as MCP clients require, and each registration uses one of the free plan's 1,000 KV writes a day. If you serve the Worker from your own domain on Cloudflare, add a rate-limiting rule for that path (Security > WAF > Rate limiting rules; the free plan includes one rule), for example 5 requests per 10 seconds per IP. Rules like this apply to zones you own, not to `workers.dev` addresses, so on `workers.dev` the risk is accepted and listed in [SECURITY.md](../SECURITY.md).
+Client registration at `/oauth/register` is open, as MCP clients require, and each registration uses one of the free plan's 1,000 KV writes a day. The sign-in and token endpoints can be reached without a token too.
+
+The Worker has built-in rate limiting with Cloudflare's [Workers Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/). It works on `workers.dev` addresses as well as on your own domain, and nothing needs creating first. Uncomment the `[[ratelimits]]` blocks at the end of `wrangler.local.toml` and deploy again:
+
+| Binding | Applies to | Key | Example |
+|---|---|---|---|
+| `AUTH_RATE_LIMITER` | `/authorize`, `/callback`, `/oauth/token`, `/oauth/register` | client IP (an IPv6 address by its /64) | 20 requests per 60 seconds |
+| `MCP_RATE_LIMITER` | `/mcp`, after the token and allowlist checks | GitHub user id | 300 requests per 60 seconds |
+
+Each binding is optional; without it that check does not run and the Worker behaves as before. `namespace_id` is any positive integer, written as a string, that no other rate limiter in your account uses. `period` must be 10 or 60 seconds. Over the limit the Worker answers 429 with `Retry-After: 60` and a short message that says nothing about the caller; browsers get a page, OAuth and MCP clients get JSON. One sign-in takes about five requests on the auth endpoints, so keep `AUTH_RATE_LIMITER` well above that.
+
+Limits:
+
+- Cloudflare counts separately in each of its locations and the counts are eventually consistent, so a limit is approximate. It slows a flood from one address; it is not a quota.
+- The longest window is 60 seconds, so no limit here caps a day. One address at 20 registrations a minute could still use up the 1,000 KV writes in under an hour, and many addresses together are not limited at all. Rate limiting makes the attack slower and costlier; it does not rule it out.
+- If the binding itself fails, the request is allowed, so a limiter outage cannot lock you out.
+
+If you serve the Worker from your own domain on Cloudflare, you can add a WAF rate-limiting rule instead or as well (Security > WAF > Rate limiting rules; the free plan includes one rule), for example 5 requests per 10 seconds per IP on `/oauth/register`. Such rules apply to zones you own, not to `workers.dev` addresses.
 
 ## Rotating and removing
 

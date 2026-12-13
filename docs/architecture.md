@@ -33,6 +33,7 @@ sequenceDiagram
 | `src/worker/index.ts` | Entry point. `OAuthProvider` serves discovery, registration, token and `/mcp` routes; config is validated first and a misconfigured Worker answers with a clear 500 |
 | `src/worker/auth.ts`, `consent-page.ts` | Default handler: landing page, consent, GitHub sign-in, the allowlist gate |
 | `src/worker/config.ts`, `allowlist.ts` | Parse and validate vars and secrets; allowlist and redirect host checks. Pure, tested in plain Node |
+| `src/worker/rate-limit.ts` | Optional rate limiting from the `AUTH_RATE_LIMITER` (per IP, auth endpoints, checked before the OAuth provider) and `MCP_RATE_LIMITER` (per user, `/mcp`) bindings; absent bindings mean no limit |
 | `src/worker/retrieval.ts` | v2: builds the optional hybrid-search dependencies (Workers AI, Vectorize) from the bindings, and the self-filling index; absent bindings mean lexical search |
 | `src/mcp/` | Registers the tools (with output schemas), the `memory://` resources and the two prompts on an `McpServer` (MCP SDK v2); serves 2025-era and 2026-07-28 clients |
 | `src/core/` | Path rules, file format and line ids, temporal rules, v1 search (kept as the benchmark baseline), the v2 retrieval engine (`retrieval/`), consolidation (`consolidate/`), staleness, privacy filter, tool handlers. No Workers or Node imports |
@@ -51,7 +52,7 @@ Each MCP request builds its own `McpServer` and tool context from that request's
 
 ## Configuration
 
-Vars (in `wrangler.toml`): `MCP_RESOURCE`, `ALLOWED_GITHUB_IDS`, `ALLOWED_REDIRECT_HOSTS`, `MEMORY_REPO`, `MEMORY_BRANCH`, `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL`. Secrets (via `wrangler secret put`): `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`. Any value still containing `<` or `>` is treated as a placeholder and stops the Worker serving.
+Vars (in `wrangler.toml`): `MCP_RESOURCE`, `ALLOWED_GITHUB_IDS`, `ALLOWED_REDIRECT_HOSTS`, `MEMORY_REPO`, `MEMORY_BRANCH`, `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL`. Secrets (via `wrangler secret put`): `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`. Any value still containing `<` or `>` is treated as a placeholder and stops the Worker serving. Optional bindings: `AI`, `VECTORIZE` and `INDEX_KV` for hybrid search; `AUTH_RATE_LIMITER` and `MCP_RATE_LIMITER` for rate limiting.
 
 ## Token lifetimes
 
