@@ -100,6 +100,7 @@ CPU itself, measured in Node on 26 December 2026 on that 78-file memory, main th
 | `src/worker/auth.ts`, `consent-page.ts` | Default handler: landing page, consent, GitHub sign-in, the allowlist gate |
 | `src/worker/config.ts`, `allowlist.ts` | Parse and validate vars and secrets; allowlist and redirect host checks. Pure, tested in plain Node |
 | `src/worker/files.ts` | File storage over HTTP: `PUT /files/upload/<token>` and `GET /files/download/<token>`, served before the OAuth provider, and the file tool dependencies built from the `FILES` binding and `FILE_URL_SECRET` |
+| `src/worker/rate-limit.ts` | Optional rate limiting from the `AUTH_RATE_LIMITER` (per IP, auth endpoints, checked before the OAuth provider) and `MCP_RATE_LIMITER` (per user, `/mcp`) bindings; absent bindings mean no limit |
 | `src/worker/retrieval.ts` | v2: builds the optional hybrid-search dependencies (Workers AI, Vectorize) from the bindings, and the self-filling index; absent bindings mean lexical search |
 | `src/mcp/` | Registers the tools (with output schemas), the `memory://` resources and the two prompts on an `McpServer` (MCP SDK v2); serves 2025-era and 2026-07-28 clients |
 | `src/worker/runs-api.ts`, `nightly.ts` | The read-only `/api/runs` route, and the nightly tidy's entry point |
@@ -125,7 +126,7 @@ Each MCP request builds its own `McpServer` and tool context from that request's
 
 ## Configuration
 
-Vars (in `wrangler.toml`): `MCP_RESOURCE`, `ALLOWED_GITHUB_IDS`, `ALLOWED_REDIRECT_HOSTS`, `MEMORY_REPO`, `MEMORY_BRANCH`, `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL`, `USE_MEMORY_ENGINE`, `RERANK`, `TIDY`, `DASHBOARD_ORIGINS`. Secrets (via `wrangler secret put`): `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`, and `FILE_URL_SECRET` only with file storage. `MEMORY_ENGINE` binds the memory object and comes with the code. Optional bindings: `RUNS_DB` (D1) for live runs; `AI`, `VECTORIZE` and `INDEX_KV` for hybrid search; `FILES` (R2) for stored files. Any value still containing `<` or `>` is treated as a placeholder and stops the Worker serving.
+Vars (in `wrangler.toml`): `MCP_RESOURCE`, `ALLOWED_GITHUB_IDS`, `ALLOWED_REDIRECT_HOSTS`, `MEMORY_REPO`, `MEMORY_BRANCH`, `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL`, `USE_MEMORY_ENGINE`, `RERANK`, `TIDY`, `DASHBOARD_ORIGINS`. Secrets (via `wrangler secret put`): `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`, and `FILE_URL_SECRET` only with file storage. `MEMORY_ENGINE` binds the memory object and comes with the code. Optional bindings: `RUNS_DB` (D1) for live runs; `AI`, `VECTORIZE` and `INDEX_KV` for hybrid search; `FILES` (R2) for stored files; `AUTH_RATE_LIMITER` and `MCP_RATE_LIMITER` for rate limiting. Any value still containing `<` or `>` is treated as a placeholder and stops the Worker serving.
 
 ## Token lifetimes
 
