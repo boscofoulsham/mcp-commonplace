@@ -10,7 +10,7 @@ Please do not open a public issue. Use GitHub's private vulnerability reporting:
 
 ## What this protects
 
-A deployment holds your personal memory in a private GitHub repo, a storage token for that repo and a small amount of OAuth state in Cloudflare KV. With v2's optional hybrid search switched on, it also holds embeddings of your memory in Vectorize and index manifests in a second KV namespace (see "v2: hybrid search and consolidation" below). The main assets are the memory contents and the ability to write to them. The server is built for one person (or a very small allowlist), not as a multi-tenant service.
+A deployment holds your personal memory (fact files and saved documents) in a private GitHub repo, a storage token for that repo and a small amount of OAuth state in Cloudflare KV. With file storage switched on, it also holds stored files' bytes in a private R2 bucket and a URL signing key (see "Documents and stored files" below). With v2's optional hybrid search switched on, it also holds embeddings of your memory in Vectorize and index manifests in a second KV namespace (see "v2: hybrid search and consolidation" below). The main assets are the memory contents and the ability to write to them. The server is built for one person (or a very small allowlist), not as a multi-tenant service.
 
 ## Threat model and mitigations
 
@@ -25,7 +25,7 @@ A deployment holds your personal memory in a private GitHub repo, a storage toke
 | Storage token theft | A fine-grained GitHub token limited to the one memory repo (Contents read and write, Metadata read), held as a Worker secret, never logged and never returned to clients. Rotate it by setting a new secret. |
 | Sensitive data written to memory | Privacy filter on every write, append, edit and import: secrets, payment cards, bank and government ids, personal health records, and injection markers. `memory_str_replace` rescans every line the edit touches, so a secret cannot be assembled from two harmless halves. Findings are reported with redacted snippets. |
 | Resource exhaustion | Inputs are length-capped, files are capped at 64 KB and monthly eval logs at 1 MB, all regexes in the read and privacy paths run in linear time, and a snapshot costs one GitHub request. |
-| Path traversal and writes outside the layout | Every path is normalised: lowercase slug segments only, `.md` only, at most 4 segments, under known roots. Rejected: `..`, `.`, empty segments, absolute paths, backslashes, percent-encoding, control and non-ASCII characters, dotfiles. Memory tools cannot write to `evals/`. |
+| Path traversal and writes outside the layout | Every path is normalised: lowercase slug segments only, `.md` only, at most 4 segments (5 for a project document part), under known roots. Document and file paths are built by the server from slugs, never taken whole from the caller. Rejected: `..`, `.`, empty segments, absolute paths, backslashes, percent-encoding, control and non-ASCII characters, dotfiles. Memory tools cannot write to `evals/`. |
 | Silent tampering | One commit per write, with `Memory-Client`, `Memory-User` and `Memory-Tool` trailers. `git log --grep "Memory-Client: grok"` is the audit trail, and any change can be reverted. |
 | Secrets committed to this repo | `wrangler.toml` holds placeholders only; real values go in the gitignored `wrangler.local.toml` and `wrangler secret put`. A value containing a placeholder marker makes the Worker refuse to serve. CI runs a secret scan. |
 
@@ -53,6 +53,25 @@ Hybrid search is opt-in: a Worker without the `AI`, `VECTORIZE` and `INDEX_KV` b
 - **The consolidation CLI runs locally on a clone** and never writes to the base branch: it validates the branch name, refuses a branch that exists locally or on the remote, refuses unless HEAD is exactly the tip of the base branch (and, with `--open-pr`, that tip is already on origin), cuts the branch from that commit and pushes with an explicit refspec, so the pull request holds only the tidy-up. Without `--dense` no model is used; with it, the embedding model only compares lines, and the report and commit message name it. With `--open-pr` the report, which quotes memory lines, becomes the body of a pull request in your private memory repo; keep that repo private.
 - **Local mode** (stdio, `reindex` and `consolidate --dense`) downloads a pinned revision of the embedding model from Hugging Face on first use and keeps the model and embeddings in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), created readable only by you. `--lexical` skips the download. The benchmark and tests, which also load a pinned reranker, use the git-ignored `.cache/` folder inside the repo instead.
 - **CI** pins every action it calls to a commit SHA and gives `contents: write` only to the badge job on pushes to `main`. Two residual risks there: that job runs `npm ci`, so a compromised dependency could reach the token; and the markscheme action is a composite action whose own steps (`actions/setup-node`, `actions/upload-artifact`) are pinned by tag inside it, not by SHA.
+
+## Documents and stored files
+
+Saved documents are Markdown in the memory repo, so everything above applies: the same privacy filter (over the whole text, then over every stored part with its frontmatter, before anything is written), the same commit trail, and the fact tools cannot write them. Two points are specific to them:
+
+- **A document is untrusted text.** A web page or a shared Google Doc can hold instructions aimed at a model. The filter refuses the classic override phrases, as it does for memory, and `memory_read_document` labels its text as data; ordinary-language instructions still get through, as described under prompt injection above. Save sources you would let your agents read anyway.
+- **Re-saving replaces.** Any allowlisted agent that saves the same `source_url` replaces the snapshot. The old text stays in Git history, so a bad replacement can be found and reverted.
+
+Stored files are optional (an R2 bucket bound as `FILES` and a `FILE_URL_SECRET`). How they are protected:
+
+| Threat | Mitigation |
+|---|---|
+| Someone reads or writes the bucket directly | The bucket has no public access; nothing in this project turns on `r2.dev` or a custom domain. Only the Worker binding reaches it. |
+| A stranger uses an upload or download URL | Each URL carries claims (operation, one storage key, size, MIME type and SHA-256 for uploads, expiry, the numeric GitHub id it was made for) and an HMAC-SHA256 over them with `FILE_URL_SECRET`, compared in constant time. The Worker checks the id against `ALLOWED_GITHUB_IDS` on every use, so removing someone cuts off their URLs at once. Upload URLs last 15 minutes and download URLs 10. |
+| A leaked upload URL is used to replace a stored file | An upload URL names one fresh random key and is refused once that key holds bytes. Bytes must match the exact size and type, and R2 checks the SHA-256 given when the URL was made. `memory_complete_upload` checks size and SHA-256 again and deletes bytes that do not match. Only the user the URL was made for can complete it. |
+| A stored file runs as a page on the Worker's origin | Downloads are always `Content-Disposition: attachment`, with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. HTML, SVG and JavaScript are not accepted types at all. |
+| A file holds private data | The server cannot read inside images, scans or binary formats. When the agent passes extracted text, the filter checks that text and the metadata; the bytes are never checked. Files with no extracted text are marked `privacy_scan: none`, and the tool results say so. |
+
+Residual risks for files: a signed URL is a bearer credential for its lifetime, so anyone who sees one in that window (a log, a shared transcript) can use it once for its one key. An upload that is never completed leaves its bytes in the bucket with no metadata file; they are unreachable through the tools and cost storage until the owner deletes them (R2 object keys begin with the slug, so they are easy to spot). Deleting a stored file deletes its bytes for good: Git history keeps the metadata, not the file.
 
 ## Residual risks
 

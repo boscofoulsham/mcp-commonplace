@@ -132,11 +132,40 @@ Then connect a client: [clients.md](clients.md).
 
 Client registration at `/oauth/register` is open, as MCP clients require, and each registration uses one of the free plan's 1,000 KV writes a day. If you serve the Worker from your own domain on Cloudflare, add a rate-limiting rule for that path (Security > WAF > Rate limiting rules; the free plan includes one rule), for example 5 requests per 10 seconds per IP. Rules like this apply to zones you own, not to `workers.dev` addresses, so on `workers.dev` the risk is accepted and listed in [SECURITY.md](../SECURITY.md).
 
+## 13. Optional: file storage (R2)
+
+Saved documents (`memory_save_document`) need nothing extra: they live in the memory repo. Storing the actual bytes of PDFs, images and Office files needs an R2 bucket and a signing key. Without both, the four file tools answer `NOT_CONFIGURED` and everything else works as before. R2 has its own free allowance and prices; check Cloudflare's R2 pricing page before you rely on it.
+
+1. Create a private bucket (any name; this one matches the template):
+
+   ```sh
+   npx wrangler r2 bucket create mcp-commonplace-files
+   ```
+
+   Leave public access off: do not turn on the `r2.dev` URL or attach a custom domain to the bucket. The Worker is the only way in.
+
+2. In `wrangler.local.toml`, uncomment the `[[r2_buckets]]` block at the end. The binding must be named `FILES`; `bucket_name` is the name from step 1.
+
+3. Set the key that signs upload and download URLs. It must be at least 32 characters; a random one is best:
+
+   ```sh
+   openssl rand -base64 48 | npx wrangler secret put FILE_URL_SECRET -c wrangler.local.toml
+   ```
+
+   For `wrangler dev`, add `FILE_URL_SECRET=<another random value>` to `.dev.vars`.
+
+4. Deploy: `npx wrangler deploy -c wrangler.local.toml`.
+
+5. Check it: ask an agent to store a small PDF ("store this file in commonplace"). It calls `memory_request_upload`, runs the `curl` PUT it is given, then `memory_complete_upload`; `memory_list` then shows the file with type `file`. A `curl -i https://<worker>/files/upload/x` should answer `404` (a malformed URL), not a sign-in page.
+
+Rotating `FILE_URL_SECRET` invalidates every upload and download URL already handed out (they last 15 and 10 minutes); stored files are not affected. Removing someone from `ALLOWED_GITHUB_IDS` also stops their URLs working at once.
+
 ## Rotating and removing
 
 - **Rotate the storage token:** create a new one, run `npx wrangler secret put MEMORY_GITHUB_TOKEN -c wrangler.local.toml`, delete the old token on GitHub.
 - **Revoke someone:** remove their id from `ALLOWED_GITHUB_IDS` and deploy. Existing tokens stop working on their next request.
-- **Remove everything:** `npx wrangler delete -c wrangler.local.toml`, delete the KV namespace, and delete the GitHub OAuth app and token.
+- **Rotate the file URL key:** `openssl rand -base64 48 | npx wrangler secret put FILE_URL_SECRET -c wrangler.local.toml`. URLs already issued stop working; nothing stored changes.
+- **Remove everything:** `npx wrangler delete -c wrangler.local.toml`, delete the KV namespace, the R2 bucket if you made one (`npx wrangler r2 bucket delete <name>`, after emptying it), and the GitHub OAuth app and token.
 
 ## Local development
 

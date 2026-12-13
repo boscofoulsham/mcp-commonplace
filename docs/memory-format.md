@@ -11,6 +11,10 @@ areas/<slug>.md                ongoing responsibilities
 people/<slug>.md               one file per person
 topics/<slug>.md               interests and reference; topics/agent-lessons.md holds eval lessons
 projects/<slug>/...            project-scoped memory, same layout inside
+docs/<slug>/index.md           a saved document (written only by the document tools)
+docs/<slug>/part-NNN.md        its numbered parts, when the text is over 64 KB
+files/<slug>.md                a stored file's metadata (written only by the file tools); the bytes are in R2
+projects/<slug>/docs/, projects/<slug>/files/   the same, for one project
 evals/handbacks/YYYY-MM.jsonl  written only by log_handback
 evals/outcomes/YYYY-MM.jsonl   written only by log_outcome
 evals/reports/YYYY-Www.md      weekly reports from markscheme
@@ -23,6 +27,7 @@ Enforced on every tool call:
 - Lowercase slugs matching `[a-z0-9][a-z0-9-]{0,63}`; `.md` only for memory tools; at most 4 segments; under one of the roots above.
 - Rejected: `..` and `.` segments, empty segments, absolute paths, backslashes, percent-encoding, spaces, non-ASCII and control characters, dotfiles.
 - `evals/` is not writable by the memory tools. The log tools write there.
+- `docs/` and `files/` (and their project copies) are outside the memory layout: `memory_write`, `memory_append`, `memory_read` and the other fact tools refuse those paths with `INVALID_PATH`. Only the document and file tools below write them, so their files never need provenance tags. A project document part has 5 segments (`projects/<p>/docs/<slug>/part-001.md`).
 
 ## File format
 
@@ -110,9 +115,84 @@ The comparison is plain string comparison of ISO dates. No model is involved. By
 - v2 adds fields to the comment only. The file layout, the frontmatter, the provenance tags and the limits above are unchanged, and the files remain plain Markdown that you can read and edit by hand.
 - If you move back to a v1 server, its parser reads `by:` and `at:` and ignores the other fields (checked on 9 December 2026 by running the v1 `parseMemoryFile` from commit 101ae9b over the worked example above: text, tag, `by` and `at` come out correctly). Its search then ranks superseded lines like any other, which is the only visible difference. See [upgrade-v2.md](upgrade-v2.md#rollback).
 
+## Documents
+
+A document is long text an agent wants every other agent to be able to read: a Google Doc export, text extracted from a PDF, a call transcript, a web page. It is plain Markdown, exempt from the one-fact-per-line format. The agent does the extraction; the server checks the text, stores it and indexes it for search.
+
+`memory_save_document` takes `title`, `description`, `source_url`, `source_type` (`gdoc`, `pdf`, `transcript`, `web` or `other`) and `text`, with an optional `slug` (default: from the title) and `project`. Text that fits in 64 KB with its frontmatter is stored in `index.md`:
+
+```markdown
+---
+name: stackfix-round-2-prep
+description: Prep notes for the Stackfix round 2 interview
+title: Stackfix round 2 prep
+source_url: https://docs.google.com/document/d/abc123/edit
+source_type: gdoc
+captured_at: 2026-12-13T10:00:00.000Z
+updated: 2026-12-13
+saved_by: claude-work
+parts: 0
+bytes: 84
+sha256: 9337c0678685ed997c0c888a7abead81d19d2cae4d56f0865ac8e0d8d4b4d3e8
+snapshot: 20261213100000-9337c0678685
+---
+# Stackfix round 2
+
+Ask about the procurement workflow.
+Bring the pricing teardown.
+```
+
+Longer text is split into `part-001.md`, `part-002.md` and so on, each under 64 KB, and `index.md` lists them (`parts: 3`). Parts split at line breaks. A single line longer than a part is cut between characters and the part gets `continues: true`, so joining the parts gives back exactly the text that was saved. Each part's frontmatter names its document, its number, the part count and the `snapshot` id.
+
+Rules:
+
+- **Line breaks.** CRLF, lone CR, form feeds (PDF page breaks), NEL, vertical tab and the Unicode line and paragraph separators become `\n`. Other control characters are refused with `INVALID_FORMAT` and the line they are on.
+- **Size.** At most 1,000,000 bytes of text (about 16 parts). Each part is one commit and one Worker subrequest, and the privacy filter reads every line, so this keeps a save inside the Worker's limits. Split longer sources into several documents.
+- **Re-saving.** Saving again with the same `source_url` (in the same scope, root or project) replaces the snapshot in place: new versions of the files, parts it no longer needs deleted, and the old text kept in Git history. Identical text, title, description and type is left alone and reported as unchanged. A different source gets its own slug (`-2`, `-3`, ...).
+- **Not atomic.** The store writes one file per commit. Every file of one save carries the same `snapshot`, parts are written before `index.md`, and `memory_read_document` refuses (`VERSION_CONFLICT`) a part whose snapshot differs from its index, so a reader never mixes two saves. Search skips such parts too. Saving again finishes an interrupted save.
+- **Live Google Docs** are not synced. The document is a snapshot; save it again after the Doc changes.
+
+`memory_read_document` returns up to 40,000 characters of one part at a time, with the source and capture time, and a `next` cursor (`part`, `offset`). Pass a search hit's `path` and `line` to start at that hit. `memory_delete_document` deletes the parts and then `index.md`, given the index's version.
+
+## Files
+
+A stored file is the actual bytes of a PDF, an image or an Office document, up to 25 MB, kept in a private Cloudflare R2 bucket. Git holds only its metadata, `files/<slug>.md`:
+
+```markdown
+---
+name: board-deck
+description: Board deck for the December meeting
+title: Board deck.pdf
+filename: Board deck.pdf
+mime_type: application/pdf
+size: 18
+sha256: 527a1b04958736151d2dbdd2fd55f1d1236c12edd3bc42226cde6e2e69c738bc
+r2_key: files/board-deck/33ecdd157f8b91dfc86ff2e90351c162
+captured_at: 2026-12-13T10:00:00.000Z
+updated: 2026-12-13
+saved_by: claude-work
+privacy_scan: extracted_text
+---
+Board deck. Revenue grew in the pilot.
+```
+
+(Both examples are real output from the tools, run against the in-memory store with synthetic input.)
+
+The body is the text the agent extracted, if any (PDF text, a .docx's text, a description of an image), up to about 60 KB; longer text belongs in a document. Accepted types: PDF, PNG, JPEG, GIF, WebP, HEIC/HEIF, .docx, .xlsx, .pptx, .doc, plain text, CSV and Markdown. Types a browser would run (HTML, SVG, JavaScript) are refused.
+
+Agents cannot pass megabytes of base64 through a tool call, so the bytes travel over HTTP:
+
+1. `memory_request_upload` (file name, MIME type, exact size, SHA-256) returns an upload URL valid for 15 minutes and a ready `curl` command.
+2. The agent PUTs the bytes. The URL accepts one upload of exactly that size and type; R2 checks the SHA-256 as it stores them; a used URL cannot overwrite them.
+3. `memory_complete_upload` (the `upload_id`, a description, optional `extracted_text` and `source`) checks the stored size and SHA-256 again, deletes the bytes if either differs, runs the privacy filter over the metadata and extracted text, and commits `files/<slug>.md`. It accepts the upload id until an hour after the URL expired, so a refused description can be fixed without uploading again.
+
+`memory_get_file` returns the metadata, the extracted text and a download URL valid for 10 minutes. `memory_delete_file` needs the metadata version; it deletes the metadata first, then the bytes, and says so if the bytes could not be removed.
+
+`privacy_scan` is `extracted_text` when the filter checked extracted text, and `none` when there was none to check. The server cannot read inside images, scans or binary formats, so a file's bytes are never scanned: the tool results say so, and `memory_list` marks `none` files as "not privacy-scanned".
+
 ## Staleness
 
-A line's age comes from its `at:` date (the file's `updated` as a fallback). Default review windows: profile 365 days, preferences 180, areas 90, people 365, topics 180, projects 180. `review_after` overrides this per file. `memory_list` with `stale_only=true` lists files past review, and `memory_search` marks stale lines.
+A line's age comes from its `at:` date (the file's `updated` as a fallback). Documents and stored files have no review window: they are snapshots with a capture date. Default review windows: profile 365 days, preferences 180, areas 90, people 365, topics 180, projects 180. `review_after` overrides this per file. `memory_list` with `stale_only=true` lists files past review, and `memory_search` marks stale lines.
 
 ## Versions and concurrency
 
@@ -123,11 +203,11 @@ A line's age comes from its `at:` date (the file's `updated` as a fallback). Def
 
 ## Error codes
 
-`INVALID_PATH`, `NOT_FOUND`, `ALREADY_EXISTS`, `VERSION_CONFLICT`, `PRIVACY_REFUSED`, `INVALID_FORMAT`, `TOO_LARGE`, `NOT_UNIQUE`, `UPSTREAM_ERROR`, `RATE_LIMITED`, `FORBIDDEN`. Each comes with a message and a hint.
+`INVALID_PATH`, `NOT_FOUND`, `ALREADY_EXISTS`, `VERSION_CONFLICT`, `PRIVACY_REFUSED`, `INVALID_FORMAT`, `TOO_LARGE`, `NOT_UNIQUE`, `UPSTREAM_ERROR`, `RATE_LIMITED`, `FORBIDDEN`, `NOT_CONFIGURED` (the file tools on a server with no R2 bucket or signing key). Each comes with a message and a hint.
 
 ## Privacy filter
 
-Every write, append and import is checked, and refused with `PRIVACY_REFUSED` naming the category and a redacted snippet:
+Every write, append and import is checked, and refused with `PRIVACY_REFUSED` naming the category and a redacted snippet. Documents get the same filter: the whole text first (so the refusal names lines of the text that was sent), then every stored part with its frontmatter, before anything is written. A stored file's metadata and extracted text are checked the same way; its bytes are not (see Files above).
 
 1. Secrets: private key blocks, common cloud and API token formats, JWTs, `password=` and `token=` assignments, long high-entropy strings.
 2. Payment card numbers (13 to 19 digits passing the Luhn check).
