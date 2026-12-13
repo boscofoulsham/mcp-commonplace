@@ -2,6 +2,7 @@
 // privacy refusals, search and list. Synthetic text and synthetic secret-shaped values only (built
 // at run time so secret scanners never see a literal).
 import { describe, expect, it } from "vitest";
+import { INDEX_UPDATES_PER_SAVE } from "../src/core/doc-tools.ts";
 import { buildDocument } from "../src/core/documents.ts";
 import { buildCorpus } from "../src/core/retrieval/index.ts";
 import { InMemoryVectorIndex } from "../src/store/index/local.ts";
@@ -81,13 +82,35 @@ describe("memory_save_document and memory_read_document", () => {
     while (next) {
       const page: { data: Record<string, unknown> } = await call(ctx, "memory_read_document", { path: "docs/pilot-call", ...next });
       all += page.data.content as string;
-      next = page.data.next as typeof next;
-      // Parts join with a line break unless the part says it continues.
-      if (next && next.offset === 0) all += "\n";
+      const n = page.data.next as { part: number; offset: number; join: string } | undefined;
+      if (n) all += n.join;
+      next = n ? { part: n.part, offset: n.offset } : undefined;
       pages++;
     }
     expect(all).toBe(text);
     expect(pages).toBeGreaterThanOrEqual(parts);
+  });
+
+  it("tells the reader how to join pages, so a line longer than a part reads back exactly", async () => {
+    const { ctx } = await setup();
+    const text = `intro\n${"w".repeat(150_000)}\nmiddle line\n${"v".repeat(70_000)}\noutro`;
+    await call(ctx, "memory_save_document", { title: "Long lines", description: "Long lines", source_url: "urn:test:long", source_type: "other", text });
+    let next: { part: number; offset: number } | undefined = { part: 1, offset: 0 };
+    let all = "";
+    let sawMidLine = false;
+    while (next) {
+      const page: { text: string; data: Record<string, unknown> } = await call(ctx, "memory_read_document", { slug: "long-lines", ...next });
+      all += page.data.content as string;
+      const n = page.data.next as { part: number; offset: number; join: string } | undefined;
+      if (n && n.offset === 0 && n.join === "") {
+        sawMidLine = true;
+        expect(page.text).toContain("ends in the middle of a line");
+      }
+      if (n) all += n.join;
+      next = n ? { part: n.part, offset: n.offset } : undefined;
+    }
+    expect(sawMidLine).toBe(true);
+    expect(all).toBe(text);
   });
 
   it("jumps to a search hit's line in a part", async () => {
@@ -288,6 +311,58 @@ describe("privacy filter on documents", () => {
   });
 });
 
+describe("privacy filter and server-written values", () => {
+  it("does not refuse a harmless document whose own SHA-256 holds a Luhn-valid digit run", async () => {
+    const { ctx } = await setup();
+    const { sha256Hex } = await import("../src/core/documents.ts");
+    const { assertNoPrivateData } = await import("../src/core/privacy.ts");
+    const trips = (hex: string): boolean => {
+      try {
+        assertNoPrivateData(`sha256: ${hex}`, { path: "x" });
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    // Find a short note whose hash the card check would flag (a few thousand tries at most).
+    let text = "";
+    for (let n = 0; n < 100_000; n++) {
+      text = `Meeting note ${n}: we agreed the launch plan.`;
+      if (trips(await sha256Hex(text))) break;
+    }
+    expect(trips(await sha256Hex(text))).toBe(true);
+    const saved = await call(ctx, "memory_save_document", { title: "Note", description: "A note", source_url: "urn:note:1", source_type: "other", text });
+    expect(saved.data.parts).toBe(0);
+  });
+
+  it("names the field when a title or source_url is refused", async () => {
+    const { ctx } = await setup();
+    const token = "ghp_" + "Ab3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6".slice(0, 36);
+    const err = await refusal(ctx, "memory_save_document", { ...BRIEF, title: `Deploy ${token}` });
+    expect(err.code).toBe("PRIVACY_REFUSED");
+    expect(err.message.startsWith("title:")).toBe(true);
+  });
+});
+
+describe("saves when the repository moves", () => {
+  it("reads again and retries when another write lands between the snapshot and the commit", async () => {
+    const { ctx, store } = await setup();
+    const realCommit = store.commitMany.bind(store);
+    let first = true;
+    store.commitMany = async (...args) => {
+      if (first) {
+        first = false;
+        // Another agent writes a memory file in the meantime.
+        await store.put("topics/other.md", "---\nname: other\ndescription: x\n---\n- [stated] x\n", null, { tool: "memory_write", actor: ctx.actor });
+      }
+      return realCommit(...args);
+    };
+    const saved = await call(ctx, "memory_save_document", BRIEF);
+    expect(saved.data.path).toBe("docs/stackfix-round-2-prep/index.md");
+    expect(store.commits.filter((c) => c.op === "commit")).toHaveLength(1);
+  });
+});
+
 describe("documents in memory_list, memory_search and the fact tools", () => {
   it("lists one entry per document with its own type, and filters by type", async () => {
     const { ctx } = await setup();
@@ -330,7 +405,7 @@ describe("documents in memory_list, memory_search and the fact tools", () => {
 });
 
 describe("documents in hybrid search", () => {
-  it("indexes document passages in the vector index on save, finds them through the dense channel, and drops them on delete", async () => {
+  it("indexes document passages in the vector index on save, within a budget, finds them through the dense channel, and drops them on delete", async () => {
     const { ctx } = await setup();
     const embedder = new FakeEmbedder();
     const index = new InMemoryVectorIndex();
@@ -338,8 +413,12 @@ describe("documents in hybrid search", () => {
     const onWrite = createOnWrite({ embedder, index }, (path, content, version) => buildCorpus({ head: version, files: [{ path, content, version }] }, NOW));
     const hybrid: ToolContext = { ...ctx, retrieval: { embedder, index, onWrite } };
     const saved = await call(hybrid, "memory_save_document", { title: "Pilot call", description: "Pilot call transcript", source_url: "urn:call:pilot", source_type: "transcript", text: transcript() });
+    // The first INDEX_UPDATES_PER_SAVE files are indexed at once; the self-filling index (or reindex) does the rest.
     const partPaths = Array.from({ length: saved.data.parts as number }, (_, i) => `docs/pilot-call/part-${String(i + 1).padStart(3, "0")}.md`);
-    for (const p of partPaths) expect((await index.idsForPath(p)).length, p).toBeGreaterThan(0);
+    expect(partPaths.length).toBeGreaterThan(INDEX_UPDATES_PER_SAVE);
+    const indexed: string[] = [];
+    for (const p of [...partPaths, "docs/pilot-call/index.md"]) if ((await index.idsForPath(p)).length > 0) indexed.push(p);
+    expect(indexed).toEqual(partPaths.slice(0, INDEX_UPDATES_PER_SAVE));
     const res = await call(hybrid, "memory_search", { query: "quokka budget second pilot" });
     expect(res.data.mode).toBe("hybrid");
     expect(res.data.channels).toEqual(["lexical", "dense"]);
@@ -347,7 +426,8 @@ describe("documents in hybrid search", () => {
     expect(hits.every((r) => r.type === "document" && r.document === "docs/pilot-call/index.md")).toBe(true);
     expect(hits.some((r) => Object.keys(r.channels as object).includes("dense"))).toBe(true);
     await call(hybrid, "memory_delete_document", { slug: "pilot-call", version: saved.data.version });
-    expect(index.size).toBe(0);
+    // Vectors left for parts past the budget point at docs no longer in the corpus, so search drops them.
+    expect((await call(hybrid, "memory_search", { query: "quokka budget second pilot" })).data.count).toBe(0);
   });
 });
 

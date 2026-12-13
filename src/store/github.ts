@@ -8,7 +8,7 @@
 //
 // The storage token must never appear in an error: every message taken from GitHub is scrubbed.
 
-import { entryKind, normalisePath } from "../core/paths.ts";
+import { assertDocumentChanges, entryKind, normalisePath } from "../core/paths.ts";
 import { MemoryError, type CommitInfo, type FileChange, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 import { TtlCache } from "./cache.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
@@ -336,6 +336,7 @@ export class GitHubStore implements MemoryStore {
   }
 
   async commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
+    assertDocumentChanges(changes.map((c) => c.path));
     for (const c of changes) assertSafePath(c.path);
     const [headline, ...rest] = commitMessage("put", subject, info).split("\n");
     const input = {

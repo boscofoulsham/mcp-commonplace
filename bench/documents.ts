@@ -1,7 +1,9 @@
 // Synthetic documents for the documents suite: three long texts about the same Snoozly topics as the
 // fact corpus, so their passages compete with the facts in search. Generated, not hand-written, so they
-// can be long (about 150 KB each, several parts) and deterministic. Each holds a few planted statements,
-// found nowhere else, that bench/queries/documents.jsonl asks about.
+// can be long (about 150 KB each, several parts) and deterministic: each turn joins a speaker, an opener,
+// one of the document's topic sentences and a closing phrase, picked by a seeded generator, so turns vary
+// the way a real call does. Each document holds four planted statements, found nowhere else, that
+// bench/queries/documents.jsonl asks about.
 import { buildDocument, type DocumentFields } from "../src/core/documents.ts";
 import { documentDir } from "../src/core/paths.ts";
 import type { StoredFile } from "../src/core/types.ts";
@@ -36,6 +38,8 @@ const SPECS: Spec[] = [
     planted: [
       "the launch war room will run from the Shoreditch office with pizza from Lardo on launch night",
       "Priya said the dark mode icons are blocked on the illustrator, who is away until the fourteenth",
+      "the App Store screenshots will be shot on a borrowed iPhone because the test device has a cracked screen",
+      "Tom will record the launch video voiceover himself since the agency quote came back at four thousand pounds",
     ],
     lines: 2200,
   },
@@ -55,6 +59,8 @@ const SPECS: Spec[] = [
     planted: [
       "students in the Leeds focus group would pay at most three pounds a month and wanted a term-time pause",
       "the price sensitivity curve flattened above eleven pounds for parents of newborns",
+      "night-shift nurses in the survey asked for a daytime sleep programme and said they would pay for it",
+      "a gift subscription bought at Christmas renewed far less often than one people bought for themselves",
     ],
     lines: 2000,
   },
@@ -74,21 +80,47 @@ const SPECS: Spec[] = [
     planted: [
       "the Wellway buyer wants the Glasgow Fort store added because its manager runs a staff sleep challenge",
       "returns from the pilot were mostly the lavender gift box, crushed in the Bristol depot",
+      "Wellway's planogram team needs the shelf-ready tray dimensions by the end of January",
+      "the Cardiff store sold out on the first Saturday after a local radio mention",
     ],
     lines: 2000,
   },
 ];
 
-function text(spec: Spec): string {
+const SPEAKERS = ["Alex", "Sam", "Priya", "Tom", "Hana"];
+const OPENERS = ["", "So ", "Right, ", "I think ", "To be honest ", "Just to say, ", "Yes, and ", "One thing: "];
+const CLOSERS = [
+  "",
+  ", at least that is my read",
+  ", which we should check next week",
+  ", and I can send the numbers after",
+  ", though it depends on the team",
+  ", so let us keep an eye on it",
+  ", as we said last time",
+];
+
+/** Deterministic pseudo-random numbers (mulberry32), so every run builds the same text. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function text(spec: Spec, seed: number): string {
+  const r = rng(seed);
+  const pick = <T>(xs: T[]): T => xs[Math.floor(r() * xs.length)]!;
   const out: string[] = [];
   for (let i = 0; i < spec.lines; i++) {
-    const speaker = i % 3 === 0 ? "Alex" : i % 3 === 1 ? "Sam" : "Priya";
-    out.push(`${speaker}: (${i + 1}) ${spec.turns[i % spec.turns.length]}.`);
+    out.push(`${pick(SPEAKERS)}: ${pick(OPENERS)}${pick(spec.turns)}${pick(CLOSERS)}.`);
   }
-  // Plant the statements well past the first part.
+  // Plant the statements well past the first part, spread through the rest.
   spec.planted.forEach((p, j) => {
-    const at = Math.floor(spec.lines * (0.55 + 0.3 * j));
-    out[at] = `Priya: ${p}.`;
+    out[Math.floor(spec.lines * (0.4 + (0.5 * j) / spec.planted.length))] = `Priya: ${p}.`;
   });
   return out.join("\n");
 }
@@ -96,7 +128,7 @@ function text(spec: Spec): string {
 /** The documents as stored files (index.md plus parts), as memory_save_document would write them. */
 export async function benchDocuments(now: Date): Promise<StoredFile[]> {
   const files: StoredFile[] = [];
-  for (const spec of SPECS) {
+  for (const [n, spec] of SPECS.entries()) {
     const dir = documentDir(spec.slug);
     const built = await buildDocument(
       dir,
@@ -109,7 +141,7 @@ export async function benchDocuments(now: Date): Promise<StoredFile[]> {
         capturedAt: now.toISOString(),
         savedBy: "bench",
       },
-      text(spec),
+      text(spec, 1000 + n),
     );
     for (const f of [built.index, ...built.parts]) files.push({ path: f.path, content: f.content, version: await gitBlobSha(f.content) });
   }

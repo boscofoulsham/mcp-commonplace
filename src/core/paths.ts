@@ -266,3 +266,15 @@ export function checkProject(project: string | undefined): string | undefined {
   }
   return project;
 }
+
+/**
+ * Stores call this in commitMany, which today only writes documents: any other path (a memory file, an eval
+ * log) is refused there, so a multi-file commit can never skip the checks the other tools run.
+ */
+export function assertDocumentChanges(paths: string[]): void {
+  for (const p of paths) {
+    if (!parseDocumentPath(p)) {
+      throw new MemoryError("INVALID_PATH", `A multi-file commit may only write document files, not "${p.replace(/[^\x20-\x7e]/g, "?").slice(0, 120)}".`);
+    }
+  }
+}

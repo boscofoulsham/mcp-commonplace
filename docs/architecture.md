@@ -38,7 +38,7 @@ sequenceDiagram
   A->>W: memory_request_upload (name, type, size, SHA-256)
   W-->>A: signed upload URL (15 min, one key, bound to the caller's GitHub id)
   SH->>W: PUT /files/upload/<token> (bytes)
-  Note over W: verify signature, expiry, allowlist, type, exact size; refuse a used key
+  Note over W: verify signature, expiry, allowlist, type, exact size, SHA-256; refuse a used or deleted key
   W->>R: put (R2 checks the SHA-256)
   A->>W: memory_complete_upload (upload_id, description, extracted text)
   W->>R: head (size, checksum)

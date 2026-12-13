@@ -29,7 +29,11 @@ const notice = z.string().min(1);
 const channelScore = z.looseObject({ rank: lineNumber, score: z.number() });
 
 const fileEntry = z.looseObject({
-  /** "memory" for fact files; "document" and "file" entries carry their own fields too (title, source_url, mime_type...). */
+  /**
+   * "memory" for fact files; "document" and "file" entries carry their own fields too (title, source_url, mime_type...).
+   * They also fill the memory-file fields (facts 0, aliases [], stale false) so every entry has the same core shape and
+   * older clients that read only those fields keep working.
+   */
   type: z.enum(["memory", "document", "file"]),
   path: z.string(),
   name: z.string(),
@@ -206,7 +210,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     end: count,
     part_chars: count,
     content: z.string(),
-    next: z.looseObject({ part: lineNumber, offset: count }).optional(),
+    next: z.looseObject({ part: lineNumber, offset: count, join: z.enum(["", "\n"]) }).optional(),
   }),
   memory_delete_document: z.looseObject({
     path: z.string(),

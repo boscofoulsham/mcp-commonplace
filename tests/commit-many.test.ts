@@ -41,6 +41,10 @@ describe("InMemoryStore.commitMany", () => {
     expect(out[0]!.version).toBe(await gitBlobSha("new"));
     expect((await store.snapshot()).files.map((f) => f.path)).toEqual(["docs/a/index.md", "docs/a/part-001.md"]);
     expect(store.commits).toEqual([{ op: "commit", path: "docs/a", info }]);
+    // Only document files: a multi-file commit cannot write a memory file or an eval log.
+    for (const path of ["profile.md", "evals/handbacks/2026-12.jsonl", "files/x.md"]) {
+      expect((await caught(store.commitMany([{ path, content: "x" }], (await store.snapshot()).head, info, "x"))).code).toBe("INVALID_PATH");
+    }
     expect((await caught(store.commitMany([{ path: "docs/a/index.md", content: "x" }], head, info, "docs/a"))).code).toBe("VERSION_CONFLICT");
     expect((await store.get("docs/a/index.md"))!.content).toBe("new");
   });
@@ -75,6 +79,7 @@ describe("FsStore.commitMany", () => {
     expect((await caught(s.commitMany([{ path: "docs/a/index.md", content: "v3" }], head, info, "docs/a"))).code).toBe("VERSION_CONFLICT");
     expect(await readFile(join(root, "docs/a/index.md"), "utf8")).toBe("v2");
     expect((await caught(s.commitMany([{ path: "../escape.md", content: "x" }], (await s.snapshot()).head, info, "x"))).code).toBe("INVALID_PATH");
+    expect((await caught(s.commitMany([{ path: "profile.md", content: "x" }], (await s.snapshot()).head, info, "x"))).code).toBe("INVALID_PATH");
   });
 
   it.skipIf(!gitAvailable())("makes one git commit for all the changes", async () => {
@@ -151,5 +156,6 @@ describe("GitHubStore.commitMany", () => {
     const unconfirmed = store(() => Response.json({ data: { createCommitOnBranch: null } }));
     expect((await caught(unconfirmed.commitMany([{ path: "docs/a/index.md", content: "x" }], "h", info, "docs/a"))).code).toBe("UPSTREAM_ERROR");
     expect((await caught(unconfirmed.commitMany([{ path: "../x.md", content: "x" }], "h", info, "x"))).code).toBe("INVALID_PATH");
+    expect((await caught(unconfirmed.commitMany([{ path: "preferences.md", content: "x" }], "h", info, "x"))).code).toBe("INVALID_PATH");
   });
 });

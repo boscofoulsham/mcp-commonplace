@@ -10,6 +10,7 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
+import { assertDocumentChanges } from "../core/paths.ts";
 import { MemoryError, type CommitInfo, type FileChange, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
 import { gitBlobSha } from "./memory.ts";
@@ -90,6 +91,7 @@ export class FsStore implements MemoryStore {
   /** Applies every change, then one commit (with gitCommit), if the directory's head is still expectedHead. */
   commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
     return this.exclusive(async () => {
+      assertDocumentChanges(changes.map((c) => c.path));
       const head = (await this.snapshot()).head;
       if (head !== expectedHead) {
         throw new MemoryError("VERSION_CONFLICT", "The memory directory changed since it was read", { details: { current: head } });

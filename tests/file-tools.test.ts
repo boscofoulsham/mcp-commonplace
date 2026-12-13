@@ -160,6 +160,8 @@ describe("signed URL scope and expiry at the HTTP routes", () => {
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({ error: "sha256_mismatch" });
     expect(env.files.blobs.size).toBe(0);
+    // The Worker hashed the bytes itself and never asked storage to keep them.
+    expect(env.files.blobs.ops.some((o) => o.op === "put")).toBe(false);
   });
 
   it("refuses a URL with an edited token, another server's key, the wrong method or a query", async () => {
@@ -210,6 +212,73 @@ describe("storage failures at the HTTP routes", () => {
     const res = await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: "storage_error" });
+  });
+});
+
+describe("uploads racing", () => {
+  /** A PUT whose body the test releases later, to hold an upload open. */
+  function heldPut(env: Awaited<ReturnType<typeof setup>>, url: string, bytes: Uint8Array) {
+    let release!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 4));
+        release = () => {
+          controller.enqueue(bytes.subarray(4));
+          controller.close();
+        };
+      },
+    });
+    const req = new Request(url, { method: "PUT", body, headers: { "Content-Type": PDF }, duplex: "half" } as RequestInit);
+    const res = handleFileRequest(req, routeDeps(env.files, { now: env.clock.get }));
+    return { res, release: () => release() };
+  }
+
+  it("refuses a second upload to the same URL while the first is still arriving", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    const first = heldPut(env, String(req.data.upload_url), bytes);
+    await new Promise((r) => setTimeout(r, 10));
+    const second = await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ error: "upload_in_progress" });
+    first.release();
+    expect((await first.res).status).toBe(201);
+  });
+
+  it("undoes an upload that lands while the file is being deleted, and never serves a deleted file", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    await store(env, bytes, PDF, "deck.pdf");
+    const got = await call(env.ctx, "memory_get_file", { slug: "deck" });
+    const meta = (await env.store.get("files/deck.md"))!;
+    const key = meta.content.match(/r2_key: (\S+)/)![1]!;
+    // Simulate the race: the marker exists but a PUT got its bytes back in (as if it passed its first check earlier).
+    await call(env.ctx, "memory_delete_file", { slug: "deck", version: meta.version });
+    env.files.blobs.seed(key, bytes, PDF);
+    const dl = await handleFileRequest(new Request(String(got.data.download_url)), routeDeps(env.files, { now: env.clock.get }));
+    expect(dl.status).toBe(404);
+  });
+
+  it("removes bytes it just stored when the file's deletion marker appeared during the upload", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    const blobs = env.files.blobs;
+    const realHead = blobs.head.bind(blobs);
+    let markerChecks = 0;
+    // The marker is absent at the first check and present after the write, as when a delete runs in between.
+    blobs.head = async (key) => (key.endsWith(".deleted") ? (++markerChecks === 1 ? null : { key, size: 0 }) : realHead(key));
+    const res = await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
+    expect(res.status).toBe(410);
+    expect(blobs.size).toBe(0);
+  });
+
+  it("checks the file name for private data before signing an upload URL", async () => {
+    const env = await setup();
+    const name = `deploy-${"ghp_" + "Ab3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6".slice(0, 36)}.pdf`;
+    const err = await refusal(env.ctx, "memory_request_upload", await fileArgs(name, pdfBytes(), PDF));
+    expect(err.code).toBe("PRIVACY_REFUSED");
   });
 });
 
@@ -273,6 +342,29 @@ describe("memory_complete_upload checks", () => {
     expect(await env.store.get("files/statement.md")).toBeNull();
     const ok = await call(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Statement", extracted_text: "Paid with a card (number removed)." });
     expect(ok.data.privacy_scan).toBe("extracted_text");
+  });
+});
+
+describe("privacy filter and server-written values", () => {
+  it("stores a harmless file whose own SHA-256 holds a Luhn-valid digit run", async () => {
+    const env = await setup();
+    const { assertNoPrivateData } = await import("../src/core/privacy.ts");
+    const trips = (hex: string): boolean => {
+      try {
+        assertNoPrivateData(`sha256: ${hex}`, { path: "x" });
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    let bytes: Uint8Array = new Uint8Array();
+    for (let k = 0; k < 100_000; k++) {
+      bytes = new TextEncoder().encode(`%PDF-1.7 harmless ${k}`);
+      if (trips(await sha256Hex(bytes))) break;
+    }
+    expect(trips(await sha256Hex(bytes))).toBe(true);
+    const done = await store(env, bytes, PDF, "harmless.pdf");
+    expect(done.data.sha256).toBe(await sha256Hex(bytes));
   });
 });
 

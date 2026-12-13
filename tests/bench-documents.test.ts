@@ -22,7 +22,7 @@ describe("documents suite", () => {
     const res = await runDocuments(data.snapshot, files, data.retrieval, queries, ["test"], BENCH_NOW);
     expect(res.documents.count).toBe(3);
     expect(res.facts.test!.retention!).toBeGreaterThanOrEqual(0.95);
-    expect(res.docQueries.recall5).toBeGreaterThanOrEqual(0.83);
+    expect(res.docQueries.recall5).toBeGreaterThanOrEqual(0.9);
     expect(res.docQueries.alone).toBe(0);
     expect(res.topicQueries.recall5!).toBeGreaterThanOrEqual(0.75);
     expect(res.topicQueries.recall5!).toBeGreaterThan(res.topicQueries.recall5Uncapped!);

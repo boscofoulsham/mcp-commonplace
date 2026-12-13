@@ -77,20 +77,20 @@ Saved documents (`memory_save_document`) are searched with memory facts, and a l
 - **Questions about a document** (`bench/queries/documents.jsonl`, `d-` ids): is the right document in the top 5?
 - **Topic questions** (`t-` ids): a memory file answers them while the documents talk about the topic at length. Is a line of that file in the top 5?
 
-Each is measured with `memory_search`'s cap of 3 hits per document and without it. The first local run (13 December 2026, `node bench/run.ts --suite documents --split all --no-embed`):
+Each is measured with `memory_search`'s cap of 3 hits per document and without it. A local run on 13 December 2026 (`node bench/run.ts --suite documents --split all --no-embed`):
 
-3 long synthetic documents (13 files) on the corpus's own topics are added to the snapshot. Lexical search, as a Worker without the AI bindings serves it. "Capped" is memory_search as shipped (at most 3 hits per document); "uncapped" is the same search without the cap.
+3 long synthetic documents (16 files) on the corpus's own topics are added to the snapshot. Lexical search, as a Worker without the AI bindings serves it. "Capped" is memory_search as shipped (at most 3 hits per document); "uncapped" is the same search without the cap.
 
 | Split | Queries | Fact recall@5 alone | With documents, capped | With documents, uncapped | Kept, capped | Kept, uncapped |
 | --- | --- | --- | --- | --- | --- | --- |
-| dev | 36 | 0.528 | 0.556 | 0.556 | 1.053 | 1.053 |
+| dev | 36 | 0.528 | 0.500 | 0.500 | 0.947 | 0.947 |
 | test | 81 | 0.660 | 0.642 | 0.642 | 0.972 | 0.972 |
 
-Questions about a document (6): recall@5 0.000 without the documents, 1.000 with them capped, 1.000 uncapped.
+Questions about a document (12): recall@5 0.000 without the documents, 1.000 with them capped, 1.000 uncapped.
 
-Topic questions a memory file answers while the documents discuss the same topic (8): recall@5 1.000 without the documents, 0.875 with them capped, 0.625 uncapped. Missed when capped: t-007.
+Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 0.833 with them capped, 0.500 uncapped. Missed when capped: t-007, t-012.
 
-The cap is what keeps topic facts visible: 0.875 with it, 0.625 without. One topic question (t-007, Wellway buyer feedback) still loses its fact to the buyer-call transcript. The documents are generated from a few repeated sentences, which makes them easier to tell apart from facts than real transcripts would be.
+The cap is what keeps topic facts visible: 0.833 with it, 0.500 without. Two topic questions (t-007, Wellway buyer feedback; t-012, Sleep Coach clinical sign-off) still lose their fact to a document. The documents are generated from a handful of sentences per topic, varied by speaker, opener and closing phrase; real transcripts are more varied, so treat these as a regression guard, not a forecast. Dense and hybrid search are not measured here: the suite would need the documents embedded, which the run that added it could not download a model for.
 
 ## Thresholds and CI
 
@@ -117,7 +117,7 @@ It prints exactly that one line on stdout (progress and errors go to stderr, err
 - `hybrid+rerank` is measured with the local int8 copy of the reranker. Workers AI's unquantised model was measured once, on the test split only, by the live check (bench/results/live-check.json); the dev split, where the decision to leave rerank off was made, was not run live.
 - Consolidation has no dev/test split of its own; its thresholds were tuned on slice A and the held-out columns report slice B.
 - The privacy cases are synthetic. A high recall here does not mean every real secret is caught.
-- The documents suite runs lexical search only. Its documents are not in `bench/results/latest.json` yet, because that file comes from a full run with the models, which needs network access the run that added the suite did not have; CI's Benchmark job runs the suite on every pull request.
+- The documents suite runs lexical search only, and its numbers are not in `bench/results/latest.json` or `latest.md` yet: those come from a full run with the models, which needs network access the run that added the suite did not have. CI's Benchmark job runs the suite, with its floors, on every pull request.
 
 ## Latest results
 

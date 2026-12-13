@@ -1,4 +1,5 @@
 // In-memory MemoryStore for tests and demos. Versions are content hashes, like Git blob SHAs.
+import { assertDocumentChanges } from "../core/paths.ts";
 import { MemoryError, type CommitInfo, type FileChange, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 
 async function sha1Hex(text: string): Promise<string> {
@@ -77,6 +78,7 @@ export class InMemoryStore implements MemoryStore {
   }
 
   async commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
+    assertDocumentChanges(changes.map((c) => c.path));
     const head = (await this.snapshot()).head;
     if (head !== expectedHead) {
       throw new MemoryError("VERSION_CONFLICT", "The memory changed since it was read", { details: { current: head } });

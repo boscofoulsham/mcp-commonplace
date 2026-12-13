@@ -7,9 +7,10 @@
 // character boundary and the part is marked `continues: true`, so joining the parts gives back the
 // exact text that was saved.
 //
-// The store writes one file per commit, so a re-save is not atomic. Every file of one save carries
-// the same `snapshot` id and index.md is written last: a reader that finds a part from another
-// snapshot knows a save is in progress (or failed half-way) and says so instead of mixing versions.
+// A save is one commit where the store supports it (MemoryStore.commitMany: GitHub, filesystem, in
+// memory). For a store that writes one file per commit, every file of one save carries the same
+// `snapshot` id and index.md is written last: a reader that finds a part from another snapshot knows a
+// save is in progress (or stopped half-way) and says so instead of mixing versions.
 import YAML from "yaml";
 import { asString, parseFrontmatterAndBody } from "./format.ts";
 import { documentFile, MAX_DOCUMENT_PARTS, parseDocumentPath } from "./paths.ts";
@@ -20,9 +21,10 @@ export const SOURCE_TYPES = ["gdoc", "pdf", "transcript", "web", "other"] as con
 export type SourceType = (typeof SOURCE_TYPES)[number];
 
 /**
- * Largest document text, in UTF-8 bytes (about 16 parts). Each part is one GitHub commit and one
- * Worker subrequest, and the privacy filter scans every line, so this keeps a save well inside the
- * Worker's subrequest and CPU limits. Longer sources are better saved as several documents.
+ * Largest document text, in UTF-8 bytes (about 16 parts). The GitHub mutation carries it all as base64 in
+ * one request, and the privacy filter and chunker read every line: saving 1 MB took about 205 ms of CPU in
+ * Node (README, Limits), over the Workers free plan's 10 ms but far inside the paid plan's 30 s. Longer
+ * sources are better saved as several documents.
  */
 export const MAX_DOCUMENT_BYTES = 1_000_000;
 export const MAX_TITLE_CHARS = 200;

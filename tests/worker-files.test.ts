@@ -74,6 +74,8 @@ describe("fileDepsFromEnv", () => {
     const b = bucket() as unknown as R2Bucket;
     expect(fileDepsFromEnv({ FILES: b }, RESOURCE, "1001").problem).toContain("FILE_URL_SECRET");
     expect(fileDepsFromEnv({ FILES: b, FILE_URL_SECRET: "x".repeat(MIN_URL_SECRET_CHARS - 1) }, RESOURCE, "1001").problem).toContain(String(MIN_URL_SECRET_CHARS));
+    expect(fileDepsFromEnv({ FILES: b, FILE_URL_SECRET: "<paste-a-random-value-here-at-least-32>" }, RESOURCE, "1001").problem).toContain("placeholder");
+    expect(fileDepsFromEnv({ FILES: b, FILE_URL_SECRET: "ab".repeat(20) }, RESOURCE, "1001").problem).toContain("not random");
     const ok = fileDepsFromEnv({ FILES: b, FILE_URL_SECRET: TEST_URL_SECRET }, RESOURCE, "1001");
     expect(ok.files).toMatchObject({ baseUrl: ORIGIN, principal: "1001", urlSecret: TEST_URL_SECRET });
     expect(ok.problem).toBeUndefined();

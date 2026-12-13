@@ -25,7 +25,7 @@ import {
   type TokenProblem,
 } from "./files.ts";
 import { checkProject, fileMetaPath, isSlug, parseFileMetaPath, slugify } from "./paths.ts";
-import { assertNoPrivateData } from "./privacy.ts";
+import { assertNoPrivateData, assertNoPrivateFields } from "./privacy.ts";
 import { byteLength, commitInfo, defineTool, errorCode, notifyWrite, RO, truncate } from "./tool-kit.ts";
 import { DATA_NOTICE, LIMITS, MemoryError, type FileDeps, type ToolContext } from "./types.ts";
 
@@ -176,6 +176,8 @@ export const memoryRequestUpload = defineTool({
   run: async (ctx, input) => {
     const files = filesOf(ctx);
     const filename = oneLine(input.filename, "filename", 200);
+    // The name travels in the signed URL and ends up in the metadata: check it now, not only at completion.
+    assertNoPrivateFields({ filename }, { path: "files/upload" });
     const mime = checkMime(input.mime_type);
     const sha256 = checkSha256(input.sha256);
     const project = checkProject(input.project);
@@ -329,8 +331,10 @@ export const memoryCompleteUpload = defineTool({
       },
       extracted,
     );
-    // Same filter as memory files, over the whole metadata file (frontmatter included). On refusal the bytes stay, so the call can be retried with redacted text.
-    assertNoPrivateData(content, { path });
+    // Same filter as memory files over everything the caller supplied (the extracted text was checked above), but not
+    // over the values the server writes (sha256, r2_key), whose hex digits can look like a card number to the Luhn
+    // check. On refusal the bytes stay, so the call can be retried with redacted text.
+    assertNoPrivateFields({ title, description, source, filename: c.filename }, { path });
     let saved;
     try {
       saved = await ctx.store.put(path, content, null, commitInfo("memory_complete_upload", ctx));
@@ -442,10 +446,11 @@ export const memoryDeleteFile = defineTool({
     await notifyWrite(ctx, path, null);
     let bytesDeleted = true;
     try {
-      await files.blobs.delete(meta.key);
-      // The upload URL that stored these bytes may still be valid; the marker stops it storing them again.
+      // Marker first: the upload URL that stored these bytes may still be valid, and the upload route refuses
+      // (or undoes) a write once the marker is there, so the bytes cannot come back after this delete.
       const empty = new Uint8Array();
       await files.blobs.put(tombstoneKey(meta.key), empty, { contentType: "text/plain", sha256: await sha256Hex(empty) });
+      await files.blobs.delete(meta.key);
     } catch {
       bytesDeleted = false;
     }
