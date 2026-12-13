@@ -9,7 +9,7 @@
 // of the user who asked for it. The Worker re-checks that id against ALLOWED_GITHUB_IDS on every
 // use, so removing someone cuts off their URLs at once, and the bucket itself is never public.
 import YAML from "yaml";
-import { parseFrontmatterAndBody } from "./format.ts";
+import { asString, parseFrontmatterAndBody } from "./format.ts";
 import { fileMetaPath, parseFileMetaPath } from "./paths.ts";
 import { LIMITS, MemoryError, type StoredFile } from "./types.ts";
 
@@ -156,7 +156,8 @@ export async function verifyToken<O extends Claims["op"]>(
   const [body, sig, extra] = token.split(".");
   if (!body || !sig || extra !== undefined) return { ok: false, problem: "malformed" };
   const given = fromB64url(sig);
-  if (!given) return { ok: false, problem: "malformed" };
+  // Only the canonical spelling: base64url's last character has spare bits, and a token should have one form.
+  if (!given || b64url(given) !== sig) return { ok: false, problem: "malformed" };
   if (!sameBytes(given, await hmac(secret, body))) return { ok: false, problem: "bad_signature" };
   let claims: Claims;
   try {
@@ -182,12 +183,26 @@ export function blobKey(slug: string, project: string | undefined): string {
   return `${fileMetaPath(slug, project).slice(0, -3)}/${hex}`;
 }
 
-/** A file name safe for a Content-Disposition header: plain ASCII, no quotes or path separators. */
+/**
+ * A file name safe for a Content-Disposition header (plain ASCII, no quotes or path separators) whose extension
+ * always comes from the MIME type, so "notes.html" stored as text/plain downloads as "notes.txt".
+ */
 export function safeFilename(name: string, mime: string): string {
   const ext = ALLOWED_MIME_TYPES[mime] ?? "bin";
-  const base = name.replace(/[^A-Za-z0-9._ -]+/g, "_").replace(/\.{2,}/g, ".").replace(/^[.\s]+/, "").slice(0, 100).trim();
-  if (!base) return `file.${ext}`;
-  return /\.[A-Za-z0-9]{1,8}$/.test(base) ? base : `${base}.${ext}`;
+  const stem = name.replace(/\.[A-Za-z0-9]{1,8}$/, "");
+  const base = stem.replace(/[^A-Za-z0-9._ -]+/g, "_").replace(/\.{2,}/g, ".").replace(/^[.\s]+/, "").replace(/[.\s]+$/, "").slice(0, 100).trim();
+  return `${base || "file"}.${ext}`;
+}
+
+/** Marker stored beside a deleted file's key, so its upload URL cannot store it again while still valid. */
+export function tombstoneKey(key: string): string {
+  return `${key}.deleted`;
+}
+
+/** True when `key` is a storage key this server made for that slug and project (see blobKey). */
+export function keyBelongsTo(key: string, slug: string, project: string | undefined): boolean {
+  const prefix = `${fileMetaPath(slug, project).slice(0, -3)}/`;
+  return key.startsWith(prefix) && /^[0-9a-f]{32}$/.test(key.slice(prefix.length));
 }
 
 // ---------------------------------------------------------------------------
@@ -247,10 +262,6 @@ export function buildFileMeta(f: FileFields, extractedText: string): string {
 /** Most bytes of extracted text a metadata file can hold, leaving room for the frontmatter. */
 export const MAX_EXTRACTED_TEXT_BYTES = LIMITS.maxFileBytes - 4096;
 
-function str(v: unknown): string {
-  return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
-}
-
 export function readFileMeta(file: StoredFile): FileMeta | null {
   const where = parseFileMetaPath(file.path);
   if (!where) return null;
@@ -261,16 +272,16 @@ export function readFileMeta(file: StoredFile): FileMeta | null {
     ...(where.project ? { project: where.project } : {}),
     version: file.version,
     slug: where.slug,
-    title: str(x.title) || fm.name || where.slug,
+    title: asString(x.title) || fm.name || where.slug,
     description: fm.description,
-    filename: str(x.filename),
-    mime: str(x.mime_type),
+    filename: asString(x.filename),
+    mime: asString(x.mime_type),
     size: typeof x.size === "number" ? x.size : 0,
-    sha256: str(x.sha256),
-    key: str(x.r2_key),
-    ...(str(x.source) ? { source: str(x.source) } : {}),
-    capturedAt: str(x.captured_at),
-    savedBy: str(x.saved_by),
+    sha256: asString(x.sha256),
+    key: asString(x.r2_key),
+    ...(asString(x.source) ? { source: asString(x.source) } : {}),
+    capturedAt: asString(x.captured_at),
+    savedBy: asString(x.saved_by),
     privacyScan: x.privacy_scan === "extracted_text" ? "extracted_text" : "none",
     extractedText: body,
   };

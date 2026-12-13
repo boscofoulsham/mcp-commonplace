@@ -8,6 +8,7 @@ import {
   documentBody,
   listDocuments,
   MAX_DESCRIPTION_CHARS,
+  assertDocumentSize,
   MAX_DOCUMENT_BYTES,
   MAX_TITLE_CHARS,
   normaliseDocumentText,
@@ -18,7 +19,7 @@ import {
 } from "./documents.ts";
 import { checkProject, documentDir, documentFile, isSlug, MAX_DOCUMENT_PARTS, parseDocumentPath, slugify } from "./paths.ts";
 import { assertNoPrivateData } from "./privacy.ts";
-import { byteLength, commitInfo, defineTool, errorCode, notifyWrite } from "./tool-kit.ts";
+import { commitInfo, defineTool, errorCode, notifyWrite } from "./tool-kit.ts";
 import { DATA_NOTICE, MemoryError, type StoredFile } from "./types.ts";
 
 /** Characters of document text per memory_read_document call, below the result limit with room for the header. */
@@ -50,6 +51,7 @@ const SaveInput = z.object({
   source_type: z.enum(SOURCE_TYPES).describe("gdoc (Google Doc export), pdf (text extracted from a PDF), transcript (call or meeting), web (a web page) or other."),
   text: z
     .string()
+    .min(1)
     .max(MAX_DOCUMENT_BYTES)
     .describe(`The full plain text or Markdown, up to ${MAX_DOCUMENT_BYTES} bytes. You do the extraction: export the Doc as text, run pdftotext, and so on.`),
   slug: z.string().max(64).optional().describe("Optional folder name; by default it comes from the title."),
@@ -136,6 +138,16 @@ function partsIn(files: StoredFile[], dir: string): Map<number, StoredFile> {
   return out;
 }
 
+/** True when a stored document is complete: every part its index names, from the index's snapshot, and no others. */
+function isWhole(meta: DocumentMeta, parts: Map<number, StoredFile>): boolean {
+  if (parts.size !== meta.parts) return false;
+  for (let n = 1; n <= meta.parts; n++) {
+    const f = parts.get(n);
+    if (!f || documentBody(f).snapshot !== meta.snapshot) return false;
+  }
+  return true;
+}
+
 /** Re-throws a store conflict with a hint to save again: a save is a whole-document operation. */
 function saveConflict(err: unknown, path: string): never {
   const code = errorCode(err);
@@ -173,12 +185,8 @@ export const memorySaveDocument = defineTool({
       throw new MemoryError("INVALID_PATH", "That slug is not valid.", { hint: "A slug is lowercase letters, digits and hyphens; or omit it to use the title." });
     }
     const text = normaliseDocumentText(input.text);
-    if (byteLength(text) > MAX_DOCUMENT_BYTES) {
-      throw new MemoryError("TOO_LARGE", `The text is ${byteLength(text)} bytes; one document holds at most ${MAX_DOCUMENT_BYTES}.`, {
-        hint: "Save it as several documents (for example one per chapter or per call).",
-        details: { bytes: byteLength(text), limit: MAX_DOCUMENT_BYTES },
-      });
-    }
+    if (text.trim() === "") throw new MemoryError("INVALID_FORMAT", "The text is empty.", { hint: "Pass the document's text." });
+    assertDocumentSize(text);
     const snap = await ctx.store.snapshot();
     const docs = listDocuments(snap.files).filter((m) => (m.project ?? undefined) === project);
     const existing = docs.find((m) => m.sourceUrl === sourceUrl);
@@ -219,8 +227,18 @@ export const memorySaveDocument = defineTool({
       capturedAt: ctx.now().toISOString(),
       savedBy: ctx.actor.client,
     }, text);
+    const oldParts = partsIn(snap.files, dir);
 
-    if (existing && existing.sha256 === built.sha256 && existing.title === title && existing.description === description && existing.sourceType === input.source_type) {
+    // Unchanged only if the stored copy is whole: every part from the index's snapshot and no leftovers. Otherwise
+    // this save rewrites it, which is how an interrupted save gets repaired.
+    if (
+      existing &&
+      existing.sha256 === built.sha256 &&
+      existing.title === title &&
+      existing.description === description &&
+      existing.sourceType === input.source_type &&
+      isWhole(existing, oldParts)
+    ) {
       return {
         text: `Unchanged: ${existing.path} already holds this text (captured ${existing.capturedAt}).`,
         data: { ...metaData(existing), replaced: false, unchanged: true },
@@ -230,31 +248,45 @@ export const memorySaveDocument = defineTool({
     // Defence in depth: the stored files (frontmatter included) pass the same filter as memory files.
     for (const f of [...built.parts, built.index]) assertNoPrivateData(f.content, { path: f.path });
 
-    const byPath = new Map(snap.files.map((f) => [f.path, f]));
+    const leftover = [...oldParts].filter(([n]) => n > built.parts.length).map(([, f]) => f);
     const info = commitInfo("memory_save_document", ctx);
-    const write = async (path: string, content: string): Promise<StoredFile> => {
-      const current = byPath.get(path);
-      if (current && current.content === content) return current;
-      try {
-        const saved = await ctx.store.put(path, content, current ? current.version : null, info);
-        await notifyWrite(ctx, path, saved);
-        return saved;
-      } catch (err) {
-        return saveConflict(err, path);
-      }
-    };
-    // Parts first, index last: index.md names the snapshot, so readers never mix two saves.
-    for (const p of built.parts) await write(p.path, p.content);
-    const index = await write(built.index.path, built.index.content);
-    // Parts the new save no longer has.
-    const leftover = [...partsIn(snap.files, dir)].filter(([n]) => n > built.parts.length);
+    let index: StoredFile;
     const cleanupFailed: string[] = [];
-    for (const [, f] of leftover) {
+    if (ctx.store.commitMany && snap.head) {
+      // One commit for every part, the index and the removals: a save is all or nothing.
+      const changes = [...built.parts, built.index].map((f) => ({ path: f.path, content: f.content }));
+      let saved: StoredFile[];
       try {
-        await ctx.store.delete(f.path, f.version, info);
-        await notifyWrite(ctx, f.path, null);
-      } catch {
-        cleanupFailed.push(f.path);
+        saved = await ctx.store.commitMany([...changes, ...leftover.map((f) => ({ path: f.path, content: null }))], snap.head, info, dir);
+      } catch (err) {
+        return saveConflict(err, dir);
+      }
+      for (const f of saved) await notifyWrite(ctx, f.path, f);
+      for (const f of leftover) await notifyWrite(ctx, f.path, null);
+      index = saved.find((f) => f.path === built.index.path)!;
+    } else {
+      // One commit per file: parts first and index.md last, so readers never mix two saves (see documents.ts).
+      const byPath = new Map(snap.files.map((f) => [f.path, f]));
+      const write = async (path: string, content: string): Promise<StoredFile> => {
+        const current = byPath.get(path);
+        if (current && current.content === content) return current;
+        try {
+          const saved = await ctx.store.put(path, content, current ? current.version : null, info);
+          await notifyWrite(ctx, path, saved);
+          return saved;
+        } catch (err) {
+          return saveConflict(err, path);
+        }
+      };
+      for (const p of built.parts) await write(p.path, p.content);
+      index = await write(built.index.path, built.index.content);
+      for (const f of leftover) {
+        try {
+          await ctx.store.delete(f.path, f.version, info);
+          await notifyWrite(ctx, f.path, null);
+        } catch {
+          cleanupFailed.push(f.path);
+        }
       }
     }
 
@@ -263,7 +295,7 @@ export const memorySaveDocument = defineTool({
     const lines = [
       `${existing ? "Replaced" : "Saved"} ${index.path} (version ${index.version}): "${title}", ${built.bytes} bytes in ${where}.`,
       ...(existing ? [`The earlier snapshot (captured ${existing.capturedAt}) stays in Git history.`] : []),
-      ...(cleanupFailed.length > 0 ? [`Could not remove ${cleanupFailed.length} old part file(s); search ignores them, and saving again retries.`] : []),
+      ...(cleanupFailed.length > 0 ? [`Could not remove ${cleanupFailed.length} old part file(s); search ignores them, and the next save of this document removes them.`] : []),
     ];
     return {
       text: lines.join("\n"),
@@ -381,23 +413,35 @@ export const memoryDeleteDocument = defineTool({
       });
     }
     const info = commitInfo("memory_delete_document", ctx);
-    // Parts first, index last: an interrupted delete leaves an index whose missing parts are reported, and deleting again finishes it.
     const parts = [...partsIn(snap.files, dir).values()];
-    for (const f of parts) {
+    if (ctx.store.commitMany && snap.head && snap.files.some((f) => f.path === indexPath && f.version === input.version)) {
       try {
-        await ctx.store.delete(f.path, f.version, info);
+        await ctx.store.commitMany([...parts, index].map((f) => ({ path: f.path, content: null })), snap.head, info, dir);
       } catch (err) {
-        if (errorCode(err) !== "NOT_FOUND") throw err;
+        if (errorCode(err) === "VERSION_CONFLICT") {
+          throw new MemoryError("VERSION_CONFLICT", `${dir} changed while it was being deleted.`, { hint: "Read the document again and retry with its version.", details: { path: indexPath } });
+        }
+        throw err;
       }
-      await notifyWrite(ctx, f.path, null);
+      for (const f of [...parts, index]) await notifyWrite(ctx, f.path, null);
+    } else {
+      // Parts first, index last: an interrupted delete leaves an index whose missing parts are reported, and deleting again finishes it.
+      for (const f of parts) {
+        try {
+          await ctx.store.delete(f.path, f.version, info);
+        } catch (err) {
+          if (errorCode(err) !== "NOT_FOUND") throw err;
+        }
+        await notifyWrite(ctx, f.path, null);
+      }
+      try {
+        await ctx.store.delete(indexPath, input.version, info);
+      } catch (err) {
+        if (errorCode(err) === "NOT_FOUND") throw missing(dir);
+        throw err;
+      }
+      await notifyWrite(ctx, indexPath, null);
     }
-    try {
-      await ctx.store.delete(indexPath, input.version, info);
-    } catch (err) {
-      if (errorCode(err) === "NOT_FOUND") throw missing(dir);
-      throw err;
-    }
-    await notifyWrite(ctx, indexPath, null);
     return {
       text: `Deleted ${dir} (${parts.length} part file${parts.length === 1 ? "" : "s"} and index.md).`,
       data: { path: indexPath, deleted: true, parts_deleted: parts.length },

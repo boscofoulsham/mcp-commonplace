@@ -11,8 +11,8 @@ import { handleFileRequest } from "../src/worker/files.ts";
 const NOW = new Date("2026-12-13T10:00:00Z");
 const ORIGIN = "https://mcp-commonplace.example.workers.dev";
 const blobs = new InMemoryBlobStore();
-// A demo-only signing key; a real server reads FILE_URL_SECRET.
-const urlSecret = "demo-only-signing-key-not-a-real-secret";
+// A throwaway signing key for this run; a real server reads FILE_URL_SECRET.
+const urlSecret = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const ctx: ToolContext = {
   store: new InMemoryStore(),
   actor: { client: "claude-work", user: "alex" },

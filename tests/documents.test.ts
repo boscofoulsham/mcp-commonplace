@@ -11,11 +11,12 @@ import {
   normaliseDocumentText,
   readDocumentMeta,
   splitText,
-  utf8Bytes,
   type DocumentFields,
 } from "../src/core/documents.ts";
 import { documentDir, entryKind, isMemoryPath, normalisePath, parseDocumentPath, parseFileMetaPath, slugify } from "../src/core/paths.ts";
 import { LIMITS, MemoryError } from "../src/core/types.ts";
+
+const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length;
 
 const FIELDS: DocumentFields = {
   slug: "launch-brief",

@@ -13,9 +13,11 @@ import {
   DOWNLOAD_URL_TTL_SECONDS,
   MAX_EXTRACTED_TEXT_BYTES,
   MAX_FILE_BYTES,
+  keyBelongsTo,
   readFileMeta,
   safeFilename,
   signToken,
+  tombstoneKey,
   UNSCANNED_NOTE,
   UPLOAD_URL_TTL_SECONDS,
   verifyToken,
@@ -101,6 +103,19 @@ async function storedSha256(files: FileDeps, key: string, reported: string | und
   if (!got) return null;
   const bytes = new Uint8Array(await new Response(got.body).arrayBuffer());
   return sha256Hex(bytes);
+}
+
+/**
+ * A metadata file's r2_key must be one this server made for that file's slug, so a hand-edited or copied
+ * metadata file cannot hand out, or delete, another file's bytes.
+ */
+function assertOwnKey(meta: FileMeta): void {
+  if (!keyBelongsTo(meta.key, meta.slug, meta.project)) {
+    throw new MemoryError("INVALID_FORMAT", `${meta.path} names a storage key that does not belong to it.`, {
+      hint: "The metadata file was edited by hand. Restore it from Git history, or delete it.",
+      details: { path: meta.path },
+    });
+  }
 }
 
 const pathRef = {
@@ -256,6 +271,8 @@ export const memoryCompleteUpload = defineTool({
       });
     }
     const path = fileMetaPath(c.slug, c.project);
+    // Scan the extracted text on its own first, so a refusal names lines of the caller's text.
+    if (extracted) assertNoPrivateData(extracted, { path });
 
     // A second call for an upload that already completed returns the stored file.
     const existing = await ctx.store.get(path);
@@ -270,6 +287,11 @@ export const memoryCompleteUpload = defineTool({
       });
     }
 
+    if (await files.blobs.head(tombstoneKey(c.key))) {
+      throw new MemoryError("FORBIDDEN", "This upload was stored and then deleted; its upload_id cannot store it again.", {
+        hint: "Request a new upload with memory_request_upload if you want the file back.",
+      });
+    }
     const head = await files.blobs.head(c.key);
     if (!head) {
       throw new MemoryError("NOT_FOUND", "The file's bytes have not been uploaded yet.", {
@@ -307,13 +329,19 @@ export const memoryCompleteUpload = defineTool({
       },
       extracted,
     );
-    // Same filter as memory files, over the frontmatter and the extracted text. On refusal the bytes stay, so the call can be retried with redacted text.
+    // Same filter as memory files, over the whole metadata file (frontmatter included). On refusal the bytes stay, so the call can be retried with redacted text.
     assertNoPrivateData(content, { path });
     let saved;
     try {
       saved = await ctx.store.put(path, content, null, commitInfo("memory_complete_upload", ctx));
     } catch (err) {
       if (errorCode(err) === "ALREADY_EXISTS") {
+        // Two calls for the same upload raced: the other one stored it.
+        const raced = await ctx.store.get(path);
+        const meta = raced ? readFileMeta(raced) : null;
+        if (meta && meta.key === c.key) {
+          return { text: `${path} is already stored (version ${meta.version}).`, data: { ...metaData(meta), already_completed: true } };
+        }
         throw new MemoryError("ALREADY_EXISTS", `${path} was created by another upload in the meantime.`, { hint: "Request a new upload and upload again.", details: { path } });
       }
       throw err;
@@ -344,6 +372,7 @@ export const memoryGetFile = defineTool({
     if (!meta) {
       throw new MemoryError("NOT_FOUND", `${path} does not exist.`, { hint: 'memory_list shows every stored file (type "file").', details: { path } });
     }
+    assertOwnKey(meta);
     const exp = nowSeconds(ctx) + DOWNLOAD_URL_TTL_SECONDS;
     const name = safeFilename(meta.filename || meta.slug, meta.mime);
     const token = await signToken(files.urlSecret, { v: 1, op: "get", key: meta.key, gid: files.principal, exp, mime: meta.mime, filename: name });
@@ -392,6 +421,7 @@ export const memoryDeleteFile = defineTool({
     const file = await ctx.store.get(path);
     const meta = file ? readFileMeta(file) : null;
     if (!file || !meta) throw new MemoryError("NOT_FOUND", `${path} does not exist.`, { details: { path } });
+    assertOwnKey(meta);
     if (file.version !== input.version) {
       throw new MemoryError("VERSION_CONFLICT", `${path} has changed since you read it.`, {
         hint: "Read it again with memory_get_file and pass the new version.",
@@ -412,7 +442,10 @@ export const memoryDeleteFile = defineTool({
     await notifyWrite(ctx, path, null);
     let bytesDeleted = true;
     try {
-      if (meta.key) await files.blobs.delete(meta.key);
+      await files.blobs.delete(meta.key);
+      // The upload URL that stored these bytes may still be valid; the marker stops it storing them again.
+      const empty = new Uint8Array();
+      await files.blobs.put(tombstoneKey(meta.key), empty, { contentType: "text/plain", sha256: await sha256Hex(empty) });
     } catch {
       bytesDeleted = false;
     }

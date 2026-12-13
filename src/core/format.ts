@@ -28,7 +28,8 @@ export function emptyFrontmatter(): Frontmatter {
   return { name: "", description: "", aliases: [], sources: [], extra: {} };
 }
 
-function asString(v: unknown): string {
+/** A frontmatter value as text: strings as they are, numbers and booleans in decimal, dates as YYYY-MM-DD, anything else "". */
+export function asString(v: unknown): string {
   if (v === null || v === undefined) return "";
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   if (typeof v === "string") return v;

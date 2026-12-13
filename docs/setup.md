@@ -156,7 +156,7 @@ Saved documents (`memory_save_document`) need nothing extra: they live in the me
 
 4. Deploy: `npx wrangler deploy -c wrangler.local.toml`.
 
-5. Check it: ask an agent to store a small PDF ("store this file in commonplace"). It calls `memory_request_upload`, runs the `curl` PUT it is given, then `memory_complete_upload`; `memory_list` then shows the file with type `file`. A `curl -i https://<worker>/files/upload/x` should answer `404` (a malformed URL), not a sign-in page.
+5. Check it: ask an agent to store a small PDF ("store this file in commonplace"). It calls `memory_request_upload`, runs the `curl` PUT it is given, then `memory_complete_upload`; `memory_list` then shows the file with type `file`. `curl -i -X PUT https://<worker>/files/upload/x` should answer `404` with `"error":"refused"` and "not a valid file URL" (storage is on and the URL is malformed). `"error":"not_found"` with "File storage is not set up" means the binding or the secret is missing.
 
 Rotating `FILE_URL_SECRET` invalidates every upload and download URL already handed out (they last 15 and 10 minutes); stored files are not affected. Removing someone from `ALLOWED_GITHUB_IDS` also stops their URLs working at once.
 

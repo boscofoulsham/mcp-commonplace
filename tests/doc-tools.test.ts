@@ -59,7 +59,7 @@ describe("memory_save_document and memory_read_document", () => {
     const { ctx, store } = await setup();
     const saved = await call(ctx, "memory_save_document", BRIEF);
     expect(saved.data).toMatchObject({ path: "docs/stackfix-round-2-prep/index.md", parts: 0, replaced: false, source_type: "gdoc" });
-    expect(store.commits.at(-1)).toMatchObject({ op: "put", path: "docs/stackfix-round-2-prep/index.md", info: { tool: "memory_save_document" } });
+    expect(store.commits.at(-1)).toMatchObject({ op: "commit", path: "docs/stackfix-round-2-prep", info: { tool: "memory_save_document" } });
     const read = await call(ctx, "memory_read_document", { slug: "stackfix-round-2-prep" });
     expect(read.data.content).toBe(BRIEF.text);
     expect(read.data).toMatchObject({ source_url: BRIEF.source_url, captured_at: NOW.toISOString(), title: BRIEF.title });
@@ -112,7 +112,8 @@ describe("memory_save_document and memory_read_document", () => {
     expect(second.text).toContain("stays in Git history");
     const paths = (await store.snapshot()).files.map((f) => f.path).filter((p) => p.startsWith("docs/"));
     expect(paths).toEqual(["docs/pilot-call/index.md"]);
-    expect(store.commits.filter((c) => c.op === "delete").length).toBe(first.data.parts);
+    // Each save is one commit: the second wrote index.md and removed every part together.
+    expect(store.commits.filter((c) => c.path === "docs/pilot-call").length).toBe(2);
     expect((await call(ctx, "memory_read_document", { slug: "pilot-call" })).data.content).toBe("Short corrected transcript.");
     // The old text is no longer searchable.
     expect((await call(ctx, "memory_search", { query: "quokka" })).data.count).toBe(0);
@@ -156,6 +157,7 @@ describe("memory_save_document and memory_read_document", () => {
   it("refuses bad input", async () => {
     const { ctx } = await setup();
     expect((await refusal(ctx, "memory_save_document", { ...BRIEF, source_type: "email" })).code).toBe("INVALID_FORMAT");
+    expect((await refusal(ctx, "memory_save_document", { ...BRIEF, text: "  \n " })).code).toBe("INVALID_FORMAT");
     expect((await refusal(ctx, "memory_save_document", { ...BRIEF, source_url: "not a url" })).code).toBe("INVALID_FORMAT");
     expect((await refusal(ctx, "memory_save_document", { ...BRIEF, title: "two\nlines" })).code).toBe("INVALID_FORMAT");
     expect((await refusal(ctx, "memory_save_document", { ...BRIEF, slug: "Bad Slug" })).code).toBe("INVALID_PATH");
@@ -163,6 +165,96 @@ describe("memory_save_document and memory_read_document", () => {
     expect((await refusal(ctx, "memory_read_document", { path: "areas/x.md" })).code).toBe("INVALID_PATH");
     expect((await refusal(ctx, "memory_read_document", { slug: "missing" })).code).toBe("NOT_FOUND");
     expect((await refusal(ctx, "memory_read_document", {})).code).toBe("INVALID_FORMAT");
+  });
+});
+
+describe("stores without commitMany (one commit per file)", () => {
+  /** The in-memory store with commitMany hidden, as a third-party store might be. */
+  async function sequential() {
+    const env = await setup();
+    const plain = Object.create(env.store) as InMemoryStore;
+    (plain as unknown as { commitMany?: unknown }).commitMany = undefined;
+    return { ...env, ctx: { ...env.ctx, store: plain } };
+  }
+
+  it("saves, replaces and deletes with one commit per file, parts before index.md", async () => {
+    const { ctx, store } = await sequential();
+    const saved = await call(ctx, "memory_save_document", { title: "Pilot call", description: "Pilot call", source_url: "urn:call:pilot", source_type: "transcript", text: transcript() });
+    const writes = store.commits.filter((c) => c.op === "put").map((c) => c.path);
+    expect(writes.at(-1)).toBe("docs/pilot-call/index.md");
+    expect(writes).toHaveLength((saved.data.parts as number) + 1);
+    const replaced = await call(ctx, "memory_save_document", { title: "Pilot call", description: "Pilot call", source_url: "urn:call:pilot", source_type: "transcript", text: "Short." });
+    expect(replaced.data).toMatchObject({ replaced: true, parts: 0 });
+    expect(store.commits.filter((c) => c.op === "delete")).toHaveLength(saved.data.parts as number);
+    await call(ctx, "memory_delete_document", { slug: "pilot-call", version: replaced.data.version });
+    expect((await store.snapshot()).files.some((f) => f.path.startsWith("docs/"))).toBe(false);
+  });
+
+  it("reports parts it could not remove, and the next save removes them", async () => {
+    const { ctx, store } = await sequential();
+    await call(ctx, "memory_save_document", { title: "Pilot call", description: "Pilot call", source_url: "urn:call:pilot", source_type: "transcript", text: transcript() });
+    const realDelete = store.delete.bind(store);
+    store.delete = async () => Promise.reject(new MemoryError("UPSTREAM_ERROR", "GitHub is unavailable"));
+    const replaced = await call(ctx, "memory_save_document", { title: "Pilot call", description: "Pilot call", source_url: "urn:call:pilot", source_type: "transcript", text: "Short." });
+    expect(replaced.text).toContain("the next save of this document removes them");
+    expect((replaced.data.cleanup_failed as string[]).length).toBeGreaterThan(0);
+    // Search ignores the leftovers meanwhile.
+    expect((await call(ctx, "memory_search", { query: "quokka" })).data.count).toBe(0);
+    store.delete = realDelete;
+    const again = await call(ctx, "memory_save_document", { title: "Pilot call", description: "Pilot call", source_url: "urn:call:pilot", source_type: "transcript", text: "Short." });
+    expect(again.data.unchanged).toBe(false);
+    expect((await store.snapshot()).files.filter((f) => f.path.startsWith("docs/")).map((f) => f.path)).toEqual(["docs/pilot-call/index.md"]);
+    expect((await call(ctx, "memory_save_document", { title: "Pilot call", description: "Pilot call", source_url: "urn:call:pilot", source_type: "transcript", text: "Short." })).data.unchanged).toBe(true);
+  });
+});
+
+describe("repairing a half-finished save", () => {
+  it("does not answer Unchanged over a broken copy: saving the same text again rewrites it", async () => {
+    const { ctx, store } = await setup();
+    const text = transcript();
+    await call(ctx, "memory_save_document", { title: "Pilot call", description: "Pilot call", source_url: "urn:call:pilot", source_type: "transcript", text });
+    const newer = await buildDocument("docs/pilot-call", { slug: "pilot-call", title: "Pilot call", description: "Pilot call", sourceUrl: "urn:call:pilot", sourceType: "transcript", capturedAt: "2026-12-14T00:00:00.000Z", savedBy: "x" }, transcript("wombat"));
+    const part1 = (await store.get("docs/pilot-call/part-001.md"))!;
+    await store.put(part1.path, newer.parts[0]!.content, part1.version, { tool: "test", actor: ctx.actor });
+    expect((await refusal(ctx, "memory_read_document", { slug: "pilot-call" })).code).toBe("VERSION_CONFLICT");
+    const again = await call(ctx, "memory_save_document", { title: "Pilot call", description: "Pilot call", source_url: "urn:call:pilot", source_type: "transcript", text });
+    expect(again.data.unchanged).toBe(false);
+    expect((await call(ctx, "memory_read_document", { slug: "pilot-call", max_chars: 100 })).data.part).toBe(1);
+  });
+});
+
+describe("documents do not crowd memory facts out of search", () => {
+  it("keeps an on-topic fact in the top results after a long transcript on the same topic is saved, and caps hits per document", async () => {
+    const { ctx } = await setup({
+      "areas/pilot.md": "---\nname: pilot\ndescription: The Snoozly onboarding pilot\n---\n- [stated] Churn in the onboarding pilot fell to 4 percent after the new tutorial.\n",
+    });
+    const query = { query: "onboarding pilot churn", limit: 5 };
+    const before = (await call(ctx, "memory_search", query)).data.results as Array<Record<string, unknown>>;
+    expect(before[0]).toMatchObject({ path: "areas/pilot.md" });
+    await call(ctx, "memory_save_document", { title: "Pilot call", description: "Pilot call about onboarding churn", source_url: "urn:call:pilot", source_type: "transcript", text: transcript() });
+    const after = (await call(ctx, "memory_search", query)).data.results as Array<Record<string, unknown>>;
+    expect(after.some((r) => r.path === "areas/pilot.md")).toBe(true);
+    expect(after.filter((r) => r.type === "document").length).toBeLessThanOrEqual(3);
+    const facts = (await call(ctx, "memory_search", { ...query, type: "memory" })).data.results as Array<Record<string, unknown>>;
+    expect(facts.every((r) => r.type === "memory")).toBe(true);
+    const docs = (await call(ctx, "memory_search", { ...query, type: "document" })).data.results as Array<Record<string, unknown>>;
+    expect(docs.length).toBeGreaterThan(0);
+    expect(docs.every((r) => r.type === "document")).toBe(true);
+  });
+
+  it("shows no line id for document hits, since memory_supersede cannot use them", async () => {
+    const { ctx } = await setup();
+    await call(ctx, "memory_save_document", BRIEF);
+    const res = await call(ctx, "memory_search", { query: "procurement workflow" });
+    expect(res.text).not.toMatch(/id:L/);
+  });
+
+  it("points memory_read at the right tool for a document or file path", async () => {
+    const { ctx } = await setup();
+    const doc = await refusal(ctx, "memory_read", { path: "docs/pilot-call/part-002.md" });
+    expect(doc.code).toBe("INVALID_PATH");
+    expect(doc.hint).toContain("memory_read_document");
+    expect((await refusal(ctx, "memory_read", { path: "files/scan.md" })).hint).toContain("memory_get_file");
   });
 });
 
@@ -250,9 +342,10 @@ describe("documents in hybrid search", () => {
     for (const p of partPaths) expect((await index.idsForPath(p)).length, p).toBeGreaterThan(0);
     const res = await call(hybrid, "memory_search", { query: "quokka budget second pilot" });
     expect(res.data.mode).toBe("hybrid");
-    const hit = (res.data.results as Array<Record<string, unknown>>)[0]!;
-    expect(hit).toMatchObject({ type: "document", document: "docs/pilot-call/index.md" });
-    expect(Object.keys(hit.channels as object)).toEqual(expect.arrayContaining(["lexical", "dense"]));
+    expect(res.data.channels).toEqual(["lexical", "dense"]);
+    const hits = res.data.results as Array<Record<string, unknown>>;
+    expect(hits.every((r) => r.type === "document" && r.document === "docs/pilot-call/index.md")).toBe(true);
+    expect(hits.some((r) => Object.keys(r.channels as object).includes("dense"))).toBe(true);
     await call(hybrid, "memory_delete_document", { slug: "pilot-call", version: saved.data.version });
     expect(index.size).toBe(0);
   });

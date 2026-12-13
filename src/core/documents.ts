@@ -11,8 +11,9 @@
 // the same `snapshot` id and index.md is written last: a reader that finds a part from another
 // snapshot knows a save is in progress (or failed half-way) and says so instead of mixing versions.
 import YAML from "yaml";
-import { parseFrontmatterAndBody } from "./format.ts";
+import { asString, parseFrontmatterAndBody } from "./format.ts";
 import { documentFile, MAX_DOCUMENT_PARTS, parseDocumentPath } from "./paths.ts";
+import { byteLength } from "./tool-kit.ts";
 import { LIMITS, MemoryError, type Frontmatter, type StoredFile } from "./types.ts";
 
 export const SOURCE_TYPES = ["gdoc", "pdf", "transcript", "web", "other"] as const;
@@ -30,14 +31,8 @@ export const MAX_SOURCE_URL_CHARS = 2000;
 /** Room kept free in every part for frontmatter values that vary (part numbers), in bytes. */
 const PART_MARGIN = 64;
 
-const encoder = new TextEncoder();
-
-export function utf8Bytes(text: string): number {
-  return encoder.encode(text).length;
-}
-
 export async function sha256Hex(data: string | Uint8Array): Promise<string> {
-  const bytes = typeof data === "string" ? encoder.encode(data) : data;
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
   const digest = await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -122,7 +117,7 @@ export function splitText(text: string, budget: number): Chunk[] {
   };
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i] ?? "";
-    let bytes = utf8Bytes(line);
+    let bytes = byteLength(line);
     const sep = cur.length > 0 ? 1 : 0;
     if (curBytes + sep + bytes <= budget) {
       cur.push(line);
@@ -146,7 +141,7 @@ export function splitText(text: string, budget: number): Chunk[] {
         cur.push(head);
         flush(true);
         line = line.slice(head.length);
-        bytes = utf8Bytes(line);
+        bytes = byteLength(line);
       }
       room = budget;
     }
@@ -163,7 +158,7 @@ function prefixWithin(line: string, budget: number): string {
   let bytes = 0;
   let end = 0;
   for (const ch of line) {
-    const b = utf8Bytes(ch);
+    const b = byteLength(ch);
     if (bytes + b > budget) break;
     bytes += b;
     end += ch.length;
@@ -240,30 +235,36 @@ function partFrontmatter(f: DocumentFields, dir: string, part: number, parts: nu
   };
 }
 
-/**
- * Lays a document's text out as files: index.md alone when it fits, otherwise index.md plus parts.
- * Every file is at most LIMITS.maxFileBytes. Throws TOO_LARGE past MAX_DOCUMENT_BYTES or 999 parts.
- */
-export async function buildDocument(dir: string, f: DocumentFields, text: string): Promise<BuiltDocument> {
-  const bytes = utf8Bytes(text);
+/** Throws TOO_LARGE past MAX_DOCUMENT_BYTES; returns the text's size in UTF-8 bytes. */
+export function assertDocumentSize(text: string): number {
+  const bytes = byteLength(text);
   if (bytes > MAX_DOCUMENT_BYTES) {
     throw new MemoryError("TOO_LARGE", `The text is ${bytes} bytes; one document holds at most ${MAX_DOCUMENT_BYTES}.`, {
       hint: "Save it as several documents (for example one per chapter or per call), or as a file with memory_request_upload.",
       details: { bytes, limit: MAX_DOCUMENT_BYTES },
     });
   }
+  return bytes;
+}
+
+/**
+ * Lays a document's text out as files: index.md alone when it fits, otherwise index.md plus parts.
+ * Every file is at most LIMITS.maxFileBytes. Throws TOO_LARGE past MAX_DOCUMENT_BYTES or 999 parts.
+ */
+export async function buildDocument(dir: string, f: DocumentFields, text: string): Promise<BuiltDocument> {
+  const bytes = assertDocumentSize(text);
   const sha256 = await sha256Hex(text);
   const snapshot = `${f.capturedAt.replace(/[^0-9]/g, "").slice(0, 14)}-${sha256.slice(0, 12)}`;
   const indexPath = documentFile(dir, 0);
 
   const inlineHead = yamlBlock(indexFrontmatter(f, { parts: 0, bytes, sha256, snapshot }));
-  if (utf8Bytes(inlineHead) + bytes <= LIMITS.maxFileBytes) {
+  if (byteLength(inlineHead) + bytes <= LIMITS.maxFileBytes) {
     return { index: { path: indexPath, content: inlineHead + text }, parts: [], bytes, sha256, snapshot };
   }
 
   // Budget for every part: the file limit less the largest header any part can have.
   const worstHead = yamlBlock(partFrontmatter(f, dir, MAX_DOCUMENT_PARTS, MAX_DOCUMENT_PARTS, snapshot, true));
-  const budget = LIMITS.maxFileBytes - utf8Bytes(worstHead) - PART_MARGIN;
+  const budget = LIMITS.maxFileBytes - byteLength(worstHead) - PART_MARGIN;
   const chunks = splitText(text, budget);
   if (chunks.length > MAX_DOCUMENT_PARTS) {
     throw new MemoryError("TOO_LARGE", `The text needs ${chunks.length} parts; the limit is ${MAX_DOCUMENT_PARTS}.`, {
@@ -304,10 +305,6 @@ export interface DocumentMeta {
   updated?: string;
 }
 
-function str(v: unknown): string {
-  return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
-}
-
 function int(v: unknown): number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0;
 }
@@ -328,15 +325,15 @@ function metaFrom(file: StoredFile, dir: string, slug: string, project: string |
     slug,
     ...(project ? { project } : {}),
     version: file.version,
-    title: str(x.title) || fm.name || slug,
+    title: asString(x.title) || fm.name || slug,
     description: fm.description,
-    sourceUrl: str(x.source_url),
-    sourceType: str(x.source_type),
-    capturedAt: str(x.captured_at),
+    sourceUrl: asString(x.source_url),
+    sourceType: asString(x.source_type),
+    capturedAt: asString(x.captured_at),
     parts: Math.min(int(x.parts), MAX_DOCUMENT_PARTS),
     bytes: int(x.bytes),
-    sha256: str(x.sha256),
-    snapshot: str(x.snapshot),
+    sha256: asString(x.sha256),
+    snapshot: asString(x.snapshot),
     ...(fm.updated ? { updated: fm.updated } : {}),
   };
 }
@@ -347,7 +344,7 @@ export function documentBody(file: StoredFile): { text: string; bodyStartLine: n
   return {
     text: body,
     bodyStartLine,
-    snapshot: str(frontmatter.extra.snapshot),
+    snapshot: asString(frontmatter.extra.snapshot),
     continues: frontmatter.extra.continues === true,
     part: int(frontmatter.extra.part),
   };

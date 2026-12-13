@@ -1,5 +1,5 @@
 // In-memory MemoryStore for tests and demos. Versions are content hashes, like Git blob SHAs.
-import { MemoryError, type CommitInfo, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
+import { MemoryError, type CommitInfo, type FileChange, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 
 async function sha1Hex(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);
@@ -15,7 +15,7 @@ async function sha1Hex(text: string): Promise<string> {
 export const gitBlobSha = sha1Hex;
 
 export interface RecordedCommit {
-  op: "put" | "delete";
+  op: "put" | "delete" | "commit";
   path: string;
   info: CommitInfo;
 }
@@ -74,5 +74,24 @@ export class InMemoryStore implements MemoryStore {
     }
     this.files.delete(path);
     this.commits.push({ op: "delete", path, info });
+  }
+
+  async commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
+    const head = (await this.snapshot()).head;
+    if (head !== expectedHead) {
+      throw new MemoryError("VERSION_CONFLICT", "The memory changed since it was read", { details: { current: head } });
+    }
+    const out: StoredFile[] = [];
+    for (const c of changes) {
+      if (c.content === null) {
+        this.files.delete(c.path);
+        continue;
+      }
+      const file = { path: c.path, content: c.content, version: await sha1Hex(c.content) };
+      this.files.set(c.path, file);
+      out.push({ ...file });
+    }
+    this.commits.push({ op: "commit", path: subject, info });
+    return out;
   }
 }

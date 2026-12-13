@@ -1,0 +1,14 @@
+{"id":"d-001","query":"where is the war room on launch night?","document":"docs/app-v2-launch-planning-call"}
+{"id":"d-002","query":"why are the dark mode icons blocked?","document":"docs/app-v2-launch-planning-call"}
+{"id":"d-003","query":"what would students in the Leeds focus group pay?","document":"docs/sleep-coach-pricing-research"}
+{"id":"d-004","query":"price sensitivity for parents of newborns","document":"docs/sleep-coach-pricing-research"}
+{"id":"d-005","query":"which store did the Wellway buyer want added to the pilot?","document":"docs/wellway-buyer-call"}
+{"id":"d-006","query":"what were most of the pilot returns and why?","document":"docs/wellway-buyer-call"}
+{"id":"t-001","query":"app v2 launch date and the onboarding rebuild","fact_path":"projects/app-v2-launch/profile.md"}
+{"id":"t-002","query":"feature freeze for the app v2 launch","fact_path":"projects/app-v2-launch/profile.md"}
+{"id":"t-003","query":"Apple Watch app review for the launch","fact_path":"projects/app-v2-launch/profile.md"}
+{"id":"t-004","query":"Sleep Coach monthly price","fact_path":"projects/sleep-coach/topics/pricing.md"}
+{"id":"t-005","query":"Sleep Coach annual plan pricing","fact_path":"projects/sleep-coach/topics/pricing.md"}
+{"id":"t-006","query":"Wellway pilot store rollout","fact_path":"projects/wellway-pilot/topics/store-rollout.md"}
+{"id":"t-007","query":"Wellway buyer feedback on the pilot","fact_path":"projects/wellway-pilot/topics/buyer-feedback.md"}
+{"id":"t-008","query":"release plan staged rollout for app v2","fact_path":"projects/app-v2-launch/topics/release-plan.md"}

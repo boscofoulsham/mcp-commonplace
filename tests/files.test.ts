@@ -5,6 +5,7 @@ import { sha256Hex } from "../src/core/documents.ts";
 import {
   blobKey,
   buildFileMeta,
+  keyBelongsTo,
   checkMime,
   checkSha256,
   readFileMeta,
@@ -57,6 +58,11 @@ describe("signed URL tokens", () => {
     expect(await verifyToken(TEST_URL_SECRET, `${body}.${sig}.x`, "put", NOW)).toEqual({ ok: false, problem: "malformed" });
     expect(await verifyToken(TEST_URL_SECRET, "not-a-token", "put", NOW)).toEqual({ ok: false, problem: "malformed" });
     expect(await verifyToken(TEST_URL_SECRET, `${body}.!!`, "put", NOW)).toEqual({ ok: false, problem: "malformed" });
+    // A signature spelled another way (the spare bits of base64url's last character) is refused.
+    const last = sig.at(-1)!;
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const twin = alphabet[(alphabet.indexOf(last) & ~3) | ((alphabet.indexOf(last) + 1) & 3)]!;
+    expect(await verifyToken(TEST_URL_SECRET, `${body}.${sig.slice(0, -1)}${twin}`, "put", NOW)).toEqual({ ok: false, problem: "malformed" });
     // A correctly signed token with a missing field is still refused.
     const partial = await signToken(TEST_URL_SECRET, { ...UPLOAD, gid: undefined } as unknown as UploadClaims);
     expect(await verifyToken(TEST_URL_SECRET, partial, "put", NOW)).toEqual({ ok: false, problem: "malformed" });
@@ -90,6 +96,8 @@ describe("file checks", () => {
     expect(odd).toMatch(/^[A-Za-z0-9_][A-Za-z0-9._ -]*\.txt$/);
     expect(odd).not.toContain("/");
     expect(safeFilename("Board deck.pdf", "application/pdf")).toBe("Board deck.pdf");
+    expect(safeFilename("notes.html", "text/plain")).toBe("notes.txt");
+    expect(safeFilename("invoice.pdf.exe", "application/pdf")).toBe("invoice.pdf.pdf");
     expect(safeFilename("", "image/png")).toBe("file.png");
   });
 
@@ -98,6 +106,9 @@ describe("file checks", () => {
     expect(a).toMatch(/^files\/scan\/[0-9a-f]{32}$/);
     expect(blobKey("scan", undefined)).not.toBe(a);
     expect(blobKey("deck", "snoozly")).toMatch(/^projects\/snoozly\/files\/deck\/[0-9a-f]{32}$/);
+    expect(keyBelongsTo(a, "scan", undefined)).toBe(true);
+    expect(keyBelongsTo(a, "other", undefined)).toBe(false);
+    expect(keyBelongsTo(`${a}/../x`, "scan", undefined)).toBe(false);
   });
 
   it("writes and reads metadata, flagging a file with no extracted text as unscanned", () => {

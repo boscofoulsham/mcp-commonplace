@@ -82,6 +82,19 @@ export interface MemoryStore {
   put(path: string, content: string, expectedVersion: Version | null, info: CommitInfo): Promise<StoredFile>;
   /** Delete; VERSION_CONFLICT if the version differs, NOT_FOUND if missing. */
   delete(path: string, expectedVersion: Version, info: CommitInfo): Promise<void>;
+  /**
+   * Optional: several creates, updates and deletes as one commit, applied only if the store's head is still
+   * `expectedHead` (Snapshot.head), VERSION_CONFLICT otherwise. All or nothing. `subject` names the change in
+   * the commit message (e.g. a document folder). Returns the stored files, deletes left out. Stores without it
+   * get one write per file.
+   */
+  commitMany?(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]>;
+}
+
+/** One file in a commitMany: new content, or null to delete it. */
+export interface FileChange {
+  path: string;
+  content: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -303,6 +316,8 @@ export interface RetrievalQuery {
   /** YYYY-MM-DD; default today. Lines not current on this date are excluded unless includeHistory. */
   asOf?: string;
   includeHistory?: boolean;
+  /** Only search these kinds of entry (memory files, saved documents, stored files' metadata); default all. */
+  kinds?: ReadonlyArray<"memory" | "document" | "file">;
   limit: number;
   now: Date;
 }

@@ -10,7 +10,7 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
-import { MemoryError, type CommitInfo, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
+import { MemoryError, type CommitInfo, type FileChange, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
 import { gitBlobSha } from "./memory.ts";
 
@@ -84,6 +84,41 @@ export class FsStore implements MemoryStore {
       }
       await unlink(abs);
       await this.commit("delete", path, info);
+    });
+  }
+
+  /** Applies every change, then one commit (with gitCommit), if the directory's head is still expectedHead. */
+  commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
+    return this.exclusive(async () => {
+      const head = (await this.snapshot()).head;
+      if (head !== expectedHead) {
+        throw new MemoryError("VERSION_CONFLICT", "The memory directory changed since it was read", { details: { current: head } });
+      }
+      // Resolve every path before touching any file, so a bad path stops the whole commit.
+      const targets = await Promise.all(changes.map(async (c) => ({ c, abs: await this.resolveSafe(c.path) })));
+      const out: StoredFile[] = [];
+      for (const { c, abs } of targets) {
+        if (c.content === null) {
+          await rm(abs, { force: true });
+          continue;
+        }
+        await this.mkdirSafe(c.path);
+        await atomicWrite(abs, c.content);
+        out.push({ path: c.path, content: c.content, version: await gitBlobSha(c.content) });
+      }
+      if (this.gitCommit) {
+        const paths = changes.map((c) => c.path);
+        try {
+          await git(this.root, ["add", "--all", "--", ...paths]);
+          await git(this.root, ["commit", "--quiet", "-m", commitMessage("put", subject, info), "--", ...paths]);
+        } catch (err) {
+          const detail = err instanceof Error ? err.message.split("\n")[0] : String(err);
+          throw new MemoryError("UPSTREAM_ERROR", `The changes under ${subject} were saved but git commit failed: ${detail}`, {
+            hint: "Check that the memory directory is a git repository with user.name and user.email set.",
+          });
+        }
+      }
+      return out;
     });
   }
 

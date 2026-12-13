@@ -1,10 +1,11 @@
 // Runs the benchmark (DESIGN 7.5): `npm run bench` or
-//   node bench/run.ts [--suite retrieval|stale|privacy|consolidate|all] [--split dev|test|all]
+//   node bench/run.ts [--suite retrieval|stale|privacy|consolidate|documents|all] [--split dev|test|all]
 //                     [--systems v1,bm25,dense,hybrid,hybrid+rerank] [--json out] [--markdown out]
 //                     [--thresholds file] [--no-embed]
 // Prints the markdown report, writes bench/results/latest.json and latest.md, and exits 1 only when a
 // floor in bench/thresholds.json fails or did not run. Targets are printed as MET, MISSED or NOT RUN and never fail it.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { z } from "zod";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_CACHE_DIR } from "../src/store/index/local.ts";
@@ -14,7 +15,10 @@ import { currentCommit } from "./git.ts";
 import { loadBench } from "./load.ts";
 import { renderMarkdown, type BenchReport } from "./report.ts";
 import type { Split } from "./split.ts";
+import { benchDocuments } from "./documents.ts";
+import { parseJsonl } from "./load.ts";
 import { runConsolidate } from "./suites/consolidate.ts";
+import { runDocuments } from "./suites/documents.ts";
 import { runPrivacy } from "./suites/privacy.ts";
 import { runRetrieval } from "./suites/retrieval.ts";
 import { runStale } from "./suites/stale.ts";
@@ -22,11 +26,16 @@ import { createSystems, type SystemEnv } from "./systems.ts";
 import { parseSystemNames, SYSTEM_NAMES } from "./system-names.ts";
 import { evaluateAll, exitCodeFor, parseThresholds, renderOutcomes } from "./thresholds.ts";
 
-const SUITES = ["retrieval", "stale", "privacy", "consolidate"] as const;
+const SUITES = ["retrieval", "stale", "privacy", "consolidate", "documents"] as const;
 type Suite = (typeof SUITES)[number];
 
 const USAGE = `usage: node bench/run.ts [--suite ${SUITES.join("|")}|all] [--split dev|test|all]
   [--systems ${SYSTEM_NAMES.join(",")}] [--json out] [--markdown out] [--thresholds file] [--no-embed]`;
+
+const DocumentQuerySchema = z.union([
+  z.strictObject({ id: z.string().min(1), query: z.string().min(1), document: z.string().regex(/^docs\/[a-z0-9-]+$/) }),
+  z.strictObject({ id: z.string().min(1), query: z.string().min(1), fact_path: z.string().regex(/^[a-z0-9/-]+\.md$/) }),
+]);
 
 function pick<T extends string>(value: string | undefined, allowed: readonly T[], name: string, fallback: T | "all"): T[] {
   const v = value ?? fallback;
@@ -101,6 +110,11 @@ async function main(): Promise<number> {
   }
   if (suites.includes("consolidate")) {
     report.consolidate = await runConsolidate(data.snapshot, data.consolidate, BENCH_NOW, embedded?.deps.embedder);
+  }
+  if (suites.includes("documents")) {
+    const file = join(BENCH_ROOT, "queries", "documents.jsonl");
+    const queries = parseJsonl("documents.jsonl", await readFile(file, "utf8"), DocumentQuerySchema);
+    report.documents = await runDocuments(data.snapshot, await benchDocuments(BENCH_NOW), data.retrieval, queries, splits, BENCH_NOW);
   }
 
   const markdown = renderMarkdown(report);

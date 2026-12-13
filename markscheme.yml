@@ -1,20 +1,20 @@
 # markscheme suite for the mcp-commonplace v2 benchmark (markscheme v1 format).
-# One case per check in bench/thresholds.json: 13 floors (regression guards) and 8 targets (where we
+# One case per check in bench/thresholds.json: 16 floors (regression guards) and 8 targets (where we
 # want to be). Each case runs `node bench/markscheme-case.ts`, which reads bench/results/latest.json
 # (written first by `npm run bench -- --split test`) and prints PASS or FAIL for a floor, MET, MISSED
 # or NOT RUN for a target. Every case has the same two assertions, so each case weighs the same.
 #
-# The badge percentage is the share of these 21 cases that pass: floors held plus targets met. It
-# moves as the system improves or regresses. `threshold` is floors / (floors + targets) = 13 / 21 =
-# 0.619, rounded down to 0.61, so CI passes when every floor holds even if every target is missed,
-# and fails when one floor does and no target is met (12 / 21 = 0.571). A failed floor always fails CI
+# The badge percentage is the share of these 24 cases that pass: floors held plus targets met. It
+# moves as the system improves or regresses. `threshold` is floors / (floors + targets) = 16 / 24 =
+# 0.667, rounded down to 0.66, so CI passes when every floor holds even if every target is missed,
+# and fails when one floor does and no target is met (15 / 24 = 0.625). A failed floor always fails CI
 # anyway, because `npm run bench` exits 1 before markscheme runs. If you add or remove a check, recompute it;
 # tests/bench-thresholds.test.ts checks it.
 # To change a number, edit bench/thresholds.json only. When markscheme v2 is tagged, the retrieval
 # cases switch to `type: retrieval` (see bench/README.md).
 version: 1
 name: mcp-commonplace-bench
-threshold: 0.61
+threshold: 0.66
 run:
   command: node bench/markscheme-case.ts
   timeout_ms: 30000
@@ -96,6 +96,24 @@ cases:
     input: consolidate-conflicts-recall
     assert:
       - { type: contains, value: "PASS consolidate-conflicts-recall:" }
+      - { type: exit-code, value: 0 }
+
+  - id: documents-fact-retention
+    input: documents-fact-retention
+    assert:
+      - { type: contains, value: "PASS documents-fact-retention:" }
+      - { type: exit-code, value: 0 }
+
+  - id: documents-doc-recall5
+    input: documents-doc-recall5
+    assert:
+      - { type: contains, value: "PASS documents-doc-recall5:" }
+      - { type: exit-code, value: 0 }
+
+  - id: documents-topic-fact-recall5
+    input: documents-topic-fact-recall5
+    assert:
+      - { type: contains, value: "PASS documents-topic-fact-recall5:" }
       - { type: exit-code, value: 0 }
 
   - id: target-hybrid-recall5

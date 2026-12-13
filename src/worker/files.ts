@@ -7,11 +7,13 @@
 //   an expiry and the GitHub id it was made for; that id must still be in ALLOWED_GITHUB_IDS when
 //   the URL is used. Nothing else in the bucket is reachable, and the bucket has no public access.
 // - An upload must match the requested size and MIME type exactly, and R2 checks the SHA-256 as it
-//   stores the bytes. A key that already holds bytes is never overwritten, so a leaked upload URL
-//   cannot replace a stored file.
+//   stores the bytes. A key that already holds bytes is refused, and so is the key of a deleted file
+//   (a marker is left beside it), so a leaked upload URL cannot replace or bring back a stored file. The
+//   check and the write are separate calls, so two PUTs racing on one URL could both write; R2's
+//   SHA-256 check means both can only write the same bytes.
 // - Downloads are always attachments, with nosniff and a sandboxing CSP, so a stored file never runs
 //   as a page on the Worker's origin.
-import { ALLOWED_MIME_TYPES, baseMime, MIN_URL_SECRET_CHARS, verifyToken, type TokenProblem } from "../core/files.ts";
+import { ALLOWED_MIME_TYPES, baseMime, MIN_URL_SECRET_CHARS, tombstoneKey, verifyToken, type TokenProblem } from "../core/files.ts";
 import { MemoryError, type BlobStore, type FileDeps } from "../core/types.ts";
 import { R2BlobStore, type R2Like } from "../store/r2.ts";
 
@@ -64,10 +66,13 @@ export function fileRouteDepsFromEnv(env: Pick<Env, "FILES" | "FILE_URL_SECRET">
   return "blobs" in s ? { blobs: s.blobs, urlSecret: s.urlSecret, allowedGithubIds } : null;
 }
 
-/** Reads exactly `size` bytes of the body, refusing more; null when the body is longer or shorter. */
+/**
+ * Reads exactly `size` bytes of the body, refusing more; null when the body is longer or shorter. Chunks are
+ * kept as they arrive, so a slow or stalled upload holds only what it has sent, not the full size.
+ */
 async function readExactly(body: ReadableStream<Uint8Array> | null, size: number): Promise<Uint8Array | null> {
   if (!body) return size === 0 ? new Uint8Array() : null;
-  const out = new Uint8Array(size);
+  const chunks: Uint8Array[] = [];
   let at = 0;
   const reader = body.getReader();
   for (;;) {
@@ -77,10 +82,22 @@ async function readExactly(body: ReadableStream<Uint8Array> | null, size: number
       await reader.cancel().catch(() => undefined);
       return null;
     }
-    out.set(value, at);
+    chunks.push(value);
     at += value.length;
   }
-  return at === size ? out : null;
+  if (at !== size) return null;
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.length;
+  }
+  return out;
+}
+
+function storageFailed(err: unknown): Response {
+  console.error(`file storage failed (${err instanceof Error ? err.name : typeof err})`);
+  return json(502, "storage_error", "File storage failed; try again shortly.");
 }
 
 /** Handles a request under /files/. Callers route only that prefix here. */
@@ -107,7 +124,12 @@ export async function handleFileRequest(request: Request, deps: FileRouteDeps): 
     if (lengthHeader !== null && lengthHeader.trim() !== String(c.size)) {
       return json(413, "wrong_size", `This URL accepts exactly ${c.size} bytes; the request says ${lengthHeader.trim().slice(0, 20)}.`);
     }
-    if (await deps.blobs.head(c.key)) return json(409, "already_uploaded", "This upload URL has already been used. Call memory_complete_upload, or request a new upload.");
+    try {
+      if (await deps.blobs.head(c.key)) return json(409, "already_uploaded", "This upload URL has already been used. Call memory_complete_upload, or request a new upload.");
+      if (await deps.blobs.head(tombstoneKey(c.key))) return json(410, "deleted", "The file this URL stored has been deleted; request a new upload.");
+    } catch (err) {
+      return storageFailed(err);
+    }
     const bytes = await readExactly(request.body, c.size);
     if (!bytes) return json(413, "wrong_size", `This URL accepts exactly ${c.size} bytes.`);
     try {
@@ -116,8 +138,7 @@ export async function handleFileRequest(request: Request, deps: FileRouteDeps): 
       if (err instanceof MemoryError && err.code === "INVALID_FORMAT") {
         return json(422, "sha256_mismatch", "The bytes do not match the SHA-256 given when the upload was requested; nothing was stored.");
       }
-      console.error(`file upload failed (${err instanceof Error ? err.name : typeof err})`);
-      return json(502, "storage_error", "File storage failed; try again shortly.");
+      return storageFailed(err);
     }
     return Response.json(
       { ok: true, size: c.size, sha256: c.sha256, next: "Call memory_complete_upload with the upload_id and a description." },
@@ -133,7 +154,12 @@ export async function handleFileRequest(request: Request, deps: FileRouteDeps): 
   }
   const c = checked.claims;
   if (!deps.allowedGithubIds.has(c.gid)) return json(403, "forbidden", "This GitHub account is not allowed on this server.");
-  const got = await deps.blobs.get(c.key);
+  let got: Awaited<ReturnType<BlobStore["get"]>>;
+  try {
+    got = await deps.blobs.get(c.key);
+  } catch (err) {
+    return storageFailed(err);
+  }
   if (!got) return json(404, "not_found", "The file is no longer stored.");
   const name = c.filename.replace(/[^A-Za-z0-9._ -]/g, "_");
   const headers = {

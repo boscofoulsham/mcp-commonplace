@@ -49,8 +49,19 @@ const ConsolidateCheck = z.strictObject({
   ...Bound,
 });
 
+// factRetention: fact recall@5 with the documents saved, as a share of recall@5 without them (one split).
+// docRecall5: share of document queries whose document is in the top 5. topicFactRecall5: share of topic
+// questions whose memory file is in the top 5 although the documents discuss the topic at length.
+const DocumentsCheck = z.strictObject({
+  id: z.string().min(1),
+  suite: z.literal("documents"),
+  metric: z.enum(["factRetention", "docRecall5", "topicFactRecall5"]),
+  split: Split.optional(),
+  ...Bound,
+});
+
 const Check = z
-  .discriminatedUnion("suite", [RetrievalCheck, StaleCheck, PrivacyCheck, PrivacyCategoryCheck, ConsolidateCheck])
+  .discriminatedUnion("suite", [RetrievalCheck, StaleCheck, PrivacyCheck, PrivacyCategoryCheck, ConsolidateCheck, DocumentsCheck])
   .refine((c) => (c.min === undefined) !== (c.max === undefined), { error: "give exactly one of min and max" });
 
 export const ThresholdsSchema = z.strictObject({
@@ -95,6 +106,13 @@ export function lookup(report: BenchReport, check: Check): number | null {
     case "consolidate": {
       const v = report.consolidate?.variants.find((x) => x.variant === check.variant);
       return v?.[check.pairs]?.[check.metric] ?? null;
+    }
+    case "documents": {
+      const d = report.documents;
+      if (!d) return null;
+      if (check.metric === "docRecall5") return d.docQueries.recall5;
+      if (check.metric === "topicFactRecall5") return d.topicQueries.recall5;
+      return d.facts[check.split ?? "test"]?.retention ?? null;
     }
   }
 }

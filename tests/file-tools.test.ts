@@ -109,6 +109,26 @@ describe("upload flow", () => {
     expect((await refusal(env.ctx, "memory_request_upload", { ...(await fileArgs("deck.pdf", bytes, PDF)), slug: "deck" })).code).toBe("ALREADY_EXISTS");
   });
 
+  it("treats a lost race between two completions of the same upload as already completed", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
+    await call(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" });
+    // The second call read before the first one committed: its first get sees nothing.
+    const realGet = env.store.get.bind(env.store);
+    let first = true;
+    env.store.get = async (path) => {
+      if (first && path === "files/deck.md") {
+        first = false;
+        return null;
+      }
+      return realGet(path);
+    };
+    const again = await call(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" });
+    expect(again.data).toMatchObject({ already_completed: true, path: "files/deck.md" });
+  });
+
   it("keeps project files under the project", async () => {
     const env = await setup();
     const req = await call(env.ctx, "memory_request_upload", { ...(await fileArgs("plan.pdf", pdfBytes(), PDF)), project: "snoozly" });
@@ -181,6 +201,18 @@ describe("signed URL scope and expiry at the HTTP routes", () => {
   });
 });
 
+describe("storage failures at the HTTP routes", () => {
+  it("answers 502 JSON, not a crash, when the blob store fails", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    env.files.blobs.head = async () => Promise.reject(new Error("bucket unavailable"));
+    const res = await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ error: "storage_error" });
+  });
+});
+
 describe("memory_complete_upload checks", () => {
   it("says the bytes have not arrived when the PUT has not happened", async () => {
     const env = await setup();
@@ -234,8 +266,9 @@ describe("memory_complete_upload checks", () => {
     const req = await call(env.ctx, "memory_request_upload", await fileArgs("statement.pdf", bytes, PDF));
     await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
     const card = ["4111", "1111", "1111", "1111"].join(" ");
-    const err = await refusal(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Statement", extracted_text: `Paid with card ${card}` });
+    const err = await refusal(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Statement", extracted_text: `Paid with card ${card}\nThank you.` });
     expect(err.code).toBe("PRIVACY_REFUSED");
+    expect(err.message).toContain("payment_card (line 1)");
     expect(env.files.blobs.size).toBe(1);
     expect(await env.store.get("files/statement.md")).toBeNull();
     const ok = await call(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Statement", extracted_text: "Paid with a card (number removed)." });
@@ -258,11 +291,41 @@ describe("stored files in search, get and delete", () => {
     expect((await refusal(env.ctx, "memory_delete_file", { path: "files/deck.md", version: "stale" })).code).toBe("VERSION_CONFLICT");
     expect(env.files.blobs.size).toBe(1);
     const version = (await env.store.get("files/deck.md"))!.version;
+    const key = String((await env.store.get("files/deck.md"))!.content.match(/r2_key: (\S+)/)![1]);
     const del = await call(env.ctx, "memory_delete_file", { slug: "deck", version });
     expect(del.data).toMatchObject({ deleted: true, bytes_deleted: true });
-    expect(env.files.blobs.size).toBe(0);
+    // Only the empty deletion marker is left.
+    expect(env.files.blobs.has(key)).toBe(false);
+    expect(env.files.blobs.has(`${key}.deleted`)).toBe(true);
+    expect(env.files.blobs.size).toBe(1);
     expect(await env.store.get("files/deck.md")).toBeNull();
     expect((await refusal(env.ctx, "memory_get_file", { slug: "deck" })).code).toBe("NOT_FOUND");
+  });
+
+  it("does not let a still-valid upload URL bring a deleted file back", async () => {
+    const env = await setup();
+    const bytes = pdfBytes();
+    const req = await call(env.ctx, "memory_request_upload", await fileArgs("deck.pdf", bytes, PDF));
+    await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get });
+    await call(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" });
+    await call(env.ctx, "memory_delete_file", { slug: "deck", version: (await env.store.get("files/deck.md"))!.version });
+    expect((await putBytes(env.files, String(req.data.upload_url), bytes, PDF, { now: env.clock.get })).status).toBe(410);
+    expect((await refusal(env.ctx, "memory_complete_upload", { upload_id: req.data.upload_id, description: "Deck" })).code).toBe("FORBIDDEN");
+    expect(await env.store.get("files/deck.md")).toBeNull();
+  });
+
+  it("refuses metadata whose storage key belongs to another file", async () => {
+    const env = await setup();
+    await store(env, pdfBytes(), PDF, "a.pdf");
+    await store(env, pdfBytes("%PDF other"), PDF, "b.pdf");
+    const a = (await env.store.get("files/a.md"))!;
+    const b = (await env.store.get("files/b.md"))!;
+    const aKey = a.content.match(/r2_key: (\S+)/)![1]!;
+    const forged = b.content.replace(/r2_key: \S+/, `r2_key: ${aKey}`);
+    const saved = await env.store.put("files/b.md", forged, b.version, { tool: "test", actor: env.ctx.actor });
+    expect((await refusal(env.ctx, "memory_get_file", { slug: "b" })).code).toBe("INVALID_FORMAT");
+    expect((await refusal(env.ctx, "memory_delete_file", { slug: "b", version: saved.version })).code).toBe("INVALID_FORMAT");
+    expect(env.files.blobs.has(aKey)).toBe(true);
   });
 
   it("reports bytes it could not delete instead of failing after the metadata is gone", async () => {
