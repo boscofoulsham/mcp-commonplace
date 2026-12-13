@@ -34,7 +34,7 @@ import {
 } from "./handback-schema.ts";
 import { memoryDeleteDocument, memoryReadDocument, memorySaveDocument } from "./doc-tools.ts";
 import { listDocuments } from "./documents.ts";
-import { memoryCompleteUpload, memoryDeleteFile, memoryGetFile, memoryRequestUpload } from "./file-tools.ts";
+import { memoryCleanUpFiles, memoryCompleteUpload, memoryDeleteFile, memoryGetFile, memoryRequestUpload } from "./file-tools.ts";
 import { listFiles } from "./files.ts";
 import { entryKind, isMemoryPath, normalisePath, parseDocumentPath, slugOf } from "./paths.ts";
 import { byteLength, commitInfo, defineTool, errorCode, normalisePrefix, notifyWrite, RO, today, truncate } from "./tool-kit.ts";
@@ -1649,4 +1649,5 @@ export const TOOLS: ToolDef[] = [
   memoryCompleteUpload,
   memoryGetFile,
   memoryDeleteFile,
+  memoryCleanUpFiles,
 ];

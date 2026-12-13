@@ -2,7 +2,7 @@
 // Runtime-agnostic. Bytes never pass through a tool call: the agent PUTs them to a signed URL and
 // GETs them from one (see files.ts for how the URLs are signed and bound to a user).
 import { z } from "zod";
-import { MAX_DESCRIPTION_CHARS, MAX_SOURCE_URL_CHARS, MAX_TITLE_CHARS, normaliseDocumentText, oneLine, sha256Hex } from "./documents.ts";
+import { MAX_DESCRIPTION_CHARS, MAX_SOURCE_URL_CHARS, MAX_TITLE_CHARS, normaliseDocumentText, oneLine, privacyView, sha256Hex } from "./documents.ts";
 import {
   blobKey,
   BYTES_UNSCANNED_NOTE,
@@ -13,7 +13,8 @@ import {
   DOWNLOAD_URL_TTL_SECONDS,
   MAX_EXTRACTED_TEXT_BYTES,
   MAX_FILE_BYTES,
-  keyBelongsTo,
+  isFileKey,
+  listFiles,
   readFileMeta,
   safeFilename,
   signToken,
@@ -27,7 +28,7 @@ import {
 import { checkProject, fileMetaPath, isSlug, parseFileMetaPath, slugify } from "./paths.ts";
 import { assertNoPrivateData, assertNoPrivateFields } from "./privacy.ts";
 import { byteLength, commitInfo, defineTool, errorCode, notifyWrite, RO, truncate } from "./tool-kit.ts";
-import { DATA_NOTICE, LIMITS, MemoryError, type FileDeps, type ToolContext } from "./types.ts";
+import { DATA_NOTICE, LIMITS, MemoryError, type FileDeps, type StoredFile, type ToolContext, type ToolOutput } from "./types.ts";
 
 /** Characters of extracted text memory_get_file returns; the full text is in the metadata file. */
 const TEXT_PREVIEW_CHARS = 30_000;
@@ -106,16 +107,33 @@ async function storedSha256(files: FileDeps, key: string, reported: string | und
 }
 
 /**
- * A metadata file's r2_key must be one this server made for that file's slug, so a hand-edited or copied
- * metadata file cannot hand out, or delete, another file's bytes.
+ * A metadata file's r2_key must have the shape of a key this server made, in that file's own project, and no
+ * other metadata file may name the same key: so a hand-edited or copied metadata file cannot hand out, or
+ * delete, another file's bytes.
  */
-function assertOwnKey(meta: FileMeta): void {
-  if (!keyBelongsTo(meta.key, meta.slug, meta.project)) {
+function assertOwnKey(meta: FileMeta, all: FileMeta[]): void {
+  const shared = all.some((m) => m.path !== meta.path && m.key === meta.key);
+  if (!isFileKey(meta.key, meta.project) || shared) {
     throw new MemoryError("INVALID_FORMAT", `${meta.path} names a storage key that does not belong to it.`, {
-      hint: "The metadata file was edited by hand. Restore it from Git history, or delete it.",
+      hint: "The metadata file was edited by hand. Restore it from Git history, or delete it with the memory tools' history in mind.",
       details: { path: meta.path },
     });
   }
+}
+
+/** A stored file's metadata from a fresh snapshot, with every metadata file for the key check. */
+async function loadMeta(ctx: ToolContext, path: string): Promise<{ meta: FileMeta; all: FileMeta[] }> {
+  const all = listFiles((await ctx.store.snapshot()).files);
+  const meta = all.find((m) => m.path === path);
+  if (!meta) throw new MemoryError("NOT_FOUND", `${path} does not exist.`, { hint: 'memory_list shows every stored file (type "file").', details: { path } });
+  return { meta, all };
+}
+
+/** The result for an upload whose metadata is already stored (a repeated or racing completion), if it is. */
+async function completedFor(ctx: ToolContext, key: string): Promise<ToolOutput | null> {
+  const meta = listFiles((await ctx.store.snapshot()).files).find((m) => m.key === key);
+  if (!meta) return null;
+  return { text: `${meta.path} is already stored (version ${meta.version}).`, data: { ...metaData(meta), already_completed: true } };
 }
 
 const pathRef = {
@@ -177,7 +195,7 @@ export const memoryRequestUpload = defineTool({
     const files = filesOf(ctx);
     const filename = oneLine(input.filename, "filename", 200);
     // The name travels in the signed URL and ends up in the metadata: check it now, not only at completion.
-    assertNoPrivateFields({ filename }, { path: "files/upload" });
+    assertNoPrivateFields({ filename, slug: input.slug, project: input.project }, { path: "files/upload" });
     const mime = checkMime(input.mime_type);
     const sha256 = checkSha256(input.sha256);
     const project = checkProject(input.project);
@@ -212,6 +230,7 @@ export const memoryRequestUpload = defineTool({
       mime,
       sha256,
       slug,
+      ...(input.slug ? {} : { auto: true }),
       ...(project ? { project } : {}),
       filename,
     });
@@ -272,22 +291,12 @@ export const memoryCompleteUpload = defineTool({
         hint: "Save the full text with memory_save_document and pass a shorter summary here.",
       });
     }
-    const path = fileMetaPath(c.slug, c.project);
     // Scan the extracted text on its own first, so a refusal names lines of the caller's text.
-    if (extracted) assertNoPrivateData(extracted, { path });
+    if (extracted) assertNoPrivateData(privacyView(extracted), { path: fileMetaPath(c.slug, c.project) });
 
     // A second call for an upload that already completed returns the stored file.
-    const existing = await ctx.store.get(path);
-    if (existing) {
-      const meta = readFileMeta(existing);
-      if (meta && meta.key === c.key) {
-        return { text: `${path} is already stored (version ${meta.version}).`, data: { ...metaData(meta), already_completed: true } };
-      }
-      throw new MemoryError("ALREADY_EXISTS", `${path} was created by another upload in the meantime.`, {
-        hint: "Request a new upload (it will get another slug) and upload again.",
-        details: { path },
-      });
-    }
+    const done = await completedFor(ctx, c.key);
+    if (done) return done;
 
     if (await files.blobs.head(tombstoneKey(c.key))) {
       throw new MemoryError("FORBIDDEN", "This upload was stored and then deleted; its upload_id cannot store it again.", {
@@ -315,40 +324,46 @@ export const memoryCompleteUpload = defineTool({
       });
     }
 
-    const content = buildFileMeta(
-      {
-        slug: c.slug,
-        title,
-        description,
-        filename: c.filename,
-        mime: c.mime,
-        size: c.size,
-        sha256: c.sha256,
-        key: c.key,
-        ...(source ? { source } : {}),
-        capturedAt: ctx.now().toISOString(),
-        savedBy: ctx.actor.client,
-      },
-      extracted,
-    );
+    const fields = {
+      title,
+      description,
+      filename: c.filename,
+      mime: c.mime,
+      size: c.size,
+      sha256: c.sha256,
+      key: c.key,
+      ...(source ? { source } : {}),
+      capturedAt: ctx.now().toISOString(),
+      savedBy: ctx.actor.client,
+    };
     // Same filter as memory files over everything the caller supplied (the extracted text was checked above), but not
     // over the values the server writes (sha256, r2_key), whose hex digits can look like a card number to the Luhn
     // check. On refusal the bytes stay, so the call can be retried with redacted text.
-    assertNoPrivateFields({ title, description, source, filename: c.filename }, { path });
-    let saved;
-    try {
-      saved = await ctx.store.put(path, content, null, commitInfo("memory_complete_upload", ctx));
-    } catch (err) {
-      if (errorCode(err) === "ALREADY_EXISTS") {
-        // Two calls for the same upload raced: the other one stored it.
-        const raced = await ctx.store.get(path);
-        const meta = raced ? readFileMeta(raced) : null;
-        if (meta && meta.key === c.key) {
-          return { text: `${path} is already stored (version ${meta.version}).`, data: { ...metaData(meta), already_completed: true } };
-        }
-        throw new MemoryError("ALREADY_EXISTS", `${path} was created by another upload in the meantime.`, { hint: "Request a new upload and upload again.", details: { path } });
+    assertNoPrivateFields({ title, description, source, filename: c.filename }, { path: fileMetaPath(c.slug, c.project) });
+    // Another upload of the same name may have completed first: an automatic slug moves on to the next free one.
+    let path = "";
+    let saved: StoredFile | undefined;
+    for (let attempt = 1; !saved; attempt++) {
+      const taken = new Set((await ctx.store.snapshot()).files.map((f) => f.path));
+      path = fileMetaPath(c.slug, c.project);
+      if (taken.has(path) && c.auto) {
+        for (let n = 2; taken.has(path); n++) path = fileMetaPath(`${c.slug}-${n}`, c.project);
       }
-      throw err;
+      const slug = parseFileMetaPath(path)!.slug;
+      try {
+        saved = await ctx.store.put(path, buildFileMeta({ ...fields, slug }, extracted), null, commitInfo("memory_complete_upload", ctx));
+      } catch (err) {
+        if (errorCode(err) !== "ALREADY_EXISTS") throw err;
+        // Two calls for this upload raced, and the other one stored it.
+        const raced = await completedFor(ctx, c.key);
+        if (raced) return raced;
+        if (!c.auto || attempt >= 3) {
+          throw new MemoryError("ALREADY_EXISTS", `${path} was created by another upload in the meantime.`, {
+            hint: "Request a new upload with another slug, or without slug to have a free one chosen.",
+            details: { path },
+          });
+        }
+      }
     }
     await notifyWrite(ctx, path, saved);
     const meta = readFileMeta(saved)!;
@@ -371,12 +386,8 @@ export const memoryGetFile = defineTool({
   run: async (ctx, input) => {
     const files = filesOf(ctx);
     const path = resolveMetaPath(input);
-    const file = await ctx.store.get(path);
-    const meta = file ? readFileMeta(file) : null;
-    if (!meta) {
-      throw new MemoryError("NOT_FOUND", `${path} does not exist.`, { hint: 'memory_list shows every stored file (type "file").', details: { path } });
-    }
-    assertOwnKey(meta);
+    const { meta, all } = await loadMeta(ctx, path);
+    assertOwnKey(meta, all);
     const exp = nowSeconds(ctx) + DOWNLOAD_URL_TTL_SECONDS;
     const name = safeFilename(meta.filename || meta.slug, meta.mime);
     const token = await signToken(files.urlSecret, { v: 1, op: "get", key: meta.key, gid: files.principal, exp, mime: meta.mime, filename: name });
@@ -422,14 +433,12 @@ export const memoryDeleteFile = defineTool({
   run: async (ctx, input) => {
     const files = filesOf(ctx);
     const path = resolveMetaPath(input);
-    const file = await ctx.store.get(path);
-    const meta = file ? readFileMeta(file) : null;
-    if (!file || !meta) throw new MemoryError("NOT_FOUND", `${path} does not exist.`, { details: { path } });
-    assertOwnKey(meta);
-    if (file.version !== input.version) {
+    const { meta, all } = await loadMeta(ctx, path);
+    assertOwnKey(meta, all);
+    if (meta.version !== input.version) {
       throw new MemoryError("VERSION_CONFLICT", `${path} has changed since you read it.`, {
         hint: "Read it again with memory_get_file and pass the new version.",
-        details: { path, current: file.version },
+        details: { path, current: meta.version },
       });
     }
     // Metadata first, with the version check, so a stale caller cannot remove bytes another agent still points to.
@@ -459,6 +468,63 @@ export const memoryDeleteFile = defineTool({
         ? `Deleted ${path} and its stored bytes.`
         : `Deleted ${path}, but removing its bytes from file storage failed; the server owner can delete key ${meta.key} from the bucket.`,
       data: { path, deleted: true, bytes_deleted: bytesDeleted, ...(bytesDeleted ? {} : { key: meta.key }) },
+    };
+  },
+});
+
+/**
+ * How old an unreferenced object must be before memory_clean_up_files removes it: past the upload URL's
+ * life and the completion grace hour (75 minutes), with room to spare, so an upload still being completed is
+ * never touched. Deletion markers are kept as long, which outlives every URL that could use them.
+ */
+export const CLEAN_UP_AFTER_SECONDS = 2 * 60 * 60;
+/** Pages of 1,000 keys one call reads, so a call stays within the Worker's limits. */
+const CLEAN_UP_PAGES = 5;
+
+const CleanUpInput = z.object({
+  dry_run: z.boolean().optional().describe("Default true: only report what would be removed. Pass false to remove it."),
+});
+
+export const memoryCleanUpFiles = defineTool({
+  name: "memory_clean_up_files",
+  title: "Clean up file storage",
+  description:
+    "Find, and with dry_run=false remove, bytes in file storage that no stored file's metadata names (uploads that were never completed, or whose " +
+    `description was refused and never retried) and old deletion markers, once they are over ${CLEAN_UP_AFTER_SECONDS / 3600} hours old. ` +
+    "Only do this when the user asks. Reads up to 5,000 keys per call; call again if it says more remain. Errors: NOT_CONFIGURED.",
+  schema: CleanUpInput,
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  run: async (ctx, input) => {
+    const files = filesOf(ctx);
+    const dryRun = input.dry_run ?? true;
+    const referenced = new Set(listFiles((await ctx.store.snapshot()).files).map((m) => m.key));
+    const cutoff = ctx.now().getTime() - CLEAN_UP_AFTER_SECONDS * 1000;
+    const orphans: Array<{ key: string; size: number }> = [];
+    const markers: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await files.blobs.list(cursor);
+      for (const o of page.objects) {
+        if (o.uploaded.getTime() > cutoff) continue;
+        if (o.key.endsWith(".deleted")) markers.push(o.key);
+        else if (!referenced.has(o.key)) orphans.push({ key: o.key, size: o.size });
+      }
+      cursor = page.cursor;
+      pages++;
+    } while (cursor && pages < CLEAN_UP_PAGES);
+    if (!dryRun) for (const key of [...orphans.map((o) => o.key), ...markers]) await files.blobs.delete(key);
+    const bytes = orphans.reduce((n, o) => n + o.size, 0);
+    const verb = dryRun ? "Would remove" : "Removed";
+    return {
+      text: [
+        `${verb} ${orphans.length} unreferenced object${orphans.length === 1 ? "" : "s"} (${bytes} bytes) and ${markers.length} old deletion marker${markers.length === 1 ? "" : "s"}.`,
+        ...orphans.slice(0, 50).map((o) => `- ${o.key} (${o.size} bytes)`),
+        ...(orphans.length > 50 ? [`- and ${orphans.length - 50} more`] : []),
+        ...(cursor ? ["More keys remain: call again to continue."] : []),
+        ...(dryRun && orphans.length + markers.length > 0 ? ["Nothing was removed. Call again with dry_run=false to remove them."] : []),
+      ].join("\n"),
+      data: { dry_run: dryRun, orphans: orphans.map((o) => o.key), orphan_bytes: bytes, markers: markers.length, more: Boolean(cursor) },
     };
   },
 });

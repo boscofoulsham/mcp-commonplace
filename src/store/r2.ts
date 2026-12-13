@@ -21,6 +21,7 @@ export interface R2Like {
     options: { httpMetadata: { contentType: string }; sha256: string; customMetadata?: Record<string, string> },
   ): Promise<R2ObjectLike | null>;
   delete(key: string): Promise<void>;
+  list(options: { cursor?: string; limit?: number }): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; truncated: boolean; cursor?: string }>;
 }
 
 function hex(buf: ArrayBuffer | undefined): string | undefined {
@@ -98,6 +99,15 @@ export class R2BlobStore implements BlobStore {
       await this.bucket.delete(key);
     } catch (err) {
       throw upstream("delete the file", err);
+    }
+  }
+
+  async list(cursor?: string): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; cursor?: string }> {
+    try {
+      const page = await this.bucket.list({ ...(cursor ? { cursor } : {}), limit: 1000 });
+      return { objects: page.objects.map((o) => ({ key: o.key, size: o.size, uploaded: o.uploaded })), ...(page.truncated && page.cursor ? { cursor: page.cursor } : {}) };
+    } catch (err) {
+      throw upstream("list stored files", err);
     }
   }
 }

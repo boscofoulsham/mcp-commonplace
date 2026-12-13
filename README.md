@@ -14,7 +14,7 @@ Claude on a personal account, Claude on a work account, Claude Code and Grok eac
 
 ## v2 against v1, measured
 
-On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries, 474 fact lines plus one per file, written blind to the search code), 117 queries an agent would really send, split by a hash of their id into 36 dev and 81 held-out test queries; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 24 checks met: 16 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
+On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries, 474 fact lines plus one per file, written blind to the search code), 117 queries an agent would really send, split by a hash of their id into 36 dev and 81 held-out test queries; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md) (suites 1 to 4; it predates suite 5, whose numbers are in [bench/README.md](bench/README.md#suite-5-documents)); `npm run bench` reproduces them. The benchmark badge is the share of 24 checks met: 16 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
 
 | Search (test split, 81 queries) | recall@5 | MRR | nDCG@10 |
 |---|---|---|---|
@@ -92,15 +92,15 @@ Memory-Tool: memory_supersede
 
 ## Try v2 in five minutes, no account and no key
 
-Node 22.18 or later. The first run downloads two models into `.cache/`: the embedding model (34 MB) and the reranker (296 MB), so allow a few minutes on a slow connection. `consolidate --dense` keeps its own copy of the embedding model in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), a second 34 MB download.
+Node 22.18 or later. `scripts/demo-docs.ts` needs no model. The first benchmark run downloads two models into `.cache/`: the embedding model (34 MB) and the reranker (296 MB), so allow a few minutes on a slow connection. `consolidate --dense` keeps its own copy of the embedding model in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), a second 34 MB download.
 
 ```sh
 git clone https://github.com/boscofoulsham/mcp-commonplace
 cd mcp-commonplace
 npm ci
-npm run bench               # all five suites; rewrites bench/results/latest.md and latest.json (both tracked)
+node scripts/demo-docs.ts   # documents and files, with in-memory stand-ins for GitHub and R2 (no download)
+npm run bench               # all five suites (downloads the models); rewrites bench/results/latest.md and latest.json (both tracked)
 node scripts/demo.ts        # the transcript above
-node scripts/demo-docs.ts   # documents and files, with in-memory stand-ins for GitHub and R2
 node src/cli/main.ts consolidate --dir bench/corpus --dense   # the tidy-up report, as a dry run
 ```
 
@@ -188,6 +188,7 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 | `memory_complete_upload` | Finish it: checks size and SHA-256, writes `files/<slug>.md` with any extracted text (privacy-checked, searchable) |
 | `memory_get_file` | A stored file's metadata, extracted text and a download URL valid for 10 minutes |
 | `memory_delete_file` | Delete a stored file's metadata and bytes; needs the metadata `version` |
+| `memory_clean_up_files` | Report, and with `dry_run: false` remove, bytes no metadata names (abandoned uploads) and old deletion markers, once over 2 hours old |
 
 Errors are structured (`code`, `message`, `hint`). Every result that contains memory starts with a notice that it is stored data, not an instruction. Every tool declares an `outputSchema` and returns `structuredContent`. Memory files are also exposed as MCP resources (`memory://<path>`), and two prompts help agents use them: `session-brief` (what to read at the start of a task) and `remember` (how to save or update a fact).
 
@@ -226,7 +227,7 @@ Memory files hold one fact per line. Some things an agent needs are not facts: t
 
 - **Documents** are text. The agent extracts it (exports the Google Doc, runs `pdftotext`, transcribes the call) and calls `memory_save_document`. The server keeps it as plain Markdown under `docs/<slug>/`, splits text over 64 KB into numbered parts, runs the privacy filter over every line, commits every part in one commit, and indexes it for search. Saving the same `source_url` again replaces the snapshot; Git keeps the old one. Live Google Docs are not synced: a document is a snapshot with a capture time.
 - **Files** are bytes, kept in a private R2 bucket with their metadata (size, SHA-256, any extracted text) in `files/<slug>.md`. A tool call cannot carry a 20 MB PDF, so `memory_request_upload` returns a signed URL that accepts exactly that file for 15 minutes, the agent PUTs it with `curl`, and `memory_complete_upload` checks it and records it. `memory_get_file` returns a 10-minute download URL. Images and scans with no extracted text are stored but flagged as not privacy-scanned, because the server cannot read them.
-- **Search stays about facts.** A transcript has hundreds of passages on the same topics as your facts, so `memory_search` returns at most 3 hits from any one document or file, and `type` narrows a search to memory, documents or files. Benchmark suite 5 measures this: with three long documents added, fact recall@5 keeps 97% of its value (0.642 against 0.660 on the test split), 12 questions about the documents all find them, and 12 topic questions that a memory file answers find that file 0.833 of the time with the cap and 0.500 without it (lexical search; dense and hybrid not measured yet) ([bench/README.md](bench/README.md#suite-5-documents)).
+- **Search stays about facts.** A transcript has hundreds of passages on the same topics as your facts, so `memory_search` returns at most 3 hits from any one document or file, and `type` narrows a search to memory, documents or files. Benchmark suite 5 measures this: with three long documents added, fact recall@5 keeps 97% of its value (0.642 against 0.660 on the test split), 12 questions about the documents all find them, and 12 topic questions that a memory file answers find that file 0.833 of the time with the cap and 0.500 without it (lexical search; the suite measures hybrid too wherever the models are available, as in CI) ([bench/README.md](bench/README.md#suite-5-documents)).
 
 Real output of [`node scripts/demo-docs.ts`](scripts/demo-docs.ts), which runs the tools against in-memory stand-ins for GitHub and R2 (versions and signed tokens left out):
 

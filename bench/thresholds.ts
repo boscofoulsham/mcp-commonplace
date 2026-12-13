@@ -57,6 +57,8 @@ const DocumentsCheck = z.strictObject({
   suite: z.literal("documents"),
   metric: z.enum(["factRetention", "docRecall5", "topicFactRecall5"]),
   split: Split.optional(),
+  /** Default lexical. */
+  mode: z.enum(["lexical", "hybrid"]).optional(),
   ...Bound,
 });
 
@@ -108,7 +110,8 @@ export function lookup(report: BenchReport, check: Check): number | null {
       return v?.[check.pairs]?.[check.metric] ?? null;
     }
     case "documents": {
-      const d = report.documents;
+      const r = report.documents;
+      const d = check.mode === "hybrid" ? (r?.hybrid && !("unavailable" in r.hybrid) ? r.hybrid : undefined) : r;
       if (!d) return null;
       if (check.metric === "docRecall5") return d.docQueries.recall5;
       if (check.metric === "topicFactRecall5") return d.topicQueries.recall5;

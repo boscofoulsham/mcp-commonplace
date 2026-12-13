@@ -1,7 +1,7 @@
 // The benchmark report: one JSON shape (bench/results/latest.json) and its markdown rendering
 // (bench/results/latest.md). The README pastes the markdown; nothing here is hand-edited.
 import type { ConsolidateResult } from "./suites/consolidate.ts";
-import type { DocumentsResult } from "./suites/documents.ts";
+import type { DocumentsMeasures, DocumentsResult, QueryScores } from "./suites/documents.ts";
 import type { PrivacyResult } from "./suites/privacy.ts";
 import type { RetrievalResult, RetrievalRow } from "./suites/retrieval.ts";
 import type { StaleResult, StaleRow } from "./suites/stale.ts";
@@ -162,23 +162,36 @@ function consolidateSection(c: ConsolidateResult): string {
   return out.join("\n");
 }
 
+function documentsMeasures(m: DocumentsMeasures, splits: Split[]): string[] {
+  const out: string[] = [];
+  const header = ["Split", "Queries", "Fact recall@5 alone", "With documents, capped", "With documents, uncapped", "Kept, capped", "Kept, uncapped"];
+  const rows = splits.map((s) => {
+    const f = m.facts[s];
+    return f ? [s, String(f.n), fmt(f.without), fmt(f.capped), fmt(f.uncapped), fmt(f.retention), fmt(f.retentionUncapped)] : [s, "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"];
+  });
+  out.push(table(header, rows), "");
+  const line = (label: string, q: QueryScores): string =>
+    `${label} (${q.n}): recall@5 ${fmt(q.alone)} without the documents, ${fmt(q.recall5)} with them capped, ${fmt(q.recall5Uncapped)} uncapped.${q.missed.length ? ` Missed when capped: ${q.missed.join(", ")}.` : ""}`;
+  out.push(line("Questions about a document", m.docQueries), "");
+  out.push(line("Topic questions a memory file answers while the documents discuss the same topic", m.topicQueries), "");
+  return out;
+}
+
 function documentsSection(res: DocumentsResult, splits: Split[]): string {
   const out: string[] = [
     "## Suite 5: documents",
     "",
-    `${res.documents.count} long synthetic documents (${res.documents.files} files) on the corpus's own topics are added to the snapshot. Lexical search, as a Worker without the AI bindings serves it. "Capped" is memory_search as shipped (at most ${res.cap} hits per document); "uncapped" is the same search without the cap.`,
+    `${res.documents.count} long synthetic documents (${res.documents.files} files) on the corpus's own topics are added to the snapshot. "Capped" is memory_search as shipped (at most ${res.cap} hits per document); "uncapped" is the same search without the cap.`,
+    "",
+    "### Lexical (a Worker without the AI bindings)",
+    "",
+    ...documentsMeasures(res, splits),
+    "### Hybrid (BM25F + dense)",
     "",
   ];
-  const header = ["Split", "Queries", "Fact recall@5 alone", "With documents, capped", "With documents, uncapped", "Kept, capped", "Kept, uncapped"];
-  const rows = splits.map((s) => {
-    const f = res.facts[s];
-    return f ? [s, String(f.n), fmt(f.without), fmt(f.capped), fmt(f.uncapped), fmt(f.retention), fmt(f.retentionUncapped)] : [s, "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"];
-  });
-  out.push(table(header, rows), "");
-  const line = (label: string, q: DocumentsResult["docQueries"]): string =>
-    `${label} (${q.n}): recall@5 ${fmt(q.alone)} without the documents, ${fmt(q.recall5)} with them capped, ${fmt(q.recall5Uncapped)} uncapped.${q.missed.length ? ` Missed when capped: ${q.missed.join(", ")}.` : ""}`;
-  out.push(line("Questions about a document", res.docQueries), "");
-  out.push(line("Topic questions a memory file answers while the documents discuss the same topic", res.topicQueries), "");
+  if (!res.hybrid) out.push("Not run.", "");
+  else if ("unavailable" in res.hybrid) out.push(`Not run: ${res.hybrid.unavailable}.`, "");
+  else out.push(...documentsMeasures(res.hybrid, splits));
   return out.join("\n");
 }
 

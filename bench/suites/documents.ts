@@ -1,13 +1,13 @@
 // Suite 5: documents. Saved documents must be findable without pushing memory facts out of search.
 // Three long synthetic documents on the corpus's own topics (bench/documents.ts) are added to the
-// snapshot. The retrieval queries are run with lexical search, as a Worker without the AI bindings
-// serves it, before and after, and the planted document queries check the documents are found. Each is
-// run with memory_search's per-document cap (MAX_HITS_PER_ENTRY) and without it, to show what the cap does.
-// No model is needed, so this suite runs wherever the code does.
+// snapshot. The retrieval queries are run before and after, and the planted document queries check the
+// documents are found. Each is run with memory_search's per-document cap (MAX_HITS_PER_ENTRY) and without
+// it, to show what the cap does. Lexical search (what a Worker without the AI bindings serves) needs no
+// model and always runs; hybrid runs too when the bench has an embedder (the documents embedded with it).
 import { searchMemory } from "../../src/core/retrieval/index.ts";
 import { recallAtK } from "../../src/core/retrieval/metrics.ts";
 import { MAX_HITS_PER_ENTRY } from "../../src/core/tools.ts";
-import type { Snapshot } from "../../src/core/types.ts";
+import type { RetrievalDeps, Snapshot } from "../../src/core/types.ts";
 import type { RetrievalCase } from "../load.ts";
 import type { Split } from "../split.ts";
 import { mean } from "../stats.ts";
@@ -41,22 +41,28 @@ export interface QueryScores {
   missed: string[];
 }
 
-export interface DocumentsResult {
-  cap: number;
-  documents: { count: number; files: number };
+export interface DocumentsMeasures {
   facts: Partial<Record<Split, FactRecall>>;
   docQueries: QueryScores;
   /** Topic questions: is a line of the memory file that answers it in the top 5? */
   topicQueries: QueryScores;
 }
 
+export interface DocumentsResult extends DocumentsMeasures {
+  cap: number;
+  documents: { count: number; files: number };
+  /** The same measures with hybrid search, when the bench had an embedder; otherwise why not. */
+  hybrid?: DocumentsMeasures | { unavailable: string };
+}
+
 const DEPTH = 10;
 
-async function ids(snapshot: Snapshot, text: string, asOf: string | undefined, now: Date, cap: number | undefined): Promise<string[]> {
-  const out = await searchMemory(snapshot, { text, ...(asOf ? { asOf } : {}), limit: DEPTH, now }, undefined, {
-    mode: "lexical",
+async function ids(snapshot: Snapshot, text: string, asOf: string | undefined, now: Date, cap: number | undefined, deps?: RetrievalDeps): Promise<string[]> {
+  const out = await searchMemory(snapshot, { text, ...(asOf ? { asOf } : {}), limit: DEPTH, now }, deps, {
+    mode: deps ? "hybrid" : "lexical",
     ...(cap !== undefined ? { maxPerEntry: cap } : {}),
   });
+  if (deps && out.mode !== "hybrid") throw new Error(`hybrid search fell back to ${out.mode}: ${out.degraded ?? "no reason"}`);
   return out.results.map((r) => r.doc.id);
 }
 
@@ -71,8 +77,29 @@ export async function runDocuments(
   docQueries: DocumentQuery[],
   splits: Split[],
   now: Date,
+  /** Embedder and an index holding the fact lines and the documents' passages; absent means lexical only. */
+  hybrid?: RetrievalDeps | { unavailable: string },
 ): Promise<DocumentsResult> {
   const withDocs: Snapshot = { head: `${snapshot.head}+documents`, files: [...snapshot.files, ...documentFiles] };
+  const dirs = new Set(documentFiles.map((f) => f.path.split("/").slice(0, 2).join("/")));
+  const measure = (deps?: RetrievalDeps): Promise<DocumentsMeasures> => measureAll(snapshot, withDocs, cases, docQueries, splits, now, deps);
+  return {
+    cap: MAX_HITS_PER_ENTRY,
+    documents: { count: dirs.size, files: documentFiles.length },
+    ...(await measure()),
+    ...(hybrid === undefined ? {} : { hybrid: "unavailable" in hybrid ? hybrid : await measure(hybrid) }),
+  };
+}
+
+async function measureAll(
+  snapshot: Snapshot,
+  withDocs: Snapshot,
+  cases: RetrievalCase[],
+  docQueries: DocumentQuery[],
+  splits: Split[],
+  now: Date,
+  deps: RetrievalDeps | undefined,
+): Promise<DocumentsMeasures> {
   const facts: Partial<Record<Split, FactRecall>> = {};
   for (const split of splits) {
     const selected = cases.filter((c) => c.split === split);
@@ -80,9 +107,9 @@ export async function runDocuments(
     const capped: number[] = [];
     const uncapped: number[] = [];
     for (const c of selected) {
-      without.push(recallAtK(await ids(snapshot, c.query, c.asOf, now, MAX_HITS_PER_ENTRY), c.gold, 5));
-      capped.push(recallAtK(await ids(withDocs, c.query, c.asOf, now, MAX_HITS_PER_ENTRY), c.gold, 5));
-      uncapped.push(recallAtK(await ids(withDocs, c.query, c.asOf, now, undefined), c.gold, 5));
+      without.push(recallAtK(await ids(snapshot, c.query, c.asOf, now, MAX_HITS_PER_ENTRY, deps), c.gold, 5));
+      capped.push(recallAtK(await ids(withDocs, c.query, c.asOf, now, MAX_HITS_PER_ENTRY, deps), c.gold, 5));
+      uncapped.push(recallAtK(await ids(withDocs, c.query, c.asOf, now, undefined, deps), c.gold, 5));
     }
     const w = mean(without);
     const cp = mean(capped);
@@ -92,7 +119,7 @@ export async function runDocuments(
 
   const inTop5 = async (q: DocumentQuery, cap: number | undefined, snap: Snapshot = withDocs): Promise<number> => {
     const prefix = "document" in q ? `${q.document}/` : `${q.fact_path}#`;
-    return (await ids(snap, q.query, undefined, now, cap)).slice(0, 5).some((id) => id.startsWith(prefix)) ? 1 : 0;
+    return (await ids(snap, q.query, undefined, now, cap, deps)).slice(0, 5).some((id) => id.startsWith(prefix)) ? 1 : 0;
   };
   const score = async (qs: DocumentQuery[]): Promise<QueryScores> => {
     const alone: number[] = [];
@@ -108,10 +135,7 @@ export async function runDocuments(
     }
     return { n: qs.length, alone: mean(alone), recall5: mean(hits), recall5Uncapped: mean(hitsUncapped), missed };
   };
-  const dirs = new Set(documentFiles.map((f) => f.path.split("/").slice(0, 2).join("/")));
   return {
-    cap: MAX_HITS_PER_ENTRY,
-    documents: { count: dirs.size, files: documentFiles.length },
     facts,
     docQueries: await score(docQueries.filter((q) => "document" in q)),
     topicQueries: await score(docQueries.filter((q) => "fact_path" in q)),

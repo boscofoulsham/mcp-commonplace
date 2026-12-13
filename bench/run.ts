@@ -15,6 +15,8 @@ import { currentCommit } from "./git.ts";
 import { loadBench } from "./load.ts";
 import { renderMarkdown, type BenchReport } from "./report.ts";
 import type { Split } from "./split.ts";
+import { buildCorpus } from "../src/core/retrieval/index.ts";
+import type { RetrievalDeps } from "../src/core/types.ts";
 import { benchDocuments } from "./documents.ts";
 import { parseJsonl } from "./load.ts";
 import { runConsolidate } from "./suites/consolidate.ts";
@@ -72,7 +74,7 @@ async function main(): Promise<number> {
   const data = await loadBench(BENCH_ROOT, BENCH_NOW);
   const rankingSuites = suites.some((s) => s === "retrieval" || s === "stale");
   const wantsDense = rankingSuites && systemNames.some((n) => n === "dense" || n === "hybrid" || n === "hybrid+rerank");
-  const wantsEmbedder = (wantsDense || suites.includes("consolidate")) && !values["no-embed"];
+  const wantsEmbedder = (wantsDense || suites.includes("consolidate") || suites.includes("documents")) && !values["no-embed"];
   let embedded: Embedded | undefined;
   if (wantsEmbedder) {
     console.error(`embedding ${data.docs.length} lines (cache: ${join(DEFAULT_CACHE_DIR, "embeddings")}) ...`);
@@ -114,7 +116,14 @@ async function main(): Promise<number> {
   if (suites.includes("documents")) {
     const file = join(BENCH_ROOT, "queries", "documents.jsonl");
     const queries = parseJsonl("documents.jsonl", await readFile(file, "utf8"), DocumentQuerySchema);
-    report.documents = await runDocuments(data.snapshot, await benchDocuments(BENCH_NOW), data.retrieval, queries, splits, BENCH_NOW);
+    const documentFiles = await benchDocuments(BENCH_NOW);
+    // Hybrid needs the documents' passages embedded too; the fact lines come from the embedding cache.
+    let hybrid: RetrievalDeps | { unavailable: string } = { unavailable: "nothing was embedded in this run (--no-embed, or no suite needed the model)" };
+    if (embedded) {
+      const all = buildCorpus({ head: "documents", files: [...data.snapshot.files, ...documentFiles] }, BENCH_NOW);
+      hybrid = (await embedCorpus(all)).deps;
+    }
+    report.documents = await runDocuments(data.snapshot, documentFiles, data.retrieval, queries, splits, BENCH_NOW, hybrid);
   }
 
   const markdown = renderMarkdown(report);

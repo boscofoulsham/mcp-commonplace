@@ -4,6 +4,7 @@ import { sha256Hex } from "../core/documents.ts";
 import { MemoryError, type BlobInfo, type BlobStore } from "../core/types.ts";
 
 interface Entry {
+  uploaded: Date;
   bytes: Uint8Array;
   contentType: string;
   sha256?: string;
@@ -26,9 +27,12 @@ export class InMemoryBlobStore implements BlobStore {
   }
 
   /** Stores bytes without any check or checksum, to simulate an object written some other way. */
-  seed(key: string, bytes: Uint8Array, contentType = "application/octet-stream"): void {
-    this.objects.set(key, { bytes: new Uint8Array(bytes), contentType, metadata: {} });
+  seed(key: string, bytes: Uint8Array, contentType = "application/octet-stream", uploaded: Date = this.now()): void {
+    this.objects.set(key, { uploaded, bytes: new Uint8Array(bytes), contentType, metadata: {} });
   }
+
+  /** Clock for upload times; tests may replace it. */
+  now: () => Date = () => new Date();
 
   has(key: string): boolean {
     return this.objects.has(key);
@@ -54,7 +58,7 @@ export class InMemoryBlobStore implements BlobStore {
     if (actual !== opts.sha256) {
       throw new MemoryError("INVALID_FORMAT", "The bytes received do not match the SHA-256 given when the upload was requested.");
     }
-    const e = { bytes: new Uint8Array(bytes), contentType: opts.contentType, sha256: actual, metadata: { ...opts.metadata } };
+    const e = { uploaded: this.now(), bytes: new Uint8Array(bytes), contentType: opts.contentType, sha256: actual, metadata: { ...opts.metadata } };
     this.objects.set(key, e);
     return this.info(key, e);
   }
@@ -76,5 +80,12 @@ export class InMemoryBlobStore implements BlobStore {
   async delete(key: string): Promise<void> {
     this.ops.push({ op: "delete", key });
     this.objects.delete(key);
+  }
+
+  async list(cursor?: string): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; cursor?: string }> {
+    const all = [...this.objects].map(([key, e]) => ({ key, size: e.bytes.length, uploaded: e.uploaded })).sort((a, b) => (a.key < b.key ? -1 : 1));
+    const start = cursor ? Number(cursor) : 0;
+    const page = all.slice(start, start + 1000);
+    return { objects: page, ...(start + 1000 < all.length ? { cursor: String(start + 1000) } : {}) };
   }
 }

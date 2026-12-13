@@ -86,6 +86,7 @@ const SAMPLE_CALLS: Record<string, SampleInput[]> = {
   ],
   memory_get_file: [() => ({ path: "files/scan.md" })],
   memory_delete_file: [async (s) => ({ path: "files/scan.md", version: await versionOf(s, "files/scan.md") })],
+  memory_clean_up_files: [() => ({}), () => ({ dry_run: false })],
 };
 
 describe("output schema coverage", () => {

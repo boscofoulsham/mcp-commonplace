@@ -10,7 +10,7 @@
 // use, so removing someone cuts off their URLs at once, and the bucket itself is never public.
 import YAML from "yaml";
 import { asString, parseFrontmatterAndBody } from "./format.ts";
-import { fileMetaPath, parseFileMetaPath } from "./paths.ts";
+import { fileMetaPath, isSlug, parseFileMetaPath } from "./paths.ts";
 import { LIMITS, MemoryError, type StoredFile } from "./types.ts";
 
 /** Largest file, in bytes. */
@@ -87,6 +87,8 @@ export interface UploadClaims {
   mime: string;
   sha256: string;
   slug: string;
+  /** True when the slug came from the file name: completion may then take the next free one if it was taken meanwhile. */
+  auto?: boolean;
   project?: string;
   filename: string;
 }
@@ -199,10 +201,16 @@ export function tombstoneKey(key: string): string {
   return `${key}.deleted`;
 }
 
-/** True when `key` is a storage key this server made for that slug and project (see blobKey). */
-export function keyBelongsTo(key: string, slug: string, project: string | undefined): boolean {
-  const prefix = `${fileMetaPath(slug, project).slice(0, -3)}/`;
-  return key.startsWith(prefix) && /^[0-9a-f]{32}$/.test(key.slice(prefix.length));
+/**
+ * True when `key` has the shape of a storage key this server makes (blobKey) for a file in that project:
+ * "files/<slug>/" (or the project's files folder) and 32 hex characters. The slug in the key is the one asked for
+ * at upload; the metadata file may sit under the next free slug if that one was taken meanwhile.
+ */
+export function isFileKey(key: string, project: string | undefined): boolean {
+  const root = fileMetaPath("x", project).slice(0, -"x.md".length);
+  if (!key.startsWith(root)) return false;
+  const [slug, nonce, extra] = key.slice(root.length).split("/");
+  return extra === undefined && slug !== undefined && isSlug(slug) && nonce !== undefined && /^[0-9a-f]{32}$/.test(nonce);
 }
 
 // ---------------------------------------------------------------------------

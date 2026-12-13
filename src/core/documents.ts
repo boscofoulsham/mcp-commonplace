@@ -66,6 +66,20 @@ export function normaliseDocumentText(text: string): string {
   return out;
 }
 
+/**
+ * The copy of a document's text that the privacy filter reads. Ordinary writing uses a few characters the
+ * filter's invisible-character rule refuses in memory files: the zero-width joiner inside emoji sequences
+ * (a family emoji, a shrug with a gender sign), the zero-width non-joiner (Persian and Indic scripts) and
+ * the left-to-right and right-to-left marks (Hebrew and Arabic). Only for the scan, they become spaces
+ * (same length, so line numbers hold); a joiner anywhere else, the zero-width space, word joiners,
+ * bidirectional overrides and isolates, and tag characters are still refused. The text is stored as sent.
+ */
+export function privacyView(text: string): string {
+  return text
+    .replace(/(?<=\p{Extended_Pictographic}(?:[\u{1F3FB}-\u{1F3FF}]|\uFE0F)?)\u200D(?=\p{Extended_Pictographic})/gu, " ")
+    .replace(/[\u200C\u200E\u200F]/g, " ");
+}
+
 /** A one-line frontmatter value: trimmed, no line breaks or control characters, at most `max` characters. */
 export function oneLine(value: string, field: string, max: number): string {
   const v = value.trim();

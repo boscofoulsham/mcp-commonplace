@@ -8,7 +8,11 @@ import { benchDocuments } from "../bench/documents.ts";
 import { BENCH_NOW, BENCH_ROOT } from "../bench/env.ts";
 import { loadBench } from "../bench/load.ts";
 import { runDocuments, type DocumentQuery } from "../bench/suites/documents.ts";
+import { buildCorpus } from "../src/core/retrieval/index.ts";
 import { LIMITS } from "../src/core/types.ts";
+import { InMemoryVectorIndex } from "../src/store/index/local.ts";
+import { syncIndex } from "../src/store/index/sync.ts";
+import { FakeEmbedder } from "./index-fakes.ts";
 
 describe("documents suite", () => {
   it("keeps fact recall, finds the documents, and the cap protects topic facts", async () => {
@@ -26,5 +30,20 @@ describe("documents suite", () => {
     expect(res.docQueries.alone).toBe(0);
     expect(res.topicQueries.recall5!).toBeGreaterThanOrEqual(0.75);
     expect(res.topicQueries.recall5!).toBeGreaterThan(res.topicQueries.recall5Uncapped!);
+  }, 60_000);
+
+  it("also measures hybrid search when given an embedder and an index holding the documents", async () => {
+    const data = await loadBench(BENCH_ROOT, BENCH_NOW);
+    const files = await benchDocuments(BENCH_NOW);
+    const embedder = new FakeEmbedder();
+    const index = new InMemoryVectorIndex();
+    await syncIndex(buildCorpus({ head: "all", files: [...data.snapshot.files, ...files] }, BENCH_NOW), embedder, index);
+    const queries: DocumentQuery[] = [{ id: "d-x", query: "who is recording the launch video voiceover?", document: "docs/app-v2-launch-planning-call" }];
+    const res = await runDocuments(data.snapshot, files, data.retrieval.slice(0, 5), queries, ["test", "dev"], BENCH_NOW, { embedder, index });
+    expect(res.hybrid && !("unavailable" in res.hybrid)).toBe(true);
+    const hybrid = res.hybrid as Exclude<typeof res.hybrid, { unavailable: string } | undefined>;
+    expect(hybrid.docQueries.n).toBe(1);
+    const off = await runDocuments(data.snapshot, files, [], [], ["test"], BENCH_NOW, { unavailable: "no model" });
+    expect(off.hybrid).toEqual({ unavailable: "no model" });
   }, 60_000);
 });

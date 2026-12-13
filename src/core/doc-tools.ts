@@ -13,6 +13,7 @@ import {
   MAX_TITLE_CHARS,
   normaliseDocumentText,
   oneLine,
+  privacyView,
   readDocumentMeta,
   SOURCE_TYPES,
   type BuiltDocument,
@@ -192,8 +193,8 @@ export const memorySaveDocument = defineTool({
     // title, description and source_url. It does not read the frontmatter the server adds (sha256, snapshot),
     // whose hex digits can look like a card number to the Luhn check.
     const where = documentFile(documentDir(input.slug ?? slugify(title), project), 0);
-    assertNoPrivateData(text, { path: where });
-    assertNoPrivateFields({ title, description, source_url: sourceUrl }, { path: where });
+    assertNoPrivateData(privacyView(text), { path: where });
+    assertNoPrivateFields({ title, description, source_url: sourceUrl, slug: input.slug, project }, { path: where });
     const req: SaveRequest = { title, description, sourceUrl, sourceType: input.source_type, project, ...(input.slug ? { slug: input.slug } : {}), text };
     // A multi-file commit fails if anything else was written since the snapshot was read; read again and retry.
     for (let attempt = 1; ; attempt++) {
@@ -263,7 +264,9 @@ async function writeDocument(ctx: ToolContext, snap: Snapshot, built: BuiltDocum
       return saveConflict(err, dir);
     }
     const notify = indexBudget(ctx);
-    for (const f of saved) await notify(f.path, f);
+    // index.md first: its title and description are what a search for the document by name finds.
+    const ordered = [...saved.filter((f) => f.path === built.index.path), ...saved.filter((f) => f.path !== built.index.path)];
+    for (const f of ordered) await notify(f.path, f);
     for (const f of leftover) await notify(f.path, null);
     return { index: saved.find((f) => f.path === built.index.path)!, cleanupFailed: [] };
   }

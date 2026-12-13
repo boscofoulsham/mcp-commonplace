@@ -249,6 +249,13 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     bytes_deleted: z.boolean(),
     key: z.string().optional(),
   }),
+  memory_clean_up_files: z.looseObject({
+    dry_run: z.boolean(),
+    orphans: z.array(z.string()),
+    orphan_bytes: count,
+    markers: count,
+    more: z.boolean(),
+  }),
   log_handback: z.looseObject(evalLogResult),
   log_outcome: z.looseObject({ ...evalLogResult, handback_id: z.string() }),
 };

@@ -5,7 +5,7 @@ import { sha256Hex } from "../src/core/documents.ts";
 import {
   blobKey,
   buildFileMeta,
-  keyBelongsTo,
+  isFileKey,
   checkMime,
   checkSha256,
   readFileMeta,
@@ -106,9 +106,11 @@ describe("file checks", () => {
     expect(a).toMatch(/^files\/scan\/[0-9a-f]{32}$/);
     expect(blobKey("scan", undefined)).not.toBe(a);
     expect(blobKey("deck", "snoozly")).toMatch(/^projects\/snoozly\/files\/deck\/[0-9a-f]{32}$/);
-    expect(keyBelongsTo(a, "scan", undefined)).toBe(true);
-    expect(keyBelongsTo(a, "other", undefined)).toBe(false);
-    expect(keyBelongsTo(`${a}/../x`, "scan", undefined)).toBe(false);
+    expect(isFileKey(a, undefined)).toBe(true);
+    expect(isFileKey(a, "snoozly")).toBe(false);
+    expect(isFileKey(`${a}/../x`, undefined)).toBe(false);
+    expect(isFileKey("files/scan/not-hex", undefined)).toBe(false);
+    expect(isFileKey(blobKey("deck", "snoozly"), "snoozly")).toBe(true);
   });
 
   it("writes and reads metadata, flagging a file with no extracted text as unscanned", () => {
@@ -151,6 +153,14 @@ function fakeBucket(opts: { failPut?: Error } = {}): R2Like & { objects: Map<str
     async delete(key) {
       objects.delete(key);
     },
+    async list(options) {
+      const keys = [...objects.keys()].sort();
+      const start = options.cursor ? Number(options.cursor) : 0;
+      const limit = options.limit ?? 1000;
+      const page = keys.slice(start, start + limit).map((key) => ({ key, size: objects.get(key)!.bytes.length, uploaded: new Date(0) }));
+      const truncated = start + limit < keys.length;
+      return { objects: page, truncated, ...(truncated ? { cursor: String(start + limit) } : {}) };
+    },
   };
 }
 
@@ -165,6 +175,7 @@ describe("R2BlobStore", () => {
     expect(await store.head("k")).toMatchObject({ sha256: sha });
     const got = await store.get("k");
     expect(new TextDecoder().decode(await new Response(got!.body).arrayBuffer())).toBe("hello");
+    expect((await store.list()).objects.map((o) => o.key)).toEqual(["k"]);
     await store.delete("k");
     expect(await store.head("k")).toBeNull();
   });

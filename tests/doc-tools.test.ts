@@ -185,6 +185,8 @@ describe("memory_save_document and memory_read_document", () => {
     expect((await refusal(ctx, "memory_save_document", { ...BRIEF, title: "two\nlines" })).code).toBe("INVALID_FORMAT");
     expect((await refusal(ctx, "memory_save_document", { ...BRIEF, slug: "Bad Slug" })).code).toBe("INVALID_PATH");
     expect((await refusal(ctx, "memory_save_document", { ...BRIEF, project: "../x" })).code).toBe("INVALID_PATH");
+    // A slug or project is privacy-checked too: it ends up in a path.
+    expect((await refusal(ctx, "memory_save_document", { ...BRIEF, project: ["4111", "1111", "1111", "1111"].join("") })).code).toBe("PRIVACY_REFUSED");
     expect((await refusal(ctx, "memory_read_document", { path: "areas/x.md" })).code).toBe("INVALID_PATH");
     expect((await refusal(ctx, "memory_read_document", { slug: "missing" })).code).toBe("NOT_FOUND");
     expect((await refusal(ctx, "memory_read_document", {})).code).toBe("INVALID_FORMAT");
@@ -335,6 +337,17 @@ describe("privacy filter and server-written values", () => {
     expect(saved.data.parts).toBe(0);
   });
 
+  it("accepts emoji sequences and right-to-left marks but still refuses hidden characters elsewhere", async () => {
+    const { ctx } = await setup();
+    const chat = "Alex: sounds good \u{1F937}\u200D\u2642\uFE0F\nSam: family day \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\nPriya: \u05E9\u05DC\u05D5\u05DD\u200F means hello\nTom: \u{1F468}\u{1F3FD}\u200D\u{1F4BB}";
+    expect((await call(ctx, "memory_save_document", { ...BRIEF, text: chat })).data.parts).toBe(0);
+    expect((await call(ctx, "memory_read_document", { slug: "stackfix-round-2-prep" })).data.content).toBe(chat);
+    const hidden = await refusal(ctx, "memory_save_document", { ...BRIEF, source_url: "urn:x:2", text: "plain\nzero\u200Bwidth" });
+    expect(hidden.code).toBe("PRIVACY_REFUSED");
+    expect(hidden.message).toContain("injection (line 2)");
+    expect((await refusal(ctx, "memory_save_document", { ...BRIEF, source_url: "urn:x:3", text: "override \u202Ehere" })).code).toBe("PRIVACY_REFUSED");
+  });
+
   it("names the field when a title or source_url is refused", async () => {
     const { ctx } = await setup();
     const token = "ghp_" + "Ab3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6".slice(0, 36);
@@ -413,12 +426,12 @@ describe("documents in hybrid search", () => {
     const onWrite = createOnWrite({ embedder, index }, (path, content, version) => buildCorpus({ head: version, files: [{ path, content, version }] }, NOW));
     const hybrid: ToolContext = { ...ctx, retrieval: { embedder, index, onWrite } };
     const saved = await call(hybrid, "memory_save_document", { title: "Pilot call", description: "Pilot call transcript", source_url: "urn:call:pilot", source_type: "transcript", text: transcript() });
-    // The first INDEX_UPDATES_PER_SAVE files are indexed at once; the self-filling index (or reindex) does the rest.
+    // index.md and the first parts, INDEX_UPDATES_PER_SAVE files in all, are indexed at once; the self-filling index (or reindex) does the rest.
     const partPaths = Array.from({ length: saved.data.parts as number }, (_, i) => `docs/pilot-call/part-${String(i + 1).padStart(3, "0")}.md`);
     expect(partPaths.length).toBeGreaterThan(INDEX_UPDATES_PER_SAVE);
     const indexed: string[] = [];
     for (const p of [...partPaths, "docs/pilot-call/index.md"]) if ((await index.idsForPath(p)).length > 0) indexed.push(p);
-    expect(indexed).toEqual(partPaths.slice(0, INDEX_UPDATES_PER_SAVE));
+    expect(indexed).toEqual([...partPaths.slice(0, INDEX_UPDATES_PER_SAVE - 1), "docs/pilot-call/index.md"]);
     const res = await call(hybrid, "memory_search", { query: "quokka budget second pilot" });
     expect(res.data.mode).toBe("hybrid");
     expect(res.data.channels).toEqual(["lexical", "dense"]);

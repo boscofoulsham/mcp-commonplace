@@ -85,8 +85,9 @@ export interface MemoryStore {
   /**
    * Optional: several creates, updates and deletes as one commit, applied only if the store's head is still
    * `expectedHead` (Snapshot.head), VERSION_CONFLICT otherwise. All or nothing. `subject` names the change in
-   * the commit message (e.g. a document folder). Returns the stored files, deletes left out. Stores without it
-   * get one write per file.
+   * the commit message (e.g. a document folder). Returns the stored files, deletes left out. Every store in this
+   * repository has it; it is optional so a MemoryStore written elsewhere against the v2 interface still works,
+   * with one write per file (documents.ts says how readers stay consistent then).
    */
   commitMany?(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]>;
 }
@@ -220,6 +221,8 @@ export interface BlobStore {
   get(key: string): Promise<{ info: BlobInfo; body: ReadableStream<Uint8Array> } | null>;
   /** Deleting a missing key is not an error. */
   delete(key: string): Promise<void>;
+  /** One page of keys, oldest first not guaranteed; for memory_clean_up_files. */
+  list(cursor?: string): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; cursor?: string }>;
 }
 
 /** What the file tools need: the bytes store, the URL signing secret, where the URLs point and who is asking. */

@@ -71,7 +71,7 @@ The write filter (`scanPrivacy`) is run on each labelled text. Positive means re
 
 ## Suite 5: documents
 
-Saved documents (`memory_save_document`) are searched with memory facts, and a long transcript has hundreds of passages on the same topics as the facts. This suite checks they do not crowd the facts out. `bench/documents.ts` generates three long documents (about 150 KB each, so several parts) on the corpus's own topics, laid out exactly as the tool stores them, each with two planted statements found nowhere else. Then, with lexical search (what a Worker without the AI bindings serves, and the only mode that needs no model):
+Saved documents (`memory_save_document`) are searched with memory facts, and a long transcript has hundreds of passages on the same topics as the facts. This suite checks they do not crowd the facts out. `bench/documents.ts` generates three long documents (about 150 KB each, so several parts) on the corpus's own topics, laid out exactly as the tool stores them, each with four planted statements found nowhere else. Then, with lexical search (what a Worker without the AI bindings serves, and the only mode that needs no model) and, when the run has the embedding model, with hybrid search too:
 
 - **Fact retention**: the retrieval queries' recall@5 with the documents saved, as a share of recall@5 without them.
 - **Questions about a document** (`bench/queries/documents.jsonl`, `d-` ids): is the right document in the top 5?
@@ -90,7 +90,7 @@ Questions about a document (12): recall@5 0.000 without the documents, 1.000 wit
 
 Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 0.833 with them capped, 0.500 uncapped. Missed when capped: t-007, t-012.
 
-The cap is what keeps topic facts visible: 0.833 with it, 0.500 without. Two topic questions (t-007, Wellway buyer feedback; t-012, Sleep Coach clinical sign-off) still lose their fact to a document. The documents are generated from a handful of sentences per topic, varied by speaker, opener and closing phrase; real transcripts are more varied, so treat these as a regression guard, not a forecast. Dense and hybrid search are not measured here: the suite would need the documents embedded, which the run that added it could not download a model for.
+The cap is what keeps topic facts visible: 0.833 with it, 0.500 without. Two topic questions (t-007, Wellway buyer feedback; t-012, Sleep Coach clinical sign-off) still lose their fact to a document. The documents are generated from a handful of sentences per topic, varied by speaker, opener and closing phrase; real transcripts are more varied, so treat these as a regression guard, not a forecast. The hybrid rows need the embedding model, which this local run could not download (`--no-embed`); CI's Benchmark job downloads it and prints them in its log.
 
 ## Thresholds and CI
 

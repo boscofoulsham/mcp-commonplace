@@ -129,6 +129,38 @@ describe("upload flow", () => {
     expect(again.data).toMatchObject({ already_completed: true, path: "files/deck.md" });
   });
 
+  it("gives the second of two same-name uploads the next free slug, so no bytes are left behind", async () => {
+    const env = await setup();
+    const a = pdfBytes("%PDF first");
+    const b = pdfBytes("%PDF second");
+    const reqA = await call(env.ctx, "memory_request_upload", await fileArgs("scan.pdf", a, PDF));
+    const reqB = await call(env.ctx, "memory_request_upload", await fileArgs("scan.pdf", b, PDF));
+    expect(reqA.data.slug).toBe("scan");
+    expect(reqB.data.slug).toBe("scan");
+    expect((await putBytes(env.files, String(reqA.data.upload_url), a, PDF, { now: env.clock.get })).status).toBe(201);
+    expect((await putBytes(env.files, String(reqB.data.upload_url), b, PDF, { now: env.clock.get })).status).toBe(201);
+    await call(env.ctx, "memory_complete_upload", { upload_id: reqA.data.upload_id, description: "First" });
+    const second = await call(env.ctx, "memory_complete_upload", { upload_id: reqB.data.upload_id, description: "Second" });
+    expect(second.data.path).toBe("files/scan-2.md");
+    // Both files download, each with its own bytes.
+    const got = await call(env.ctx, "memory_get_file", { slug: "scan-2" });
+    const res = await handleFileRequest(new Request(String(got.data.download_url)), routeDeps(env.files, { now: env.clock.get }));
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(b);
+    // A slug asked for explicitly is not moved.
+    const reqC = await call(env.ctx, "memory_request_upload", { ...(await fileArgs("other.pdf", pdfBytes("%PDF c"), PDF)), slug: "fixed" });
+    const reqD = await call(env.ctx, "memory_request_upload", { ...(await fileArgs("other.pdf", pdfBytes("%PDF d"), PDF)), slug: "fixed" });
+    await putBytes(env.files, String(reqC.data.upload_url), pdfBytes("%PDF c"), PDF, { now: env.clock.get });
+    await putBytes(env.files, String(reqD.data.upload_url), pdfBytes("%PDF d"), PDF, { now: env.clock.get });
+    await call(env.ctx, "memory_complete_upload", { upload_id: reqC.data.upload_id, description: "C" });
+    expect((await refusal(env.ctx, "memory_complete_upload", { upload_id: reqD.data.upload_id, description: "D" })).code).toBe("ALREADY_EXISTS");
+  });
+
+  it("does not refuse emoji, joiners and right-to-left marks in extracted text", async () => {
+    const env = await setup();
+    const done = await store(env, pdfBytes(), PDF, "chat.pdf", { extracted_text: "Chat export: \u{1F937}\u200D\u2642\uFE0F fine by me \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\nShalom \u05E9\u05DC\u05D5\u05DD\u200F" });
+    expect(done.data.privacy_scan).toBe("extracted_text");
+  });
+
   it("keeps project files under the project", async () => {
     const env = await setup();
     const req = await call(env.ctx, "memory_request_upload", { ...(await fileArgs("plan.pdf", pdfBytes(), PDF)), project: "snoozly" });
@@ -428,6 +460,35 @@ describe("stored files in search, get and delete", () => {
     const del = await call(env.ctx, "memory_delete_file", { slug: "deck", version });
     expect(del.data).toMatchObject({ deleted: true, bytes_deleted: false });
     expect(String(del.data.key)).toMatch(/^files\/deck\//);
+  });
+});
+
+describe("memory_clean_up_files", () => {
+  it("reports, then removes, old unreferenced bytes and old markers, and never touches stored files or recent uploads", async () => {
+    const env = await setup();
+    const blobs = env.files.blobs;
+    blobs.now = () => new Date(env.clock.get());
+    await store(env, pdfBytes(), PDF, "kept.pdf");
+    // An upload that was never completed, and one still within its grace hour.
+    const old = await call(env.ctx, "memory_request_upload", await fileArgs("abandoned.pdf", pdfBytes("%PDF old"), PDF));
+    await putBytes(env.files, String(old.data.upload_url), pdfBytes("%PDF old"), PDF, { now: env.clock.get });
+    await store(env, pdfBytes("%PDF gone"), PDF, "gone.pdf");
+    await call(env.ctx, "memory_delete_file", { slug: "gone", version: (await env.store.get("files/gone.md"))!.version });
+    env.clock.advance(3 * 60 * 60_000);
+    const fresh = await call(env.ctx, "memory_request_upload", await fileArgs("fresh.pdf", pdfBytes("%PDF fresh"), PDF));
+    await putBytes(env.files, String(fresh.data.upload_url), pdfBytes("%PDF fresh"), PDF, { now: env.clock.get });
+
+    const report = await call(env.ctx, "memory_clean_up_files", {});
+    expect(report.data).toMatchObject({ dry_run: true, markers: 1 });
+    expect(report.data.orphans).toEqual([expect.stringMatching(/^files\/abandoned\//)]);
+    const before = blobs.size;
+    const done = await call(env.ctx, "memory_clean_up_files", { dry_run: false });
+    expect(done.text).toContain("Removed 1 unreferenced object");
+    expect(blobs.size).toBe(before - 2);
+    // The stored file and the recent upload are untouched.
+    const kept = await call(env.ctx, "memory_get_file", { slug: "kept" });
+    expect((await handleFileRequest(new Request(String(kept.data.download_url)), routeDeps(env.files, { now: env.clock.get }))).status).toBe(200);
+    await call(env.ctx, "memory_complete_upload", { upload_id: fresh.data.upload_id, description: "Fresh" });
   });
 });
 
