@@ -163,9 +163,35 @@ export function roughKeys(text: string): string[] {
   return out;
 }
 
-/** Changes a word the way it should read for a "said about the user" line: "I", "my" and "the user" are one subject. */
-const USER_WORDS = new Set(["user", "i", "me", "my", "mine", "myself"]);
+/** "I", "my" and "the user" are one subject: the person whose memory this is. */
+const USER_WORDS = new Set(["i", "me", "my", "mine", "myself"]);
 export const USER = "@user";
+
+/** What can follow "the user" as a verb or adverb and does not end in -s, -ed or -ly. */
+const AFTER_USER = new Set(
+  ("am can cannot could did do had may might must shall should will won would and or who whose also always never often only now just still no not once almost " +
+    "became began bought broke brought built came chose cut did drew drove fell felt flew found gave got grew heard held hurt kept knew learnt left lost made met paid put quit ran read rode said sat saw sent set shut slept sold spent spoke spun stood swore taught thought told took understood went won wore wrote").split(" "),
+);
+/** Things a product has for its users; "user accounts" is never the owner doing something. */
+const USER_NOUNS = /^(?:accounts|analytics|bas(?:es|is)|ids|journeys|flows|guides|manuals|metrics|names|numbers|permissions|personas|preferences|profiles|roles|sessions|settings|stories|access|status|process|success|data|feed|need)$/;
+/** Nouns that are verbs too: "user interviews start in May", but "the user interviews candidates". */
+const EITHER = /^(?:interviews|tests|needs|reports|reviews|requests|groups|comments|votes|visits|logins|trials|surveys|searches|complaints|uploads|messages|posts|limits|controls|types)$/;
+const AS_NOUN = /^\s+(?:for|in|at|of|on|from|by|with|are|were|is|was|have|had|will|must|should|can|start|end|run|take|show|say|suggest|happen|cost|need)\b/i;
+
+/** Whether "user" at this place is the person whose memory this is, and not a product's users ("user accounts", "the user guide"). */
+function isOwner(text: string, start: number, end: number, first: boolean): boolean {
+  if (!first && !/\bthe\s+$/i.test(text.slice(0, start))) return false;
+  const rest = text.slice(end);
+  if (/^[-\u2010\u2011/]\p{L}/u.test(rest)) return false;
+  const next = /^\s+(\p{L}+)/u.exec(rest);
+  if (!next) return true;
+  const w = next[1]!.toLowerCase();
+  if (USER_NOUNS.test(w)) return false;
+  if (/^['\u2019]t\b/.test(rest.slice(next[0].length))) return true;
+  if (EITHER.test(w)) return !AS_NOUN.test(rest.slice(next[0].length));
+  // A verb after "the user" ends in -s or -ed or is one of a few: "the user interface" is a thing.
+  return /(?:[^s]s|ed|ly)$/.test(w) || AFTER_USER.has(w);
+}
 
 export function readStatement(text: string, entities: EntityIndex = new Map()): Statement {
   const taken: Item[] = [];
@@ -208,7 +234,7 @@ export function readStatement(text: string, entities: EntityIndex = new Map()): 
       i += hit.words.length - 1;
       continue;
     }
-    if (USER_WORDS.has(w.lower)) {
+    if (USER_WORDS.has(w.lower) || (w.lower === "user" && isOwner(text, w.start, w.end, w.first))) {
       items.push({ t: USER, start: w.start, end: w.end, name: true });
       continue;
     }

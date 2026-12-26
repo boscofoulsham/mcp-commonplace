@@ -15,7 +15,7 @@ import { normalisePath, sectionOf, slugOf } from "../paths.ts";
 import { scanPrivacy } from "../privacy.ts";
 import { byteLength } from "../tool-kit.ts";
 import { LIMITS, MemoryError, type FactLine, type PrivacyCategory, type Provenance } from "../types.ts";
-import { compareStatements, keyConflict, type Relation } from "./compare.ts";
+import { compareStatements, keyConflict, sameSubject, type Relation } from "./compare.ts";
 import { closedLine, rewriteFact } from "./lines.ts";
 import { noiseReason, startsWithPronoun, vagueSubject } from "./noise.ts";
 import { placeFact } from "./place.ts";
@@ -198,6 +198,7 @@ function planFact(input: FactInput, opts: PlanOptions, separatePairs: Set<string
   if ("problem" in c) return drop(c.problem);
   const { text, tag, key } = c;
   const fresh = view.read(text);
+  const separate = input.replaces?.trim().toLowerCase() === SEPARATE;
   const send = (more: Partial<NextStep["send"]>): NextStep["send"] => ({ text, tag, ...(key ? { key } : {}), ...(path ? { path } : {}), ...more });
   const ref = (l: StoredLine): string => (view.withId(l.fact.id).length > 1 ? `${l.path}#${l.fact.id}` : l.fact.id);
   const ask = (reason: string, lines: StoredLine[] = [], paths: string[] = []): FactResult => {
@@ -210,7 +211,7 @@ function planFact(input: FactInput, opts: PlanOptions, separatePairs: Set<string
           : { when: `it takes the place of "${l.fact.text}"`, send: send({ replaces: ref(l) }) },
       ),
       ...(lines.length > 0 ? [{ when: "it is a separate fact and both are true", send: send({ replaces: SEPARATE }) }] : []),
-      ...paths.map((p) => ({ when: `it belongs in ${p}`, send: send({ path: p }) })),
+      ...paths.map((p) => ({ when: `it belongs in ${p}`, send: send({ path: p, ...(separate ? { replaces: SEPARATE } : {}) }) })),
     ];
     return {
       text,
@@ -240,7 +241,6 @@ function planFact(input: FactInput, opts: PlanOptions, separatePairs: Set<string
   }
   const live = seen.filter((x) => !x.line.closed);
 
-  const separate = input.replaces?.trim().toLowerCase() === SEPARATE;
   const target = input.replaces?.trim() && !separate ? findTarget(input.replaces.trim(), path, view) : undefined;
 
   /** Remembers which lines this one was said to be separate from, so that nobody is asked about them again. */
@@ -273,9 +273,16 @@ function planFact(input: FactInput, opts: PlanOptions, separatePairs: Set<string
     return supersede(target.line, { text, tag, key, client, view }, "you named the line it replaces", fuller ? "merged" : "superseded") ?? ask("That line could not be closed safely. Use memory_supersede or memory_str_replace on it.", [target.line]);
   }
 
-  // 3. It was true once and has been replaced since: probably an old value.
+  // 3. It is stored with a start date that has not come yet.
+  const planned = separate ? undefined : [...view.all()].find((l) => l.starts && view.plainOf(l.fact) === plain && sameScope(fresh, path, view.statement(l.fact), l.path));
+  if (planned) {
+    return { text, action: "already_known", path: planned.path, id: planned.fact.id, existing: lineView(planned), reason: `The memory already has this, and it starts on ${planned.starts}. If it is true now, call again with replaces "none".` };
+  }
+
+  // It was true once and has been replaced since: probably an old value.
   const past = seen.find((x) => x.line.closed && x.rel.kind === "same" && x.rel.exact);
   if (past && !separate) {
+    if (past.line.starts) return ask(`The memory seems to have this already, and it starts on ${past.line.starts}. If it is the same thing, leave it out.`, [past.line]);
     const next = successor(past.line, view);
     return ask(
       `The memory had this and it ended${past.line.fact.until ? ` on ${past.line.fact.until}` : ""}${next ? ", replaced by the line shown" : ""}. If it is true again, call again with replaces set to ${next ? next.fact.id : '"none"'}; if you read it in an old source, leave it out.`,
@@ -309,12 +316,12 @@ function planFact(input: FactInput, opts: PlanOptions, separatePairs: Set<string
   let why = "";
   if (!path) {
     if (vagueSubject(fresh)) return ask(UNNAMED);
-    const beside = separate ? live.filter((x) => worthListing(x.rel))[0]?.line.path : undefined;
+    const beside = separate ? live.find((x) => worthListing(x.rel) && sameSubject(fresh, view.statement(x.line.fact)) === "yes")?.line.path : undefined;
     const found = placeFact(fresh, key, view);
     // "none" settles it: with no better place, it goes where the line it was compared with is.
     const place = found.path === null && beside ? { path: beside, why: "next to the line it was compared with" } : found;
     if (place.path === null) {
-      return ask(`It is new, but ${place.why}. Call again with only this fact and a path${place.options.length > 0 ? "" : ', e.g. "people/<name>.md", "areas/<name>.md" or "topics/<name>.md"'}.`, [], place.options);
+      return ask(`It is new, but ${place.why}. Call again with only this fact${separate ? ', replaces "none"' : ""} and a path${place.options.length > 0 ? "" : ', e.g. "people/<name>.md", "areas/<name>.md" or "topics/<name>.md"'}.`, [], place.options);
     }
     path = place.path;
     why = ` (${place.why})`;
@@ -348,6 +355,7 @@ function findTarget(ref: string, path: string | undefined, view: MemoryView): { 
   if (chosen.length === 1) return { line: chosen[0]!, problem: "", also: [] };
   if (chosen.length > 1) return { problem: 'That id is in more than one file. Write it as "<path>#<id>".', also: chosen };
   const closed = matches[0];
+  if (closed?.starts) return { problem: `The line named in replaces starts on ${closed.starts}. Change a planned line with memory_str_replace, or call again with replaces "none" to add this as a new fact.`, also: [closed] };
   if (closed) {
     const next = successor(closed, view);
     return { problem: `The line named in replaces is no longer current${next ? "; the line shown took its place. Call again with its id if this fact replaces that" : '. Call again with replaces "none" to add this as a new fact'}.`, also: next ? [next] : [closed] };
@@ -360,7 +368,7 @@ function successor(line: StoredLine, view: MemoryView): StoredLine | undefined {
   let at = line;
   for (let hops = 0; hops < 50 && at.fact.supersededBy; hops++) {
     const next = view.withId(at.fact.supersededBy).filter((l) => l !== at);
-    const found = next.find((l) => l.path === at.path) ?? next[0];
+    const found = next.find((l) => l.open && l.path === at.path) ?? next.find((l) => l.open) ?? next.find((l) => l.path === at.path) ?? next[0];
     if (!found) return undefined;
     if (found.open) return found;
     at = found;

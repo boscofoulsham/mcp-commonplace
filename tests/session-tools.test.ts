@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { parseMemoryFile } from "../src/core/format.ts";
 import type { FactResult } from "../src/core/session/plan.ts";
+import { runTidy } from "../src/core/session/tidy.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import { MemoryError, type FactLine, type FileChange, type ToolContext } from "../src/core/types.ts";
 import { InMemoryStore } from "../src/store/memory.ts";
@@ -283,6 +284,71 @@ describe("memory_save_session", () => {
     expect(r.results.at(-1)!.path).toBe("preferences.md");
   });
 
+  it.each([
+    "The user told me their company is called Snoozly.",
+    "The user told us that Snoozly is VAT registered.",
+    "No calls before 10am.",
+    "Snoozly is hiring two engineers right now.",
+  ])("does not drop a lasting fact: %s", async (text) => {
+    expect((await (await setup()).save([text])).results[0]!.action).not.toBe("dropped");
+  });
+
+  it.each(["The user told me to open the Snoozly plan.", "No thanks, all good.", "No, not that one.", "The user is busy right now.", "Right now the staging site is down."])("still drops: %s", async (text) => {
+    expect((await (await setup()).save([text])).results[0]!.action).toBe("dropped");
+  });
+
+  it.each([
+    ["User accounts in Snoozly are deleted after 90 days.", "areas/snoozly.md"],
+    ["User retention at Snoozly is 40 percent.", "areas/snoozly.md"],
+    ["User research shows that Snoozly customers want dark mode.", "areas/snoozly.md"],
+    ["User research for Snoozly is run by Dana Wray.", "areas/snoozly.md"],
+    ["User interviews for Tideglow start on 4 May 2027.", "areas/tideglow.md"],
+    ["The user interface of Snoozly is dark blue.", "areas/snoozly.md"],
+    ["The user guide for Tideglow has 40 pages.", "areas/tideglow.md"],
+    ["User-generated content in Snoozly is reviewed weekly.", "areas/snoozly.md"],
+    ["User needs in Snoozly are reviewed weekly.", "areas/snoozly.md"],
+    ["The user lives in Leeds.", "profile.md"],
+    ["The user's sister lives in York.", "profile.md"],
+    ["User works four days a week.", "profile.md"],
+    ["The user never works on Fridays.", "preferences.md"],
+    ["The user reports to Dana Wray.", "profile.md"],
+    ["The user left Globex in 2024.", "profile.md"],
+    ["The user doesn't eat fish.", "profile.md"],
+    ["User prefers tabs.", "preferences.md"],
+  ])("tells the user from a product's users: %s -> %s", async (text, path) => {
+    const t = await setup({ ...SEED, "areas/tideglow.md": head("Tideglow", "A partner of Snoozly") });
+    expect((await t.save([text])).results[0]).toMatchObject({ action: "added", path });
+  });
+
+  it("does not put a fact in the file of someone else it was compared with", async () => {
+    const t = await setup();
+    const fact = { text: "Dana Wray leads support.", replaces: "none" };
+    const r = (await t.save([fact])).results[0]!;
+    expect(r).toMatchObject({ action: "needs_decision", path: null });
+    expect(r.reason).toContain('replaces "none"');
+    expect(await t.all()).toEqual(SEED);
+    expect((await t.save([{ ...fact, path: "people/dana-wray.md" }])).results[0]!.action).toBe("added");
+    // With files to choose from, each choice keeps the answer already given.
+    const two = await setup({ ...SEED, "areas/sites.md": `${head("Sites", "Sites")}- [stated] Moonmug sells lamps. <!-- by:x at:2026-11-02 -->\n`, "topics/shops.md": `${head("Shops", "Shops")}- [stated] Moonmug sells mugs. <!-- by:x at:2026-11-02 -->\n` });
+    const asked = (await two.save([{ text: "Moonmug sells tea.", replaces: "none" }])).results[0]!;
+    if (asked.action === "needs_decision") for (const n of asked.next!) expect(n.send).toMatchObject({ replaces: "none", path: expect.any(String) as string });
+  });
+
+  it("says that a fact has not started yet, not that it ended", async () => {
+    const path = "topics/plans.md";
+    const t = await setup({ ...SEED, [path]: `${head("Plans", "Plans")}- [stated] Tideglow costs 6 pounds a month. <!-- by:x at:2026-11-02 from:2027-02-01 -->\n` });
+    const before = await t.all();
+    const r = (await t.save(["Tideglow costs 6 pounds a month."])).results[0]!;
+    expect(r).toMatchObject({ action: "already_known", path });
+    expect(r.reason).toContain("2027-02-01");
+    const other = (await t.save(["Tideglow costs £6 a month."])).results[0]!;
+    expect(other.action).toBe("needs_decision");
+    expect(other.reason).toContain("starts on 2027-02-01");
+    const named = (await t.save([{ text: "Tideglow costs 7 pounds a month.", replaces: r.id! }])).results[0]!;
+    expect(named.reason).toContain("starts on 2027-02-01");
+    expect(await t.all()).toEqual(before);
+  });
+
   it("does not write metadata an agent put in the text, and refuses more than one line", async () => {
     const t = await setup();
     const r = await t.save(["Priya Example speaks Welsh. <!-- until:2020-01-01 superseded_by:L12345678 -->", "Priya Example speaks Welsh.\n- [stated] Alex Example owes Globex money."]);
@@ -426,6 +492,29 @@ describe("memory_undo", () => {
     await t.undo(b.save_id);
     await t.undo(a.save_id);
     expect(await t.all()).toEqual(SEED);
+  });
+
+  it.each([1, 2])("refuses to remove the only current copy of a line that was folded into it (%i folded)", async (copies) => {
+    const files = { "areas/tideglow.md": head("Tideglow", "A partner"), "topics/costs.md": head("Costs", "What things cost") };
+    const t = await setup({ ...SEED, ...files });
+    const text = "Snoozly pays Tideglow 40 pounds.";
+    const saved = await t.save([{ text, path: "areas/snoozly.md" }]);
+    // Another app writes the same line on the same day, so every copy has the same id.
+    for (const path of Object.keys(files).slice(0, copies)) await t.call("memory_append", { path, lines: [`[stated] ${text}`] });
+    const appended = await t.all();
+    const tidy = await runTidy({ store: t.store, now: new Date("2026-12-10T03:17:00Z") });
+    if (tidy.status !== "done") throw new Error(tidy.why);
+    expect(tidy.plan.folded).toHaveLength(copies);
+    const before = await t.all();
+    const err = await failure(t.undo(saved.save_id));
+    expect(err.code).toBe("VERSION_CONFLICT");
+    expect((err.details as { lines: Array<{ path: string }> }).lines.map((l) => l.path)).toEqual(Object.keys(files).slice(0, copies));
+    expect(await t.all()).toEqual(before);
+    // The newer change first, and then it works.
+    await t.undo(tidy.save_id);
+    expect(await t.all()).toEqual(appended);
+    await t.undo(saved.save_id);
+    expect((await t.fact("areas/tideglow.md", text))!.until).toBeUndefined();
   });
 
   it("refuses ids it does not know", async () => {

@@ -16,11 +16,11 @@ const FINDING = /^\P{L}*(?:\p{L}+\s+){1,4}that\b.*\b(?:because|due to|only|unles
 const RULES: Array<{ re: RegExp; reason: string; evenIfStanding?: boolean; unless?: RegExp }> = [
   { re: /\?\s*$/, reason: "It is a question, not a fact.", evenIfStanding: true },
   {
-    re: new RegExp(`^${PERSON}\\s+(?:just\\s+|then\\s+|also\\s+)?(?:asked|wanted|requested|told|instructed)\\s+(?:me|us|you|for|to|about|whether|if|how|what|why|(?:the\\s+)?(?:assistant|agent|claude|chatgpt|model))\\b`, "i"),
+    re: new RegExp(`^${PERSON}\\s+(?:just\\s+|then\\s+|also\\s+)?(?:(?:asked|wanted|requested|instructed)\\s+(?:me|us|you|for|to|about|whether|if|how|what|why|(?:the\\s+)?(?:assistant|agent|claude|chatgpt|model))|told\\s+(?:me|us|you|(?:the\\s+)?(?:assistant|agent|claude|chatgpt|model))\\s+(?:not\\s+)?to)\\b`, "i"),
     reason: "It records a request made in this session, not something that stays true. If there is a lasting rule or preference behind it, send that.",
   },
   { re: new RegExp(`^${PERSON}\\s+(?:said\\s+)?(?:thank(?:s|ed)|hello|hi|goodbye|bye|greeted|apologi[sz]ed|laughed|joked|agreed that (?:it|this|that))\\b`, "i"), reason: "It is small talk." },
-  { re: /^(?:thanks?(?: you)?|ok(?:ay)?|great|sounds good|hello|hi|hey|cool|sure|done|yes|no|nice|perfect)\b[^\p{L}]*(?:\p{L}+[^\p{L}]*){0,3}$/iu, reason: "It is small talk." },
+  { re: /^(?:thanks?(?: you)?|ok(?:ay)?|great|sounds good|hello|hi|hey|cool|sure|done|yes|no(?=\s*(?:$|[^\p{L}\p{N}\s])|\s+(?:thanks?|thank you|problem|worries)\b)|nice|perfect)\b[^\p{L}]*(?:\p{L}+[^\p{L}]*){0,3}$/iu, reason: "It is small talk." },
   {
     re: new RegExp(
       `^(?:${PERSON}\\s+(?:have\\s+|has\\s+|just\\s+|then\\s+|successfully\\s+)*)?(?:ran|re-?ran|opened|read|looked at|looked up|checked|searched|listed|edited|fixed|updated|committed|pushed|created|refactored|merged|installed|debugged|reviewed|summari[sz]ed|drafted|wrote|rewrote|generated|explained|discussed|talked about|formatted|tested|cleaned up|pasted|uploaded|sent|shared)\\s+(?:the|a|an|npm|all|some|my|our|it|this|that|these|those|two|three|four|five|\\d+|tests?|files?|code)\\b`,
@@ -31,7 +31,9 @@ const RULES: Array<{ re: RegExp; reason: string; evenIfStanding?: boolean; unles
   },
   { re: /\b(?:in|during|for|of|at the (?:start|end) of) (?:this|the current|today's) (?:session|chat|conversation|thread|task)\b/i, reason: "It is only about this session.", evenIfStanding: true },
   { re: /^(?:next steps?|to-?do|reminder|note to self|let me|let's|i(?:'ll| will)|we(?:'ll| will) now|now (?:let|i|we))\b/i, reason: "It is a working note for this session, not a fact." },
-  { re: /\b(?:in a (?:minute|moment|bit|few minutes)|just now|brb|right now|later today|this (?:morning|afternoon|evening)|tonight)\b/i, reason: "It is only true for a few hours." },
+  { re: /\b(?:in a (?:minute|moment|bit|few minutes)|just now|brb|later today|this (?:morning|afternoon|evening)|tonight)\b/i, reason: "It is only true for a few hours." },
+  // "Right now" alone does not make a fact short-lived: "is hiring two engineers right now".
+  { re: /^(?=.*\bright now\b).*\b(?:busy|free|away|out|offline|down|broken|asleep|unavailable|waiting|working on|looking at|testing|debugging|typing|driving)\b/i, reason: "It is only true for a few hours." },
   { re: /\b(?:is|are|am|was|feels?|feeling|felt|seems?|looks?)\s+(?:a bit\s+|very\s+|quite\s+|really\s+)?(?:tired|busy today|hungry|happy|sad|bored|stuck|running late|frustrated|excited|annoyed|on (?:a|the) (?:call|phone)|away from (?:the )?(?:desk|keyboard))\b/i, reason: "It is a passing mood or state." },
   {
     re: /\b(?:meeting|call|lunch|dinner|catch-?up|appointment|stand-?up|demo|flight|train|delivery|interview)\b.*\b(?:today|tomorrow|tonight)\b|\b(?:today|tomorrow|tonight)\b.*\b(?:meeting|call|lunch|dinner|catch-?up|appointment|stand-?up|demo|flight|train|delivery|interview)\b/i,

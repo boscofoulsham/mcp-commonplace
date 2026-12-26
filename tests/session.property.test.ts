@@ -2,7 +2,7 @@
 // other edits in between) and plain appends. After every step:
 //   A. a save or a tidy loses no line: every fact text that was in a file is still in that file;
 //   B. an undo loses nothing for good: a line it takes out is still in the records under evals/saves/;
-//   C. no line stops being current without a successor that exists (seeded history aside);
+//   C. no line stops being current without a successor, and following successors ends at a current line (seeded history aside);
 //   D. an undo straight after a change restores every byte, and a refused call changes nothing;
 //   F. a save closes no line that was not named by id, by its exact text or by key, and a tidy only one whose text is kept;
 //   E. an [inferred] line never closes a [stated] or [observed] one, and the same call twice changes nothing.
@@ -53,6 +53,9 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
   const log: string[] = [];
   const count = { saves: 0, undone: 0, refused: 0, folded: 0, superseded: 0 };
   const ids: string[] = [];
+  let lastSave = "";
+  /** Steps that must come next: after a copy, often a tidy that folds it and an undo of the save that wrote the first one. */
+  const queued: Array<"tidy" | "undo"> = [];
   let last: { id: string; before: Files } | null = null;
 
   const fact = async (): Promise<Record<string, unknown>> => {
@@ -83,7 +86,8 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
   for (let step = 0; step < STEPS; step++) {
     now += Math.floor(next() * 2) * DAY;
     const before = await all();
-    const roll = next();
+    const forced = queued.shift();
+    const roll = forced === "tidy" ? 0.6 : forced === "undo" ? 0.8 : next();
     let op = "";
     let undo = false;
     let sent: Array<Record<string, unknown>> = [];
@@ -102,25 +106,37 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
         const again = (await call("memory_save_session", { facts })).data as { commit: string | null; results: Array<{ action: string }> };
         expect(again.commit, `${op} then ${again.results.map((r) => r.action).join(",")}\n${log.join("\n")}`).toBeNull();
         expect(await all(), op).toEqual(after);
-        if (changed) count.saves++;
+        if (changed) {
+          count.saves++;
+          lastSave = changed;
+        }
       } else if (roll < 0.7) {
         op = "tidy";
-        const out = await runTidy({ store, now: new Date(now), maxEdits: pick([1, 20]) });
+        const out = await runTidy({ store, now: new Date(now), maxEdits: forced ? 20 : pick([1, 20]) });
         if (out.status === "done") {
           changed = out.save_id;
           count.folded += out.plan.folded.length;
         }
-      } else if (roll < 0.9 && ids.length > 0) {
+      } else if (roll < 0.85 && ids.length > 0) {
         undo = true;
-        const id = next() < 0.45 ? ids[ids.length - 1]! : pick(ids);
+        const id = forced && lastSave ? lastSave : next() < 0.3 ? ids[ids.length - 1]! : pick(ids);
         op = `undo ${id}`;
         changed = ((await call("memory_undo", { save_id: id })).data as { save_id: string }).save_id;
         count.undone++;
         // D. Straight after the change: byte for byte.
         if (last?.id === id) expect(await all(), op).toEqual(last.before);
-      } else {
+      } else if (next() < 0.4) {
         op = "append";
         await call("memory_append", { path: pick(["areas/snoozly.md", "people/priya-example.md"]), lines: [`[stated] ${pick(["Snoozly", "Priya Example"])} has code ${Math.floor(next() * 1e6)}.`] });
+      } else {
+        // Another app writes a stored text into another file; on the same day the two lines get the same id.
+        const open = factsIn(await all()).filter((x) => isOpen(x.f));
+        const at = new Date(now).toISOString().slice(0, 10);
+        const today = open.filter((x) => x.f.at === at);
+        const copy = pick(today.length > 0 ? today : open);
+        if (next() < 0.5) queued.push("tidy", "undo");
+        op = `copy "${copy.f.text}"`;
+        await call("memory_append", { path: pick(["areas/snoozly.md", "people/priya-example.md", "topics/copies.md"].filter((p) => p !== copy.path)), lines: [`[stated] ${copy.f.text}`] });
       }
     } catch (err) {
       if (!(err instanceof MemoryError)) throw new Error(`seed ${seed} step ${step} ${op}\n${log.join("\n")}`, { cause: err });
@@ -149,7 +165,10 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
         else if (!undo && y.f.tag !== "inferred" && successor.every((z) => z.f.tag === "inferred")) problems.push(`closed by an inferred line: ${y.f.raw}`);
       }
     }
-    for (const x of now_) if (x.f.supersededBy && !now_.some((z) => z.f.id === x.f.supersededBy)) problems.push(`points at nothing: ${x.f.raw}`);
+    // Following the successors from a closed line ends at a current one, never at the line itself or in a circle.
+    const leads = (x: FactLine, seen: Set<FactLine>): boolean =>
+      isOpen(x) || now_.some((z) => z.f.id === x.supersededBy && !seen.has(z.f) && leads(z.f, seen.add(z.f)));
+    for (const x of now_) if (x.f.supersededBy && !leads(x.f, new Set([x.f]))) problems.push(`leads to no current line: ${x.path} ${x.f.raw}`);
     if (problems.length > 0) throw new Error(`seed ${seed} step ${step}\n${problems.join("\n")}\n${log.join("\n")}`);
   }
   return count;

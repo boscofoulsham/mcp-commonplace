@@ -17,7 +17,7 @@ Input: `{ summary, facts: [{ text, tag, path?, key?, replaces? }], dry_run? }`, 
 | `added` | New, and written. |
 | `superseded` | Written, and the line it replaces is closed and stays as history. Only for a line the caller named, or one with the same `key`. |
 | `merged` | The same for a line that was named: a fuller text took over, or the same text got a stronger tag or a key. |
-| `already_known` | The same text is stored. Nothing written. |
+| `already_known` | The same text is stored, also when it has a start date still to come (the reason gives it). Nothing written. |
 | `dropped` | Not kept: private data, an instruction, noise, or not one plain line. |
 | `needs_decision` | Nothing written for this fact. `candidates` has the lines it resembles, `paths` the files it may go in, and `next` the facts to choose from for the next call. |
 
@@ -48,7 +48,7 @@ Everything else that looks alike, also "£4 per month" and "4 pounds a month", i
 
 ### Which file
 
-The file the subject's name belongs to; then `preferences.md` for how the user likes things done and `profile.md` for other facts about the user; then the one file where lines about that subject are, or whose description covers it. If two files fit, or none does, the server asks.
+The file the subject's name belongs to; then `preferences.md` for how the user likes things done and `profile.md` for other facts about the user; then the one file where lines about that subject are, or whose description covers it. If two files fit, or none does, the server asks. "The user" is the person whose memory this is; "user accounts" and "the user interface" are about a product and go to its file.
 
 ### Noise
 
@@ -66,7 +66,7 @@ The record holds memory text, so removing something from the memory for good mea
 
 - If the files are as the change left them, they are restored byte for byte.
 - If they were edited since, only the change's own lines are put back. Later lines stay, and so does the frontmatter.
-- If any of those lines was edited, replaced or removed since, nothing is changed and the error (`VERSION_CONFLICT`) lists them in `details.lines`. The same happens if a later line was closed in favour of one the undo would remove. Undo the later change first.
+- If any of those lines was edited, replaced or removed since, nothing is changed and the error (`VERSION_CONFLICT`) lists them in `details.lines`. The same happens if the undo would leave a closed line with no current line in its place, for example because the tidy folded a copy into a line this save wrote. Undo the later change first.
 - An undo has its own `save_id`, so it can be undone.
 
 ## The nightly tidy
@@ -80,7 +80,7 @@ Each run that finds something is one commit and one line in `evals/tidy/<yyyy-mm
 
 It skips the night when anything was committed in the last 30 minutes, when its own commit is still the newest, when there is nothing to do, or when something is written while it runs. To turn it off, set `TIDY = "off"` under `[vars]`.
 
-Two folded copies with the same text and date in different files have the same line id, so there `superseded_by` equals the line's own id. The tidy log names both files.
+Two folded copies with the same text and date in different files have the same line id, so there `superseded_by` equals the line's own id. It means the copy in the other file, never the line itself, and undo checks that such a copy is still there. The tidy log names both files.
 
 ## Cost on Cloudflare
 

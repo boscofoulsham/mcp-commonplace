@@ -18,6 +18,8 @@ export interface StoredLine {
   closed: boolean;
   /** One of the facts of this same call, written by it or stored before. */
   fresh?: true;
+  /** Not true yet: the date it starts. */
+  starts?: string;
 }
 
 export interface FileHead {
@@ -66,11 +68,13 @@ export class MemoryView {
     const lines = facts.map((fact): StoredLine => {
       const history = fact.section?.trim().toLowerCase() === "history";
       const live = isLiveAt(fact, this.today) && !history;
+      const start = fact.from ?? fact.at;
       return {
         path,
         fact,
         open: live && !fact.until && !fact.supersededBy,
         closed: !live,
+        ...(start && start > this.today && !history && !fact.supersededBy ? { starts: start } : {}),
         ...(this.freshIds.has(`${path}#${fact.id}`) ? { fresh: true as const } : {}),
       };
     });

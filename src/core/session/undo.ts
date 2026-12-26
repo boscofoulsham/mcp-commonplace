@@ -4,8 +4,9 @@
 import { gitBlobSha } from "../../store/memory.ts";
 import { parseFactLine } from "../format.ts";
 import { MemoryError, type Snapshot } from "../types.ts";
-import { Draft, factsOf } from "./lines.ts";
+import { Draft } from "./lines.ts";
 import { fileRecord, type Change, type FileRecord, type SaveRecord, SAVE_SCHEMA_ID } from "./record.ts";
+import { MemoryView, type StoredLine } from "./view.ts";
 
 export interface TouchedLine {
   path: string;
@@ -26,6 +27,31 @@ function refuse(saveId: string, touched: TouchedLine[]): never {
     hint: "Nothing was changed. Read those files with memory_read and fix the lines by hand with memory_supersede or memory_str_replace.",
     details: { save_id: saveId, lines: touched.slice(0, 50) },
   });
+}
+
+/**
+ * Closed lines whose successors do not lead to a current line. A line is never its own successor: copies of one text
+ * written on one day in several files share an id, so a folded copy can carry its own id in superseded_by.
+ */
+function dangling(files: ReadonlyMap<string, string>, today: string): StoredLine[] {
+  if (![...files.values()].some((c) => c.includes("superseded_by:"))) return [];
+  const lines = [...new MemoryView([...files].map(([path, content]) => ({ path, content, version: "" })), today).all()];
+  const byId = new Map<string, StoredLine[]>();
+  for (const l of lines) byId.set(l.fact.id, [...(byId.get(l.fact.id) ?? []), l]);
+  const leads = (from: StoredLine): boolean => {
+    const seen = new Set([from]);
+    const queue = [from];
+    for (let l = queue.pop(); l; l = queue.pop()) {
+      if (l !== from && l.open) return true;
+      for (const n of byId.get(l.fact.supersededBy ?? "") ?? []) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+        queue.push(n);
+      }
+    }
+    return false;
+  };
+  return lines.filter((l) => l.fact.supersededBy && !leads(l));
 }
 
 export async function planUndo(target: SaveRecord, snap: Snapshot, id: string, who: { ts: string; client: string; user: string }): Promise<Change> {
@@ -82,22 +108,14 @@ export async function planUndo(target: SaveRecord, snap: Snapshot, id: string, w
   }
   if (touched.length > 0) refuse(target.id, touched);
 
-  // Taking a line away must not leave a later one pointing at nothing: it would be closed with no successor.
-  const gone = new Set<string>();
-  for (const f of target.files) for (const c of f.changes) if (c.old === null && c.new) gone.add(parseFactLine(c.new, 1)?.id ?? "");
-  gone.delete("");
-  if (gone.size > 0) {
-    const ids = new Set<string>();
-    const closed: Array<{ path: string; line: number; raw: string; by: string }> = [];
-    for (const [path, content] of after) {
-      if (!path.endsWith(".md") || (![...gone].some((x) => content.includes(x)) && !out.some((o) => o.path === path))) continue;
-      for (const l of factsOf(content)) {
-        ids.add(l.id);
-        if (l.supersededBy && gone.has(l.supersededBy)) closed.push({ path, line: l.line, raw: l.raw, by: l.supersededBy });
-      }
-    }
-    const dangling = closed.filter((c) => !ids.has(c.by));
-    if (dangling.length > 0) refuse(target.id, dangling.map((c) => describe(c.path, c.raw, c.line, `it was later closed in favour of ${c.by}, which this undo would remove`)));
+  // Taking a line away must not leave another closed with no current successor. One that was so before is not our doing.
+  const today = who.ts.slice(0, 10);
+  const left = dangling(after, today);
+  if (left.length > 0) {
+    const key = (l: StoredLine): string => `${l.path}\n${l.fact.raw}`;
+    const had = new Set(dangling(contents, today).map(key));
+    const broken = left.filter((l) => !had.has(key(l)));
+    if (broken.length > 0) refuse(target.id, broken.map((l) => describe(l.path, l.fact.raw, l.fact.line, `it was closed in favour of ${l.fact.supersededBy}, and this undo would leave no current line in its place`)));
   }
 
   return {
