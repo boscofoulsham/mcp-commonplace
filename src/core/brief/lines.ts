@@ -10,9 +10,16 @@ import { factLineMeta, parseMemoryFile } from "../format.ts";
 import { slugOf } from "../paths.ts";
 import { isFactStale } from "../staleness.ts";
 import { isLiveAt, isoDay } from "../temporal.ts";
+import { leadTime } from "./dates.ts";
 import { numberedFact, readSource, type CodeBlock, type SourceNotes, type Tail } from "./source.ts";
 import { looksLikeInjection } from "./untrusted.ts";
 import { namePhrase, type NamePhrase } from "./words.ts";
+
+export interface LogLine {
+  doc: RetrievalDoc;
+  /** "2026-12-26 09:05", or the day and a space. Sorts as text. */
+  when: string;
+}
 
 export interface FileInfo {
   path: string;
@@ -29,6 +36,8 @@ export interface FileInfo {
   /** Stemmed words of the file's name and aliases: what its lines are about without saying so. */
   subject: Set<string>;
   order: number;
+  /** Its lines, newest first, when the file is a log: many lines that start with the day they were written. Else null. */
+  log(): LogLine[] | null;
 }
 
 export interface LineIndex {
@@ -44,6 +53,8 @@ export interface LineIndex {
   mayBelongTo: Map<RetrievalDoc, number>;
   /** The closed line that text without an indent stands directly under. It is shown, since it may be a fact of its own. */
   underClosed: Map<RetrievalDoc, number>;
+  /** Whether the line is a bullet or numbered item, not a label over a list. */
+  isItem(d: RetrievalDoc): boolean;
   /** Lines per stemmed word. */
   postings: Map<string, RetrievalDoc[]>;
   /** Lines that read as orders to an agent, never quoted in a brief. */
@@ -101,6 +112,35 @@ export function isPastSection(section: string | undefined): boolean {
 /** Two headings of one file are two subjects ("Hull Textiles", "Leeds Foam"), unless one holds the past of the other. */
 export function underOtherHeading(a: RetrievalDoc, b: RetrievalDoc): boolean {
   return a.path === b.path && a.section !== b.section && !isPastSection(a.section) && !isPastSection(b.section);
+}
+
+/** A log has this many lines that start with a day, and they are this much of it. */
+const LOG_LINES = 6;
+const LOG_SHARE = 0.3;
+
+/**
+ * The lines of a log by the day and time they start with. A line without one stands where the line written before it
+ * stands: the day it was recorded says little, because a whole log is often brought in on one day. The file is read
+ * from its end, or from its top when the newest days stand there.
+ */
+function newestFirst(lines: RetrievalDoc[]): LogLine[] | null {
+  if (lines.length < LOG_LINES) return null;
+  const times = lines.map((d) => leadTime(d.text));
+  const led = times.filter(Boolean).length;
+  if (led < LOG_LINES || led < lines.length * LOG_SHARE) return null;
+  const keyed = lines.map((d, i) => ({ d, key: times[i] ? `${times[i].day} ${times[i].time}` : "" }));
+  const keys = keyed.filter((k) => k.key !== "").map((k) => k.key);
+  const falls = keys.filter((k, i) => i > 0 && k < keys[i - 1]!).length;
+  const rises = keys.filter((k, i) => i > 0 && k > keys[i - 1]!).length;
+  if (falls > rises) keyed.reverse();
+  let last = "";
+  const placed = keyed.map(({ d, key }, i) => {
+    // "2026-12-26 " after "2026-12-26 09:05": the same day, and written later.
+    if (key === "" || (key.endsWith(" ") && last.startsWith(key))) key = last;
+    last = key;
+    return { doc: d, when: key, i };
+  });
+  return placed.sort((a, b) => (a.when === b.when ? b.i - a.i : a.when > b.when ? -1 : 1)).map(({ doc, when }) => ({ doc, when }));
 }
 
 /** `corpus` is every line of `snapshot`, `visible` the ones current on `now`. */
@@ -170,7 +210,10 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
       }
       sources.set(d.path, source);
       const name = looksLikeInjection(d.fileName) ? d.path : d.fileName;
-      f = { path: d.path, name, description: looksLikeInjection(d.description) ? "" : d.description, doc: d, blocks: source.blocks, lines: [], names: unique, subject: new Set(unique.flatMap((n) => tokenise(n.phrase))), order: files.size };
+      f = { path: d.path, name, description: looksLikeInjection(d.description) ? "" : d.description, doc: d, blocks: source.blocks, lines: [], names: unique, subject: new Set(unique.flatMap((n) => tokenise(n.phrase))), order: files.size, log: () => null };
+      const lines = f.lines;
+      let log: LogLine[] | null | undefined;
+      f.log = () => (log === undefined ? (log = newestFirst(lines)) : log);
       files.set(d.path, f);
     }
     if (d.fileLevel) {
@@ -240,6 +283,7 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
     planned,
     mayBelongTo,
     underClosed,
+    isItem: (d) => !sources.get(d.path)?.loose.has(d.line),
     postings,
     held,
     idf: (t) => weights.get(t) ?? (known.has(t) ? 1 : 0),

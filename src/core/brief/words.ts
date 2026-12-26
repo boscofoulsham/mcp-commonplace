@@ -21,6 +21,7 @@ const FILLER = new Set(
 const ASSOCIATIONS: readonly (readonly [string, string])[] = [
   ["copy text article blog wording listing page newsletter announcement press post caption script", "copy tone voice wording claims brand"],
   ["email reply message letter update memo summary report", "email summary update"],
+  ["email reply message letter card draft write post invite invitation greeting birthday announcement newsletter", "write writing writes voice letters messages"],
   ["trip travel flight hotel train visit journey fly conference", "travel hotel flight train expenses"],
   ["starter joiner hire recruit newcomer onboard onboarding induction", "hire joined onboarding laptop leave office probation accounts"],
   ["outage down incident broken alert urgent crash emergency", "incident on-call rota escalation outage response"],

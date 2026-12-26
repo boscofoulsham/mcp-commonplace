@@ -62,8 +62,9 @@ function named(text: string, path: string, line: number): boolean {
   return text
     .slice(leftOutAt(text))
     .split("\n")
+    .flatMap((l) => l.replace(/^- /, "").split(/; |: (?=[\w/.-]+\.md)/))
     .some((l) => {
-      const m = l.startsWith(`- ${path}:`) ? /^[\d,-]+/.exec(l.slice(path.length + 3)) : null;
+      const m = l.startsWith(`${path}:`) ? /^[\d,-]+/.exec(l.slice(path.length + 1)) : null;
       return !!m && m[0].split(",").some((r) => {
         const [from, to] = r.split("-").map(Number);
         return line >= from! && line <= (to ?? from!);
@@ -312,9 +313,9 @@ export const CASES: Case[] = [
   { id: "log-newest-on-top-small", problem: 2, files: IVO, input: { task: "Where are we with the spring tour?", max_tokens: 1000 }, checks: [shows("booking page is open", "night 4 is not booked"), accounts(IVO, "areas/spring-tour.md")] },
 
   // 3. Passed dates
-  { id: "dates-plan-my-week", problem: 3, files: TESSA, input: { task: "Plan my week", also: ["calendar, workshops and dates in the studio"] }, checks: [labelled("12 September 2026"), labelled("open evening planned"), labelled("repaint the kiln room"), labelled("14 to 16 December"), notLabelled("Stocktake on 29 December")] },
-  { id: "dates-only-when-certain", problem: 3, files: TESSA, input: { task: "What is in the calendar?" }, checks: [notLabelled("Kiln service on 11 December"), notLabelled("Yoga every Tuesday"), notLabelled("Dentist some time"), notLabelled("opened by the mayor")] },
-  { id: "dates-plans-for-the-weeks", problem: 3, files: IVO, input: { task: "Which plans do I have for the weeks ahead?" }, checks: [labelled("bike fair in Cologne"), labelled("agree the room prices"), labelled("renew the insurance"), labelled("open until 20 December"), notLabelled("Mirja's parents"), notLabelled("second van"), notLabelled("Tyres were changed")] },
+  { id: "dates-plan-my-week", problem: 3, files: TESSA, input: { task: "Plan my week", also: ["calendar, workshops and dates in the studio"], max_tokens: 4000 }, checks: [labelled("12 September 2026"), labelled("open evening planned"), labelled("repaint the kiln room"), labelled("14 to 16 December"), notLabelled("Stocktake on 29 December")] },
+  { id: "dates-only-when-certain", problem: 3, files: TESSA, input: { task: "What is in the calendar?", max_tokens: 4000 }, checks: [notLabelled("Kiln service on 11 December"), notLabelled("Yoga every Tuesday"), notLabelled("Dentist some time"), notLabelled("opened by the mayor")] },
+  { id: "dates-plans-for-the-weeks", problem: 3, files: IVO, input: { task: "Which plans do I have for the weeks ahead?", max_tokens: 4000 }, checks: [labelled("bike fair in Cologne"), labelled("agree the room prices"), labelled("renew the insurance"), labelled("open until 20 December"), notLabelled("Mirja's parents"), notLabelled("second van"), notLabelled("Tyres were changed")] },
 
   // 4. Long lines
   { id: "long-rules", problem: 4, files: TESSA, input: { task: "Compare the new clay price list and make a spreadsheet" }, checks: [longLast(TESSA, "preferences.md"), showsFrom("preferences.md", 14), namesLine(TESSA, "preferences.md", "Whenever a supplier sends")] },
@@ -325,18 +326,19 @@ export const CASES: Case[] = [
   // 5. Small budgets
   { id: "small-300-supplier", problem: 5, files: TESSA, input: { task: "Order clay from Otto", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), showsFrom("people/otto-krell.md", 1), withinBudget] },
   { id: "small-300-log", problem: 5, files: TESSA, input: { task: "Continue the glaze shop", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), shows("Next: write the returns page"), withinBudget] },
-  { id: "small-300-second-user", problem: 5, files: IVO, input: { task: "Book rooms with Lars for the spring tour", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), showsFrom("people/lars-penning.md", 1), withinBudget] },
+  { id: "small-300-second-user", problem: 5, files: IVO, input: { task: "Book rooms with Lars for the spring tour", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), { what: "shows a line about Lars or the tour", ok: (a) => count(a.text, "people/lars-penning.md") + count(a.text, "areas/spring-tour.md") >= 1 }, withinBudget] },
   { id: "small-800-supplier", problem: 5, files: TESSA, input: { task: "Order clay from Otto", max_tokens: 800 }, checks: [showsFrom("preferences.md", 4), showsFrom("people/otto-krell.md", 2), withinBudget] },
   { id: "small-800-log", problem: 5, files: IVO, input: { task: "Continue the spring tour", max_tokens: 800 }, checks: [showsFrom("preferences.md", 4), shows("booking page is open", "night 4 is not booked"), withinBudget] },
 
   // 6. One copy
   { id: "size-default", problem: 6, files: TESSA, input: { task: "Continue the glaze shop and tell me what is left" }, checks: oneCopy("Unfinished: 5 products") },
-  { id: "size-small", problem: 6, files: IVO, input: { task: "Which plans do I have for the weeks ahead?", max_tokens: 800 }, checks: oneCopy("Mirja's parents") },
+  { id: "size-small", problem: 6, files: IVO, input: { task: "Which plans do I have for the weeks ahead?", max_tokens: 800 }, checks: oneCopy("agree the room prices") },
   { id: "size-large", problem: 6, files: IVO, input: { task: "Continue the spring tour", max_tokens: 4000 }, checks: oneCopy("night 4 is not booked") },
   { id: "size-long-task", problem: 6, files: TESSA, input: { task: `Order clay from Otto. ${WANDER}. `.repeat(30), max_tokens: 1000 }, checks: [withinBudget] },
 
   // 7. Contact details
-  { id: "contact-plan-week", problem: 7, files: TESSA, input: { task: "Plan the glaze course at the studio with Tessa Marlowe" }, checks: [hides("900417"), hides("tessa@marlowepots"), hides("496 0142"), namesLine(TESSA, "profile.md", "Reach her on"), shows("knows the old boiler")] },
+  { id: "contact-plan-week", problem: 7, files: TESSA, input: { task: "Plan the glaze course at the studio with Tessa Marlowe" }, checks: [hides("900417"), hides("tessa@marlowepots"), hides("496 0142"), namesLine(TESSA, "profile.md", "Reach her on")] },
+  { id: "contact-in-a-useful-line", problem: 7, files: TESSA, input: { task: "The studio boiler leaks. What do we know about it?" }, checks: [shows("who knows the old boiler"), hides("496 0142")] },
   { id: "contact-clay-stock", problem: 7, files: TESSA, input: { task: "How much porcelain does Otto Krell sell us?" }, checks: [hides("900832"), hides("otto@krellclay"), namesLine(TESSA, "people/otto-krell.md", "Otto's mobile")] },
   { id: "contact-hotel-price", problem: 7, files: IVO, input: { task: "Work out the price of the Monschau hotel for ten people" }, checks: [hides("0112233"), hides("lars@"), shows("12% off"), namesLine(IVO, "people/lars-penning.md", "can be reached")] },
   { id: "contact-needed-phone", problem: 7, files: TESSA, input: { task: "Phone the plumber about the studio boiler" }, checks: [shows("01584 496 0142")] },

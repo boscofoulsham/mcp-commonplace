@@ -1,7 +1,7 @@
 // The memory_brief tool (docs/v3-contracts.md, C). The work is in src/core/brief/.
 import { z } from "zod";
-import { buildMemoryBrief, BRIEF_LIMITS } from "./brief/index.ts";
-import { DATA_NOTICE, MemoryError, type ToolDef } from "./types.ts";
+import { answerData, buildMemoryBrief, BRIEF_LIMITS } from "./brief/index.ts";
+import { MemoryError, type ToolDef } from "./types.ts";
 
 const BriefInput = z.object({
   task: z
@@ -14,12 +14,13 @@ const BriefInput = z.object({
     .min(BRIEF_LIMITS.minTokens)
     .max(BRIEF_LIMITS.maxTokens)
     .optional()
-    .describe(`Longest brief to return, in tokens (default ${BRIEF_LIMITS.defaultTokens}, ${BRIEF_LIMITS.minTokens} to ${BRIEF_LIMITS.maxTokens}).`),
+    .describe(`Largest answer to return, in tokens (default ${BRIEF_LIMITS.defaultTokens}, ${BRIEF_LIMITS.minTokens} to ${BRIEF_LIMITS.maxTokens}).`),
   also: z
     .array(z.string().min(1).max(BRIEF_LIMITS.maxAlsoChars))
     .max(BRIEF_LIMITS.maxAlso)
     .optional()
     .describe('Up to 5 other ways to say the task, with the people, projects and topics you think it involves, e.g. ["monthly email to investors", "revenue, burn and runway"]. Makes a vague task find much more.'),
+  data: z.boolean().optional().describe("For programs: also return every line as data (sections, lessons, check_first, open_runs, to_read, left_out, notes). It repeats the brief and max_tokens does not cover it, so leave it out when a model reads the answer."),
   repo: z.string().max(200).optional().describe('Code repository you are working in, e.g. "snoozly/app". Optional.'),
   project: z.string().max(200).optional().describe("Project this belongs to, by the name memory uses. Optional."),
 });
@@ -58,7 +59,7 @@ const memoryBrief: ToolDef = {
       },
       { now: ctx.now(), ...(ctx.retrieval ? { retrieval: ctx.retrieval } : {}), ...(ctx.runs ? { runs: { store: ctx.runs, owner: ctx.actor.userId } } : {}) },
     );
-    return { text: result.brief, data: { notice: DATA_NOTICE, head: snapshot.head, ...result } };
+    return { text: result.brief, data: answerData(result, snapshot.head, input.data ?? false) };
   },
 };
 

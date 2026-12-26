@@ -31,6 +31,8 @@ export interface SourceNotes {
   tails: Map<number, Tail>;
   /** Text without an indent directly under a bullet: the end of its sentence, or something new. */
   under: Set<number>;
+  /** Text that is no bullet or numbered item: a label over a list, or a paragraph. */
+  loose: Set<number>;
   blocks: CodeBlock[];
 }
 
@@ -56,7 +58,7 @@ function replacesAbove(above: string, line: string): boolean {
 export function readSource(content: string): SourceNotes {
   const start = bodyStartLine(content);
   const lines = content.replace(/\r\n/g, "\n").split("\n");
-  const out: SourceNotes = { headings: new Map(), tails: new Map(), under: new Set(), blocks: [] };
+  const out: SourceNotes = { headings: new Map(), tails: new Map(), under: new Set(), loose: new Set(), blocks: [] };
   let path: { level: number; text: string }[] = [];
   let names: string[] = [];
   let fence = 0;
@@ -82,6 +84,7 @@ export function readSource(content: string): SourceNotes {
     }
     if (names.length > 0) out.headings.set(n, names);
     if (!startsItem(raw)) {
+      out.loose.add(n);
       if (n > start && startsItem(lines[n - 2]!)) out.under.add(n);
       continue;
     }

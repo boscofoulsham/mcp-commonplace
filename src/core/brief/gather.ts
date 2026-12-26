@@ -6,7 +6,7 @@ import { entryKind } from "../paths.ts";
 import type { Embedder, RetrievalDeps, RetrievalDoc, Snapshot } from "../types.ts";
 import { phraseOf, searchMemory } from "../retrieval/index.ts";
 import { documentsToRead } from "./documents.ts";
-import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex } from "./lines.ts";
+import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex, type LogLine } from "./lines.ts";
 import { haystack, isAgentRule, isRule, namedIn, namePhrase, properNameIn, taskQueries, UNSPACED, type NameHaystack, type TaskQuery } from "./words.ts";
 import type { BriefRequest, ToRead } from "./types.ts";
 
@@ -19,6 +19,10 @@ export interface Candidate {
   why: string;
   /** Close to the task itself, not only to something the task led to. */
   direct: boolean;
+  /** 0 to 1: how well the line itself matches the task. */
+  match: number;
+  /** Set by the user in the root preferences.md or profile.md, which speak for every task. Not judged by its words in preferences.md. */
+  own?: boolean;
 }
 
 export interface Gathered {
@@ -28,6 +32,8 @@ export interface Gathered {
   files: { file: FileInfo; fit: number }[];
   /** Whether the guidance in this file is for this task: outside any project, or in one the task is about. */
   applies: (path: string) => boolean;
+  /** Lines of the logs this task is about, newest first. */
+  latest: RetrievalDoc[];
   /** Saved documents and stored files that match, best first. */
   toRead: ToRead[];
   /** False when no search and no file name matched the task. */
@@ -69,6 +75,11 @@ const SEARCH_DEPTH = 100;
 const HOP_FROM = 25;
 const HOP_FILES = 4;
 const HOP_LINES = 3;
+/** A project counts as named by the task from this name match on. */
+const NAMED = 0.5;
+/** A preference that matches the task this well, and names a memory file, brings in that file's best lines. */
+const POINTER_MATCH = 0.2;
+const POINTER_LINES = 4;
 
 export function isPreferences(path: string): boolean {
   return path === "preferences.md" || /^projects\/[^/]+\/preferences\.md$/.test(path);
@@ -328,7 +339,8 @@ export async function gather(
   const offer = (doc: RetrievalDoc, group: Group, value: number, why: string): void => {
     const have = out.get(doc);
     const direct = main.has(doc.path) || (asked.get(doc) ?? 0) >= 0.35;
-    if (!have || value > have.value) out.set(doc, { doc, group: have?.group ?? group, value, why: have && have.group !== group ? have.why : why, direct });
+    const own = setByUser(doc) && (doc.path === "preferences.md" || (doc.path === "profile.md" && (have?.group ?? group) === "rule"));
+    if (!have || value > have.value) out.set(doc, { doc, group: have?.group ?? group, value, why: have && have.group !== group ? have.why : why, direct, match: match.get(doc) ?? 0, ...(own ? { own } : {}) });
   };
 
   // Always-on material first, so a preference stays a preference however it is found later.
@@ -357,12 +369,25 @@ export async function gather(
         const redundant = /\b(?:profile|preferences)\.md\b/.test(d.text) ? -0.3 : 0;
         // What the user said is shown whenever there is room: it may be a rule in words isRule does not know.
         const least = setByUser(d) && applies(path) ? FLOOR : 0;
-        offer(d, "lesson", Math.max(least, (isRule(d.text) ? 0.34 : 0.2) + 0.6 * (match.get(d) ?? 0) + quality(d) + redundant), "lesson from earlier agent work");
+        offer(d, "lesson", Math.max(least, (isRule(d.text) ? 0.26 : 0.2) + 0.6 * (match.get(d) ?? 0) + quality(d) + redundant), "lesson from earlier agent work");
       }
     } else {
       for (const d of file.lines) {
         if (setByUser(d) && isAgentRule(d.text)) offer(d, "rule", 0.7 + 0.2 * (match.get(d) ?? 0) + quality(d), "standing rule for agents");
       }
+    }
+  }
+
+  // "Before writing in my name, read topics/voice.md": the rule is of no use without the file it names.
+  for (const c of [...out.values()].filter((x) => x.own && (match.get(x.doc) ?? 0) >= POINTER_MATCH)) {
+    for (const [name] of c.doc.text.matchAll(/[\w./-]+\.md\b/g)) {
+      const file = index.files.get(name.replace(/^\.?\//, ""));
+      if (!file || isGuidance(file.path)) continue;
+      file.lines
+        .map((d) => ({ d, v: 0.45 + 0.3 * (match.get(c.doc) ?? 0) + 0.3 * (match.get(d) ?? 0) + quality(d) }))
+        .sort((a, b) => b.v - a.v || a.d.line - b.d.line)
+        .slice(0, POINTER_LINES)
+        .forEach(({ d, v }) => offer(d, "fact", v, `in the file that ${c.doc.path}:${c.doc.line} names`));
     }
   }
 
@@ -407,10 +432,21 @@ export async function gather(
       .forEach(({ d, v }) => offer(d, "fact", v, `about ${name}, named in a fact above`));
   }
 
+  // The logs among the best files, else those of the project the task names. Where things stand is in their last lines.
+  const inNamed = (path: string): boolean => about.has(projectOf(path)) && (projects.get(projectOf(path) ?? "") ?? 0) >= NAMED;
+  const logsOf = (of: (path: string) => boolean): LogLine[] => fits.filter(({ file }) => of(file.path)).flatMap(({ file }) => file.log() ?? []);
+  const best = logsOf((path) => main.has(path));
+  const logs = best.length > 0 ? best : logsOf(inNamed);
+  // The sort is stable, so lines of one file keep their order.
+  const latest = [...logs].sort((a, b) => (a.when === b.when ? 0 : a.when > b.when ? -1 : 1)).map((l) => l.doc);
+  // Every current line of these is shown or named, so none may be too weak to mention.
+  for (const d of latest) offer(d, "fact", FLOOR, "in the log of this work");
+
   return {
     candidates: [...out.values()].sort((a, b) => b.value - a.value || byId(a.doc, b.doc)),
     files: fits,
     applies,
+    latest,
     toRead,
     matched: fits.length > 0 || match.size > 0 || toRead.length > 0,
     notes,
