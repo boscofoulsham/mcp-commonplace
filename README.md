@@ -179,9 +179,23 @@ An allowlist of numeric GitHub user ids, checked on every request. A redirect ho
 
 ## Measured
 
-On a fictional company's memory (Snoozly Ltd, 41 files), test split of 81 queries, tuned on the other 36. Full tables: [bench/results/latest.md](bench/results/latest.md). The test split had been looked at before v3 was built, so the v3 rows are not held out, and the `also` phrasings were written by someone who knew the memory ([docs/retrieval-v3.md](docs/retrieval-v3.md)).
+**Held-out test, run once.** A second invented memory (47 files) that no search setting was tuned on. Full tables and what to hold against them: [agents](bench/v3/results/v3-agents.md), [search](bench/v3/results/v3.md).
 
-<!-- RESULTS -->
+| | v2 | v3 |
+|---|---|---|
+| Hybrid search, recall@5 (65 queries) | 0.462 | **0.631** |
+| of which questions that share at most one word with the answer (30) | 0.100 | **0.400** |
+| Changed facts with no mark on the old line: old value in the top 5 (20) | 17 | 17 |
+| Search with keywords only, recall@5 | 0.438 | 0.438 |
+| Task checklist met from one look at memory, no tools (a brief written by hand: 93%) | 56% | **68%** |
+| Task checklist met when the agent uses the memory tools | 90% | 91% |
+| Tokens read per task with the tools | 14,017 | **11,321** |
+| Facts saved from a session | 24 of 25 | 25 of 25 |
+| Saved lines not worth keeping | 19 of 48 | 24 of 58 |
+
+So v3 finds more and reads less. It does not yet match a brief written by hand in one call, does not handle unmarked changes better, and does not choose better what to save. The agents were Claude models only.
+
+**Practice set.** On a fictional company's memory (Snoozly Ltd, 41 files), test split of 81 queries, tuned on the other 36. Full tables: [bench/results/latest.md](bench/results/latest.md). The test split had been looked at before v3 was built, so the v3 rows are not held out, and the `also` phrasings were written by someone who knew the memory ([docs/retrieval-v3.md](docs/retrieval-v3.md)).
 
 | Search (test split, 81 queries) | recall@5 | MRR | nDCG@10 |
 |---|---|---|---|

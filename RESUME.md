@@ -1,26 +1,21 @@
 # Resume point: v3
 
-For a new chat picking this up, in any AI app. Contracts: [docs/v3-contracts.md](docs/v3-contracts.md). Last updated 26 December 2026, 15:35 UTC.
+For a new chat picking this up, in any AI app. Contracts: [docs/v3-contracts.md](docs/v3-contracts.md). Last updated 26 December 2026.
 
 ## State
-- **Live server:** still v1. Nothing from v2 or v3 is deployed.
-- **`main`:** v2 plus `npm run deploy:live` ([docs/deploy.md](docs/deploy.md)) and a fix for v2 crashing on start in workerd. The deploy step has only run against a fake Cloudflare.
-- **`claude/loving-hypatia-85naas`:** `main` plus live runs, documents and files (PR 15), setup scripts (all three passed review) and the held-out evaluation set. No system has been scored on the evaluation set.
-- **Still in build and review:** `memory_brief`, retrieval, session saving. They are on local branches (`v3-brief`, `v3-retrieval`, `v3-save`) until they pass.
-- **Backup:** branch `backup/pre-v3-2026-12-26` in the private memory repo.
+- **Live server:** v3, deployed by Cloudflare from every push to `main` ([docs/deploy.md](docs/deploy.md)). Live runs, `memory_brief`, session saving with undo, the nightly tidy, documents and search by meaning are on.
+- **Off:** uploads of binary files. They need R2, which asks for a payment card. Documents saved as text work.
+- **Evaluation:** the held-out set has been run once on the release ([results](bench/v3/results/v3-agents.md)). Do not tune on its test split.
 
-## Next, in order
-1. Owner connects Workers Builds (deploy command `npm run deploy:live`). Deploy v2, test every v1 tool, prove the rollback.
-2. Create the D1 database and set `RUNS_DB_ID`, then merge live runs and `memory_brief` to `main`.
-3. Merge retrieval, session saving, documents and files, and setup as each passes review.
-4. Run the held-out set once on the final code and report before and after.
-5. Whole-system review, version 3.0.0.
+## Not done
+- Sign-in and use from ChatGPT, Codex, Gemini and Grok has been tested against protocol clients and fakes, not in the real apps.
+- The second-instance script has only run against fakes.
+- One brief does not yet match a brief written by hand (68% against 93% of the checklist, without tools).
 
 ## Rules that are easy to miss
-- No Cloudflare API token from the owner: use the Cloudflare connector, or Workers Builds.
 - The server closes a memory line only when the caller names it (contract D). Do not go back to wording rules.
-- Do not tune anything on the test split of the evaluation set.
+- Before a change to the live server, back up the memory repo and know the version to roll back to.
 
-## Known limits, setup scripts (LOW, from review)
+## Known limits, setup scripts
 - `setup.sh` does not remember `--no-runs`: pass it again on a re-run, or it creates a D1 database.
 - Changing `--client-id` on a re-run keeps the old client secret: add `--reset-secrets`.
