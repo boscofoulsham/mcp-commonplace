@@ -52,11 +52,12 @@ describe("duplicate removal", () => {
 
   it("leaves a line with more text below it, so nothing changes hands", async () => {
     const text = "Alex Example reviews pricing every quarter.";
-    for (const more of ["except in August.", "  except in August.", "  - [stated] He skips August."]) {
+    for (const more of ["except in August.", "**Leeds**", "Leeds:", "---", "  except in August.", "  - [stated] He skips August."]) {
       const snap = snapshot({ "areas/a.md": [fact("Something unrelated about hiring plans."), fact(text, { at: "2026-11-01" }), more, fact(text, { at: "2026-12-01" })] });
       const p = (await plan(snap)).plan;
       expect(p.changes).toEqual([]);
       expect([...p.duplicateReasons.values()].map((r) => r.code)).toEqual(["more-text"]);
+      expect([...p.duplicateReasons.values()][0]!.text).toContain("has more text below it");
     }
   });
 

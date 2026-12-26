@@ -49,6 +49,7 @@ function item(index: LineIndex, doc: RetrievalDoc, why: string, newer?: Retrieva
     ...(doc.until ? { until: doc.until } : {}),
     ...(planned.length > 0 ? { planned: planned.map((p) => ({ text: p.text, from: p.from ?? p.at!, path: p.path, line: p.line, id: p.lineId, ...owner(p) })) } : {}),
     ...owner(doc),
+    ...(index.underClosed.has(doc) ? { may_belong_to_closed_line: `${doc.path}:${index.underClosed.get(doc)}` } : {}),
     ...(newer ? { may_be_replaced_by: at(newer) } : {}),
   };
 }
@@ -58,9 +59,9 @@ function plain(text: string): string {
   return text.replace(/\s+/g, " ").trim().replace(/\.$/, "").toLowerCase();
 }
 
-/** Alike word for word, and about the same thing: the same file, heading, key and end date. The same words elsewhere are another fact. */
-function copyKey(d: RetrievalDoc): string {
-  return [d.path, d.section ?? "", d.key ?? "", d.until ?? "", plain(d.text)].join("\n");
+/** Alike word for word, and about the same thing: the same file, heading, key and end date. The same words elsewhere, or with a mark, are another fact. */
+function copyKey(index: LineIndex, d: RetrievalDoc): string {
+  return [index.underClosed.get(d) ?? "", d.path, d.section ?? "", d.key ?? "", d.until ?? "", plain(d.text)].join("\n");
 }
 
 /** "8,9,10,14" as "8-10,14". */
@@ -75,9 +76,10 @@ function ranges(lines: number[]): string {
   return out.join(",");
 }
 
-/** The text, with a mark when its wrapped part may be the replaced line's. */
-function worded(i: { text: string; wrapped_text_may_belong_to?: string }): string {
-  return `${i.text}${i.wrapped_text_may_belong_to ? ` (wrapped text may belong to the replaced line ${i.wrapped_text_may_belong_to})` : ""}`;
+/** The text, with a mark when it, or its wrapped part, may belong to a line that no longer holds. */
+function worded(i: Pick<BriefItem, "text" | "wrapped_text_may_belong_to" | "may_belong_to_closed_line">): string {
+  const wrapped = i.wrapped_text_may_belong_to ? ` (wrapped text may belong to the replaced line ${i.wrapped_text_may_belong_to})` : "";
+  return `${i.text}${wrapped}${i.may_belong_to_closed_line ? ` (may belong to the closed line ${i.may_belong_to_closed_line})` : ""}`;
 }
 
 /** The fact with its source, and what is planned to replace it on lines of their own below, `indent` deep. */
@@ -307,9 +309,9 @@ export async function buildMemoryBrief(
   const copies = new Set<string>();
   const show = (d: RetrievalDoc): void => {
     shown.add(d);
-    copies.add(copyKey(d));
+    copies.add(copyKey(index, d));
   };
-  const repeats = (d: RetrievalDoc): boolean => copies.has(copyKey(d));
+  const repeats = (d: RetrievalDoc): boolean => copies.has(copyKey(index, d));
 
   // 1. Values that disagree. A replaced one is never listed as a plain fact, whether or not its pair fits.
   const picked: Check[] = [];
@@ -384,6 +386,13 @@ export async function buildMemoryBrief(
   for (const c of candidates) {
     const i = droppedRules.indexOf(c.doc);
     if (i >= 0 && !repeats(c.doc) && take(c, Infinity)) droppedRules.splice(i, 1);
+  }
+
+  // So does the best document, when it alone is over the share.
+  const first = found.toRead[0];
+  if (first && toRead.length === 0 && used + toReadLine(first).length + 51 <= room) {
+    used += toReadLine(first).length + 51;
+    toRead.push(first);
   }
 
   // 6. Lay it out, then drop the least useful lines if the estimate was short.
@@ -504,8 +513,8 @@ export async function buildMemoryBrief(
     };
     // Whether a line is a rule cannot be read off its words, so this does not try: every current line
     // of a guidance file is shown or named here, whatever it says and however it scored.
-    const texts = new Set([...s.shown].map(copyKey));
-    const unseen = (d: RetrievalDoc): boolean => !s.shown.has(d) && !texts.has(copyKey(d));
+    const texts = new Set([...s.shown].map((d) => copyKey(ix, d)));
+    const unseen = (d: RetrievalDoc): boolean => !s.shown.has(d) && !texts.has(copyKey(ix, d));
     const worded = new Set(s.droppedRules);
     const standing = [...[...ix.files.values()].filter((f) => isGuidance(f.path)).flatMap((f) => f.lines), ...s.droppedRules.filter((d) => !isGuidance(d.path))].filter(unseen);
     const guidance = new Set<LeftOut>();

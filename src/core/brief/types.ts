@@ -24,6 +24,8 @@ export interface BriefItem {
   planned?: { text: string; from: string; path: string; line: number; id: string; wrapped_text_may_belong_to?: string }[];
   /** "path:line" of the replaced line right above, when an older version may have split this wrapped text from it. */
   wrapped_text_may_belong_to?: string;
+  /** "path:line" of the closed line this text stands directly under without an indent. It may be the end of that line. */
+  may_belong_to_closed_line?: string;
   /** "path:line" of a newer line that may give a newer value. A guess from wording: this line is still current. */
   may_be_replaced_by?: string;
 }

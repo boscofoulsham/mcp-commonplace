@@ -49,7 +49,8 @@ export function documentsToRead(snapshot: Snapshot, now: Date, match: Map<Retrie
       return [
         {
           kind,
-          title: looksLikeInjection(meta.title) ? index : oneLine(meta.title, 120),
+          // Without quotes and brackets, a title cannot end early and add a source of its own.
+          title: looksLikeInjection(meta.title) ? index : oneLine(meta.title, 120).replaceAll('"', "'").replaceAll("[", "(").replaceAll("]", ")"),
           description: looksLikeInjection(meta.description) ? "" : oneLine(meta.description, 200),
           path: kind === "document" ? doc.path : index,
           ...(kind === "document" && !doc.fileLevel ? { line: doc.line } : {}),
