@@ -14,6 +14,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "deploy:live": "node scripts/deploy-live.ts",
     "build:check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

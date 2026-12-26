@@ -13,6 +13,10 @@ main = "src/worker/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Stops a bare `npx wrangler deploy` of this placeholder file; `wrangler dev`, `--dry-run` and `-c <your copy>` still work.
+[build]
+command = "node scripts/guard-deploy.ts"
+
 [vars]
 # The exact URL clients connect to; every token is bound to it.
 MCP_RESOURCE = "https://mcp-commonplace.<your-subdomain>.workers.dev/mcp"
