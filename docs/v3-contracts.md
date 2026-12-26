@@ -65,13 +65,22 @@ memory_append   possible_updates: [{ index, new_line_id, line_id, path, line, cu
 
 ```text
 { task, brief, tokens, sections: [{ title, items: [{ text, path, line, id, at, tag, why }] }],
-  open_runs: Run[], lessons: Item[], check_first: [...], left_out: [{ path, why }] }
+  open_runs: Run[], lessons: Item[], check_first: [...],
+  to_read: [{ kind, title, description, path, line? }], left_out: [{ path, why }] }
 ```
 
 - `brief` is the same content as readable text, with a source (`path:line`) on every fact, and starts with the data notice. An agent that reads only the text gets everything.
 - `tokens` is an estimate of `brief` (characters / 4, rounded up) and never exceeds `max_tokens` (default 2,000; 300 to 12,000).
-- `check_first` holds facts that look out of date or contradict each other, with both values.
+- `check_first` holds two or more current values recorded under one dotted `key:` in one file.
+- An item carries `section`, the headings above it, when there are any ("Hull Textiles > Terms"). The text shows them too.
+- The same words in another file or under another heading are another fact, and are shown again.
+- An item carries `until` when its end is known, and `planned: [{ text, from, path, line, id }]` when a change is already recorded for a later day. The text shows both.
+- `to_read` names saved documents and stored files that match (`kind` is `document` or `file`). Their text is never quoted in the brief.
+- An item, or a planned line, may carry `wrapped_text_may_belong_to: "path:line"`: it stands right under the line it replaced, and its wrapped text may be from there.
+- An item may carry `may_be_replaced_by: "path:line"`, a guess (see below).
 - Works with no `RUNS_DB` (empty `open_runs`) and with no vector index (lexical only).
+
+**Guesses about age are hints, never verdicts** (added by the lead on 26 December 2026, after three reviews: wording rules keep misreading ordinary lines). The brief does not guess from a date in a line that a plan is over: it gives today's date once, and the calling agent compares. A line that looks replaced stays in its normal section, whole, with at most the mark "may be replaced by <path:line>"; nothing states as fact that it is out of date. Standing rules are always current and get no such mark. Only explicit marks (closed, `until:`, superseded, or the same dotted `key:` in one file) may demote a line. A line cut for space is described as not fitting, never as old.
 
 ## D. Session saving
 

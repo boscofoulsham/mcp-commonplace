@@ -7,7 +7,7 @@ export const PROVENANCE_TAGS: readonly Provenance[] = ["stated", "inferred", "ob
 
 const KNOWN_KEYS = new Set(["name", "description", "aliases", "sources", "updated", "review_after"]);
 const BULLET = /^\s*[-*+]\s+/;
-const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+export const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 const TAG = /^\[(stated|inferred|observed)\]\s*/i;
 /**
  * The comment that ends a line, as `/\s*<!--([\s\S]*?)-->\s*$/` would find it (from the first
@@ -21,14 +21,15 @@ function trailingComment(text: string): { index: number; body: string } | null {
   if (open === -1 || open + 4 > end.length - 3) return null;
   return { index: open, body: text.slice(open + 4, end.length - 3) };
 }
-const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+export const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 export const FENCE = /^\s{0,3}(```|~~~)/;
 
 export function emptyFrontmatter(): Frontmatter {
   return { name: "", description: "", aliases: [], sources: [], extra: {} };
 }
 
-function asString(v: unknown): string {
+/** A frontmatter value as text: strings as they are, numbers and booleans in decimal, dates as YYYY-MM-DD, anything else "". */
+export function asString(v: unknown): string {
   if (v === null || v === undefined) return "";
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   if (typeof v === "string") return v;
@@ -292,6 +293,24 @@ export interface ParseOptions {
    * has a malformed id, supersedes, superseded_by, at, from or until, instead of falling back to defaults or ignoring it.
    */
   strict?: boolean;
+}
+
+/**
+ * Frontmatter and body only, without fact parsing: for documents and file metadata, whose body is
+ * plain text. The body is returned exactly as stored (CRLF read as LF), so a document reads back as saved.
+ * Broken frontmatter gives defaults, as in parseMemoryFile.
+ */
+export function parseFrontmatterAndBody(text: string): { frontmatter: Frontmatter; body: string; bodyStartLine: number } {
+  const { yaml, body, bodyStartLine } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
+  let frontmatter = emptyFrontmatter();
+  if (yaml !== null) {
+    try {
+      frontmatter = toFrontmatter(YAML.parse(yaml, { logLevel: "error" }));
+    } catch {
+      // Tolerant: defaults.
+    }
+  }
+  return { frontmatter, body, bodyStartLine };
 }
 
 /**
@@ -667,6 +686,53 @@ export function validateBody(body: string, lineOffset = 0): void {
       });
     }
   }
+}
+
+const INDENTED = /^(?: {2,}|\t)/;
+
+function indentOf(line: string): number {
+  return (/^\s*/.exec(line)?.[0] ?? "").replaceAll("\t", "    ").length;
+}
+
+/** Whether a line starts an item of its own: a bullet, a numbered item, or a tagged fact without a bullet. */
+export function startsItem(line: string): boolean {
+  return LIST_ITEM.test(line) || TAG.test(line.trim());
+}
+
+/** Indexes of the indented lines that carry on the sentence of the item at `index`. Blank lines between them are skipped. */
+export function wrappedLines(lines: readonly string[], index: number): number[] {
+  const out: number[] = [];
+  for (let i = index + 1; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    if (!INDENTED.test(line) || startsItem(line) || HEADING.test(line) || FENCE.test(line)) break;
+    out.push(i);
+  }
+  return out;
+}
+
+/**
+ * Index after everything that belongs to the item at `index`: its wrapped lines, text that runs on from it without an
+ * indent or a blank line, and the sub-items and closed code blocks indented below it. A line put or left anywhere before that would take them over.
+ */
+export function itemEnd(lines: readonly string[], index: number): number {
+  const deeper = indentOf(lines[index]!) + 2;
+  let end = index + 1;
+  let inFence = false;
+  for (let i = end; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (FENCE.test(line)) {
+      if (!inFence && indentOf(line) < deeper) break;
+      inFence = !inFence;
+    } else if (!inFence) {
+      if (!line.trim()) continue;
+      if (HEADING.test(line)) break;
+      const runsOn = INDENTED.test(line) || lines[i - 1]!.trim() !== "";
+      if (indentOf(line) < deeper && (startsItem(line) || !runsOn)) break;
+    }
+    if (!inFence) end = i + 1;
+  }
+  return end;
 }
 
 /** 1-based file line where the body starts (1 when there is no frontmatter), for mapping body lines to file lines. */

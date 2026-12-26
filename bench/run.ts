@@ -1,10 +1,11 @@
 // Runs the benchmark (DESIGN 7.5): `npm run bench` or
-//   node bench/run.ts [--suite retrieval|stale|updates|privacy|consolidate|all] [--split dev|test|all]
+//   node bench/run.ts [--suite retrieval|stale|updates|privacy|consolidate|documents|all] [--split dev|test|all]
 //                     [--systems v1,bm25,dense,hybrid,hybrid+rerank,v3-hybrid,...] [--json out] [--markdown out]
 //                     [--thresholds file] [--no-embed]
 // Prints the markdown report, writes bench/results/latest.json and latest.md, and exits 1 only when a
 // floor in bench/thresholds.json fails or did not run. Targets are printed as MET, MISSED or NOT RUN and never fail it.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { z } from "zod";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_CACHE_DIR } from "../src/store/index/local.ts";
@@ -14,7 +15,12 @@ import { currentCommit } from "./git.ts";
 import { loadBench } from "./load.ts";
 import { renderMarkdown, type BenchReport } from "./report.ts";
 import type { Split } from "./split.ts";
+import { buildCorpus } from "../src/core/retrieval/index.ts";
+import type { RetrievalDeps } from "../src/core/types.ts";
+import { benchDocuments } from "./documents.ts";
+import { parseJsonl } from "./load.ts";
 import { runConsolidate } from "./suites/consolidate.ts";
+import { runDocuments } from "./suites/documents.ts";
 import { runPrivacy } from "./suites/privacy.ts";
 import { runRetrieval } from "./suites/retrieval.ts";
 import { runStale } from "./suites/stale.ts";
@@ -23,11 +29,16 @@ import { embeddingFor, parseSystemNames, SYSTEM_NAMES, usesReranker } from "./sy
 import { runUpdates } from "./suites/updates.ts";
 import { evaluateAll, exitCodeFor, parseThresholds, renderOutcomes } from "./thresholds.ts";
 
-const SUITES = ["retrieval", "stale", "updates", "privacy", "consolidate"] as const;
+const SUITES = ["retrieval", "stale", "updates", "privacy", "consolidate", "documents"] as const;
 type Suite = (typeof SUITES)[number];
 
 const USAGE = `usage: node bench/run.ts [--suite ${SUITES.join("|")}|all] [--split dev|test|all]
   [--systems ${SYSTEM_NAMES.join(",")}] [--json out] [--markdown out] [--thresholds file] [--no-embed]`;
+
+const DocumentQuerySchema = z.union([
+  z.strictObject({ id: z.string().min(1), query: z.string().min(1), document: z.string().regex(/^docs\/[a-z0-9-]+$/) }),
+  z.strictObject({ id: z.string().min(1), query: z.string().min(1), fact_path: z.string().regex(/^[a-z0-9/-]+\.md$/) }),
+]);
 
 function pick<T extends string>(value: string | undefined, allowed: readonly T[], name: string, fallback: T | "all"): T[] {
   const v = value ?? fallback;
@@ -72,7 +83,8 @@ async function main(): Promise<number> {
     console.error(`embedded ${embedded.embedded} new, reused ${embedded.reused}`);
   }
   let embeddedV3: Embedded | undefined;
-  if (wants("v3") && !values["no-embed"]) {
+  // The documents suite measures what memory_search runs now, so it needs the v3 text.
+  if ((wants("v3") || suites.includes("documents")) && !values["no-embed"]) {
     embeddedV3 = await embedCorpus(data.docs);
     console.error(`embedded ${embeddedV3.embedded} new, reused ${embeddedV3.reused} (v3 text)`);
   }
@@ -108,6 +120,20 @@ async function main(): Promise<number> {
   }
   if (suites.includes("consolidate")) {
     report.consolidate = await runConsolidate(data.snapshot, data.consolidate, BENCH_NOW, embedded?.deps.embedder);
+  }
+  if (suites.includes("documents")) {
+    const file = join(BENCH_ROOT, "queries", "documents.jsonl");
+    const queries = parseJsonl("documents.jsonl", await readFile(file, "utf8"), DocumentQuerySchema);
+    const documentFiles = await benchDocuments(BENCH_NOW);
+    // Hybrid needs the documents' passages embedded too; the fact lines come from the embedding cache.
+    let hybrid: { alone: RetrievalDeps; withDocs: RetrievalDeps } | { unavailable: string } = {
+      unavailable: "nothing was embedded in this run (--no-embed, or no suite needed the model)",
+    };
+    if (embeddedV3) {
+      const all = buildCorpus({ head: "documents", files: [...data.snapshot.files, ...documentFiles] }, BENCH_NOW);
+      hybrid = { alone: embeddedV3.deps, withDocs: (await embedCorpus(all)).deps };
+    }
+    report.documents = await runDocuments(data.snapshot, documentFiles, data.retrieval, queries, splits, BENCH_NOW, hybrid);
   }
 
   const markdown = renderMarkdown(report);

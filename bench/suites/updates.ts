@@ -1,4 +1,4 @@
-// Suite 5: unmarked updates. How well gradeUpdate tells "maybe a new value for the same fact" from "two facts
+// Suite 6: unmarked updates. How well gradeUpdate tells "maybe a new value for the same fact" from "two facts
 // that look alike", on labelled pairs (queries/update-pairs.jsonl), and what it finds in the whole corpus.
 //
 // The corpus has no label for every pair, so pairs that no gold file knows are listed for a person to judge, never

@@ -160,6 +160,28 @@ describe("closing the old line after the append", () => {
     expect((await facts()).map((f) => f.text)).toEqual([OLD, NEW, "The pillow case costs 9 pounds.", "Returns are free for 30 days."]);
   });
 
+  it.each([["below", false], ["above", true]])("moves the saved line with its wrapped lines, past those of the old line, when it stands %s", async (_where, above) => {
+    const old = `- [stated] ${OLD} <!-- by:grok at:2026-03-01 -->\n  except for staff\n`;
+    const next = `- [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n  and for nurses\n`;
+    const between = "- [stated] Returns are free for 30 days. <!-- by:grok at:2026-03-01 -->\n";
+    const head = SHOP.slice(0, SHOP.indexOf("- [stated]"));
+    await store.seed({ "areas/shop.md": head + (above ? next + between + old : old + between + next) });
+    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
+    const body = (await store.get("areas/shop.md"))!.content.split("---\n")[2]!.trim().split("\n").map((l) => l.replace(/ <!--.*/, ""));
+    const moved = [`- [stated] ${OLD}`, "  except for staff", `- [stated] ${NEW}`, "  and for nurses"];
+    const other = "- [stated] Returns are free for 30 days.";
+    expect(body).toEqual(above ? [other, ...moved] : [...moved, other]);
+  });
+
+  it("closes a line in place when the saved one stands inside it", async () => {
+    const head = SHOP.slice(0, SHOP.indexOf("- [stated]"));
+    await store.seed({ "areas/shop.md": `${head}- [stated] ${OLD} <!-- by:grok at:2026-03-01 -->\n  - [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n` });
+    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
+    const after = await facts();
+    expect(after).toMatchObject([{ text: OLD }, { text: NEW, supersedes: OLD_ID }]);
+    expect(after[1]!.raw).toMatch(/^ {2}- /);
+  });
+
   describe("with two older values that piled up", () => {
     const MID = "The pillow costs 31 pounds.";
     const MID_ID = computeLineId(MID, "2026-05-01");

@@ -1,6 +1,7 @@
 // The benchmark report: one JSON shape (bench/results/latest.json) and its markdown rendering
 // (bench/results/latest.md). The README pastes the markdown; nothing here is hand-edited.
 import type { ConsolidateResult } from "./suites/consolidate.ts";
+import type { DocumentsMeasures, DocumentsResult, QueryScores } from "./suites/documents.ts";
 import type { PrivacyResult } from "./suites/privacy.ts";
 import type { RetrievalResult, RetrievalRow } from "./suites/retrieval.ts";
 import type { StaleResult, StaleRow } from "./suites/stale.ts";
@@ -31,6 +32,7 @@ export interface BenchReport {
   updates?: UpdatesResult;
   privacy?: PrivacyResult;
   consolidate?: ConsolidateResult;
+  documents?: DocumentsResult;
 }
 
 /** Three decimals, or n/a for a number that could not be measured. */
@@ -112,7 +114,7 @@ function staleSection(res: StaleResult, splits: Split[]): string {
 function updatesSection(u: UpdatesResult, splits: Split[]): string {
   const c = u.corpus;
   return [
-    "## Suite 5: unmarked update check",
+    "## Suite 6: similar lines",
     "",
     "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, 42 and 52 with later versions, and 36 from a review of small words (\"to work\", \"from work\"). 12 are two facts in exactly the same words, which cannot be told from an update. A noted pair stays in place in search and each line names the other, so a wrong note costs the reader a comparison and hides nothing.",
     "",
@@ -193,6 +195,39 @@ function consolidateSection(c: ConsolidateResult): string {
   return out.join("\n");
 }
 
+function documentsMeasures(m: DocumentsMeasures, splits: Split[]): string[] {
+  const out: string[] = [];
+  const header = ["Split", "Queries", "Fact recall@5 alone", "With documents, capped", "With documents, uncapped", "Kept, capped", "Kept, uncapped"];
+  const rows = splits.map((s) => {
+    const f = m.facts[s];
+    return f ? [s, String(f.n), fmt(f.without), fmt(f.capped), fmt(f.uncapped), fmt(f.retention), fmt(f.retentionUncapped)] : [s, "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"];
+  });
+  out.push(table(header, rows), "");
+  const line = (label: string, q: QueryScores): string =>
+    `${label} (${q.n}): recall@5 ${fmt(q.alone)} without the documents, ${fmt(q.recall5)} with them capped, ${fmt(q.recall5Uncapped)} uncapped.${q.missed.length ? ` Missed when capped: ${q.missed.join(", ")}.` : ""}`;
+  out.push(line("Questions about a document", m.docQueries), "");
+  out.push(line("Topic questions a memory file answers while the documents discuss the same topic", m.topicQueries), "");
+  return out;
+}
+
+function documentsSection(res: DocumentsResult, splits: Split[]): string {
+  const out: string[] = [
+    "## Suite 5: documents",
+    "",
+    `${res.documents.count} long synthetic documents (${res.documents.files} files) on the corpus's own topics are added to the snapshot. "Capped" is memory_search as shipped (at most ${res.cap} hits per document); "uncapped" is the same search without the cap.`,
+    "",
+    "### Lexical (a Worker without the AI bindings)",
+    "",
+    ...documentsMeasures(res, splits),
+    "### Hybrid (BM25F + dense)",
+    "",
+  ];
+  if (!res.hybrid) out.push("Not run.", "");
+  else if ("unavailable" in res.hybrid) out.push(`Not run: ${res.hybrid.unavailable}.`, "");
+  else out.push(...documentsMeasures(res.hybrid, splits));
+  return out.join("\n");
+}
+
 export function renderMarkdown(report: BenchReport): string {
   const m = report.meta;
   const out: string[] = [
@@ -210,8 +245,9 @@ export function renderMarkdown(report: BenchReport): string {
   ];
   if (report.retrieval) out.push(retrievalSection(report.retrieval, m.splits));
   if (report.stale) out.push(staleSection(report.stale, m.splits));
-  if (report.updates) out.push(updatesSection(report.updates, m.splits));
   if (report.privacy) out.push(privacySection(report.privacy));
   if (report.consolidate) out.push(consolidateSection(report.consolidate));
+  if (report.documents) out.push(documentsSection(report.documents, m.splits));
+  if (report.updates) out.push(updatesSection(report.updates, m.splits));
   return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }

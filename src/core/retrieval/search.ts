@@ -2,11 +2,12 @@
 //   corpus -> prefix and temporal filter -> lexical and dense channels, for the query and any other phrasings
 //   -> score fusion -> optional rerank -> ranking features -> similar lines name each other -> limit.
 // Optional parts degrade to lexical search with a plain-English reason; they never throw.
+import { entryKind, parseDocumentPath, parseFileMetaPath } from "../paths.ts";
 import { isoDay } from "../temporal.ts";
-import { LIMITS, type ChannelName, type RetrievalDeps, type RetrievalQuery, type ScoredDoc, type Snapshot } from "../types.ts";
+import { LIMITS, type ChannelName, type RetrievalDoc, type RetrievalDeps, type RetrievalQuery, type ScoredDoc, type Snapshot } from "../types.ts";
 import { Bm25Retriever, type Bm25Options } from "./bm25.ts";
 import { buildCorpus, compareDocs, describedPassageText, passageText } from "./corpus.ts";
-import { DenseRetriever } from "./dense.ts";
+import { DENSE_FETCH_CAP, DenseRetriever } from "./dense.ts";
 import { applyRankingFeatures, type RankingConfig } from "./features.ts";
 import { filterCorpus, isVisibleAt } from "./filter.ts";
 import { HYBRID_WEIGHTS, rrf, RRF_K, scoreFusion, type ChannelList, type ChannelWeights, type PhrasingLists } from "./fusion.ts";
@@ -60,6 +61,29 @@ export interface SearchMemoryOptions {
   /** Tuning hooks for the benchmark's dev split; production uses the defaults. */
   ranking?: RankingConfig;
   bm25?: Omit<Bm25Options, "minRelativeScore">;
+  /**
+   * Most results from any one saved document or stored file (default: no cap). memory_search sets it so one long
+   * transcript, which is hundreds of passages on the same topic, cannot push every memory fact out of the results.
+   * Memory files are never capped.
+   */
+  maxPerEntry?: number;
+}
+
+/** The document or stored file a doc belongs to, for maxPerEntry; undefined for memory files. */
+function entryOf(path: string): string | undefined {
+  return parseDocumentPath(path)?.dir ?? parseFileMetaPath(path)?.path;
+}
+
+/** Drops items past `cap` per document or file, keeping order. Memory files are never capped. */
+export function capItems<T extends { doc: RetrievalDoc }>(items: T[], cap: number): T[] {
+  const seen = new Map<string, number>();
+  return items.filter((r) => {
+    const entry = entryOf(r.doc.path);
+    if (entry === undefined) return true;
+    const n = (seen.get(entry) ?? 0) + 1;
+    seen.set(entry, n);
+    return n <= cap;
+  });
 }
 
 export const DEFAULT_CANDIDATE_K = 50;
@@ -119,6 +143,7 @@ export async function searchMemory(
 
   const corpus = filterCorpus(buildCorpus(snapshot, query.now), query);
   const limit = clampLimit(query.limit);
+  const cap = opts.maxPerEntry !== undefined && opts.maxPerEntry > 0 ? opts.maxPerEntry : undefined;
   const done = (results: SearchHit[], channels: ChannelName[]): SearchOutcome => ({
     results,
     mode,
@@ -130,12 +155,17 @@ export async function searchMemory(
   const candidateK = Math.max(opts.candidateK ?? DEFAULT_CANDIDATE_K, limit);
   const useScores = opts.fusion !== "rrf";
   const phrasings = useScores ? [query.text, ...otherPhrasings(query.text, opts.also)] : [query.text];
+  // With a per-entry cap, each channel's candidates are capped too, before they are cut to candidateK: otherwise
+  // one long transcript fills every candidate slot and a fact never reaches fusion. The lexical channel scores
+  // the whole corpus anyway, so it is asked for every match; dense is bounded by its own fetch cap.
+  const capped = (items: ChannelList["items"]): ChannelList["items"] => (cap === undefined ? items : capItems(items, cap).slice(0, candidateK));
+  const fetchK = cap === undefined ? candidateK : corpus.length;
   let denseLists: ChannelList["items"][] | undefined;
 
   if (mode !== "lexical" && embedder && vectorIndex) {
     try {
       const dense = new DenseRetriever(embedder, vectorIndex, query.prefix ? { pathPrefix: query.prefix } : {});
-      denseLists = await dense.retrieveAll(phrasings, corpus, candidateK);
+      denseLists = (await dense.retrieveAll(phrasings, corpus, Math.min(fetchK, DENSE_FETCH_CAP))).map(capped);
     } catch {
       reasons.push(DENSE_FAILED);
       mode = "lexical";
@@ -144,10 +174,13 @@ export async function searchMemory(
   // Weak-match pruning only when lexical is the only channel: in hybrid, fusion sees every lexical candidate, since
   // a partial word match plus a strong semantic match is a good result.
   const lexical = mode === "dense" ? undefined : new Bm25Retriever({ ...opts.bm25, minRelativeScore: denseLists ? 0 : undefined });
-  const lists: PhrasingLists[] = phrasings.map((text, i) => ({
-    ...(lexical ? { lexical: lexical.searchScored(text, corpus, candidateK) } : {}),
-    ...(denseLists ? { dense: denseLists[i] ?? [] } : {}),
-  }));
+  const lists: PhrasingLists[] = phrasings.map((text, i) => {
+    const found = lexical?.searchScored(text, corpus, fetchK);
+    return {
+      ...(found ? { lexical: { ...found, items: capped(found.items) } } : {}),
+      ...(denseLists ? { dense: denseLists[i] ?? [] } : {}),
+    };
+  });
   const channels: ChannelName[] = [...(lexical ? (["lexical"] as const) : []), ...(denseLists ? (["dense"] as const) : [])];
 
   // One list needs no fusion: rrf keeps its order and v2's scores.
@@ -172,6 +205,7 @@ export async function searchMemory(
   }
 
   results = applyRankingFeatures(results, { now: query.now, ...(query.asOf ? { asOf: query.asOf } : {}), ...(opts.ranking ? { ranking: opts.ranking } : {}) });
+  if (cap !== undefined) results = capItems(results, cap);
   const hits = opts.relateLines === false ? results : relateLines(results, query.asOf ?? isoDay(query.now));
   return done(hits.slice(0, limit), channels);
 }
@@ -195,7 +229,8 @@ function otherPhrasings(text: string, also: string[] | undefined): string[] {
  * lines live on `asOf` are compared, so history asked for with includeHistory is left alone (it is already marked).
  */
 function relateLines(results: ScoredDoc[], asOf: string): SearchHit[] {
-  const pool = results.slice(0, RELATE_POOL);
+  // A passage of a transcript is what somebody said, not a fact that another line could replace.
+  const pool = results.filter((r) => entryKind(r.doc.path) === "memory").slice(0, RELATE_POOL);
   const { sameKey, newer, older } = findUpdates(pool.map((r) => r.doc).filter((d) => isVisibleAt(d, asOf)));
   if (sameKey.size === 0 && newer.size === 0) return results;
   const byId = new Map(pool.map((r) => [r.doc.id, r]));

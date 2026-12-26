@@ -6,8 +6,11 @@ coverage/
 *.log
 import-report*.md
 wrangler.local.toml
+wrangler.deploy-live.json
 .cache/
 .markscheme/
 scripts/live-check/wrangler.toml
 scripts/live-check/corpus.generated.json
 scripts/live-check/measure.wrangler.toml
+wrangler.*.toml
+wrangler.*.toml.tmp
