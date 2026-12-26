@@ -163,6 +163,7 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 
 | Tool | Purpose |
 |---|---|
+| `memory_brief` | v3: one call that starts a task. The rules, preferences, facts, lessons and open runs that matter for it, each with its source, within a token budget ([docs/brief.md](docs/brief.md)) |
 | `memory_list` | List files with name, description, version, updated date and line count; filter by prefix or `stale_only` |
 | `memory_read` | Read a file with line numbers, frontmatter and version; paginated. v2: line ids and temporal metadata per fact, `as_of` marks lines that were not current on a date |
 | `memory_search` | Ranked lines across all files with path, line, line id and version. v2: hybrid or lexical `mode`, `as_of` for what was true on a date, `include_history` for replaced lines, per-channel ranks in `structuredContent` |

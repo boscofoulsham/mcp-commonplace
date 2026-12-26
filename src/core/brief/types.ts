@@ -15,7 +15,7 @@ export interface BriefItem {
   why: string;
   /** Past its review date: likely fine, but confirm before relying on it. */
   stale: boolean;
-  /** Heading above the line, kept only when it says the line is about the past ("History"). */
+  /** Headings above the line, outermost first: "Hull Textiles > Terms". They often name what the line is about. */
   section?: string;
   /** "path:line" of a newer line that may give a newer value. A guess from wording: this line is still current. */
   may_be_replaced_by?: string;

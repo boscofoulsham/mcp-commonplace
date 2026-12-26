@@ -1,11 +1,11 @@
 // Scores every current line for one task. Each signal is deterministic and weak on its own:
 // searches (whole task, its parts, the caller's other phrasings, associated words), files the task
 // names, all lines of the best files, and one hop to people and projects named in the facts found.
-import { searchMemory } from "../retrieval/index.ts";
 import { tokenise } from "../search.ts";
 import type { RetrievalDeps, RetrievalDoc, Snapshot } from "../types.ts";
-import { projectOf, type FileInfo, type LineIndex } from "./lines.ts";
-import { haystack, isAgentRule, isRule, namedIn, properNameIn, taskQueries, UNSPACED, type NameHaystack, type TaskQuery } from "./words.ts";
+import { phraseOf, searchMemory } from "../retrieval/index.ts";
+import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex } from "./lines.ts";
+import { haystack, isAgentRule, isRule, namedIn, namePhrase, properNameIn, taskQueries, UNSPACED, type NameHaystack, type TaskQuery } from "./words.ts";
 import type { BriefRequest } from "./types.ts";
 
 export type Group = "rule" | "preference" | "user" | "lesson" | "fact";
@@ -24,6 +24,8 @@ export interface Gathered {
   candidates: Candidate[];
   /** Files by how well they fit the task, best first; standing files are not in it. */
   files: { file: FileInfo; fit: number }[];
+  /** Whether the guidance in this file is for this task: outside any project, or in one the task is about. */
+  applies: (path: string) => boolean;
   /** False when no search and no file name matched the task. */
   matched: boolean;
   notes: string[];
@@ -77,12 +79,6 @@ export function isGuidance(path: string): boolean {
   return isStanding(path) || isPreferences(path);
 }
 
-/** Whether guidance is for this task: outside any project, or in the project of one of the two best files. */
-export function applies(path: string, files: { file: FileInfo }[]): boolean {
-  const p = projectOf(path);
-  return p === null || files.slice(0, 2).some((f) => projectOf(f.file.path) === p);
-}
-
 export function isStanding(path: string): boolean {
   return path === "profile.md" || path === "preferences.md" || isLessons(path);
 }
@@ -94,6 +90,12 @@ interface Matches {
   top: number;
   notes: string[];
 }
+
+/** With fewer hits than this the middle one says nothing about what an unrelated line scores. */
+const FEW_HITS = 8;
+/** Then these stand in: about what embedding models give an unrelated line, and how far above it a clear match is. */
+const FEW_HITS_BASE = 0.5;
+const FEW_HITS_SPAN = 0.3;
 
 /** What the best lines talk about that the task did not say: "updates lead with ARR and burn" points at both numbers. */
 const FEEDBACK_LINES = 4;
@@ -114,6 +116,7 @@ function feedbackQueries(index: LineIndex, match: Map<RetrievalDoc, number>, sai
 
 async function runQueries(
   snapshot: Snapshot,
+  index: LineIndex,
   queries: TaskQuery[],
   deps: RetrievalDeps | undefined,
   now: Date,
@@ -132,7 +135,8 @@ async function runQueries(
   // matches common ones. Rank fusion would hide that.
   const top = Math.max(before.top, ...outcomes.flatMap(({ out }) => out.results.map((r) => r.channels.lexical?.score ?? 0)));
   const { match } = before;
-  const raise = (doc: RetrievalDoc, v: number): void => {
+  const raise = (found: RetrievalDoc, v: number): void => {
+    const doc = index.shownAs.get(found) ?? found;
     const have = match.get(doc) ?? 0;
     // The best query decides; agreement between queries adds a little.
     match.set(doc, Math.min(1, Math.max(have, v) + 0.1 * Math.min(have, v)));
@@ -140,12 +144,13 @@ async function runQueries(
   for (const { q, out } of outcomes) {
     const cosines = out.results.map((r) => r.channels.dense?.score).filter((s) => s !== undefined);
     const own = Math.max(...out.results.map((r) => r.channels.lexical?.score ?? 0));
-    const best = Math.max(...cosines);
-    const usual = [...cosines].sort((a, b) => a - b)[Math.floor(cosines.length / 2)] ?? 0;
+    const few = cosines.length < FEW_HITS;
+    const usual = few ? FEW_HITS_BASE : [...cosines].sort((a, b) => a - b)[Math.floor(cosines.length / 2)]!;
+    const span = few ? FEW_HITS_SPAN : Math.max(...cosines) - usual;
     for (const r of out.results) {
       const raw = r.channels.lexical?.score ?? 0;
       const lexical = raw > 0 ? (0.6 * raw) / top + (0.4 * raw) / own : 0;
-      const dense = r.channels.dense && best > usual ? Math.max(0, (r.channels.dense.score - usual) / (best - usual)) : 0;
+      const dense = r.channels.dense && span > 0 ? Math.min(1, Math.max(0, (r.channels.dense.score - usual) / span)) : 0;
       const v = Math.max(lexical, 0.75 * dense, 0.6 * lexical + 0.5 * dense);
       if (v > 0) raise(r.doc, q.weight * Math.min(1, v));
     }
@@ -177,11 +182,6 @@ export function byId(a: RetrievalDoc, b: RetrievalDoc): number {
   return a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line;
 }
 
-/** Before key: and until: existed, replaced facts were moved under a History heading. */
-export function isPastSection(section: string | undefined): boolean {
-  return /^(?:history|archive|old)$/i.test(section?.trim() ?? "");
-}
-
 /** Said by the user, or written by hand without a tag; not something an agent concluded. */
 function setByUser(d: RetrievalDoc): boolean {
   return d.tag === "stated" || d.tag === null;
@@ -207,6 +207,33 @@ function addMentions(task: NameHaystack, index: LineIndex, match: Map<RetrievalD
   }
 }
 
+/** The project the caller means: exactly its folder, name or alias, or the one whose name is part of what was given. */
+function findProject(index: LineIndex, given: string): { path: string | null; note?: string } {
+  const names = new Map<string, string[]>();
+  for (const f of index.files.values()) {
+    const p = projectOf(f.path);
+    if (!p) continue;
+    const own = names.get(p) ?? [p.split("/")[1]!];
+    // Only these files speak for the project. projects/harbour/areas/website.md does not make it "website".
+    if (/^projects\/[^/]+\/(?:profile|index|overview)\.md$/.test(f.path)) own.push(f.doc.fileName, ...f.doc.aliases);
+    names.set(p, own);
+  }
+  const wanted = phraseOf(given);
+  const exact = [...names].filter(([, own]) => own.some((n) => phraseOf(n) === wanted)).map(([p]) => p);
+  const text = haystack(given.replace(/[-_]+/g, " "));
+  const partial = [...names].flatMap(([p, own]) => {
+    const longest = own.map((n) => namePhrase(n.replace(/[-_]+/g, " "))).filter((n) => n !== null && namedIn(text, n)).map((n) => n!.phrase).sort((a, b) => b.length - a.length)[0];
+    return longest ? [{ p, longest }] : [];
+  });
+  // "Harbour app site" means "Harbour app", not "Harbour".
+  const best = partial.filter((x) => !partial.some((y) => y.p !== x.p && y.longest !== x.longest && ` ${y.longest} `.includes(` ${x.longest} `))).map((x) => x.p);
+  const found = exact.length > 0 ? exact : best;
+  const shown = oneLine(given, 80);
+  if (found.length > 1) return { path: null, note: `"${shown}" fits several projects (${found.slice(0, 5).join(", ")}), so none was used: give one of them.` };
+  if (found.length === 0) return { path: null, note: `No project called "${shown}" in memory.` };
+  return exact.length > 0 ? { path: found[0]! } : { path: found[0]!, note: `No project is called exactly "${shown}": this brief uses ${found[0]!}.` };
+}
+
 export async function gather(
   snapshot: Snapshot,
   index: LineIndex,
@@ -216,24 +243,21 @@ export async function gather(
 ): Promise<Gathered> {
   const hints = [req.project, req.repo?.split("/").pop()].filter((s) => s !== undefined).map((s) => s.replace(/[-_]+/g, " "));
   const queries = taskQueries(req.task, req.also, hints, index.idf);
-  const first = await runQueries(snapshot, queries, deps, now);
+  const first = await runQueries(snapshot, index, queries, deps, now);
   addMentions(haystack(req.task), index, first.match);
   const asked = new Map(first.match);
   const more = feedbackQueries(index, first.match, new Set(queries.flatMap((q) => tokenise(q.text))));
-  const { match, notes } = more.length > 0 ? await runQueries(snapshot, more, deps, now, first) : first;
+  const { match, notes } = more.length > 0 ? await runQueries(snapshot, index, more, deps, now, first) : first;
   addUnspacedMatches(req.task, index, match);
 
   // Which files is this about?
   const inTask = haystack(req.task);
-  const inAlso = haystack([...req.also, ...hints].join(" \n "));
-  let project: string | null = null;
-  if (req.project) {
-    const want = haystack(req.project.replace(/[-_]+/g, " "));
-    const hit = [...index.files.values()].find((f) => projectOf(f.path) && f.names.some((n) => namedIn(want, n)));
-    const slug = `projects/${req.project.toLowerCase()}/`;
-    project = [...index.files.keys()].some((p) => p.startsWith(slug)) ? slug : hit ? projectOf(hit.path) : null;
-    if (!project) notes.push(`No project called "${req.project.slice(0, 80)}" in memory.`);
-  }
+  const repo = req.repo?.split("/").pop()?.replace(/[-_]+/g, " ") ?? "";
+  const inAlso = haystack([...req.also, repo].join(" \n "));
+  // The project input names files outside projects too, but never a file inside another project.
+  const inProject = haystack((req.project ?? "").replace(/[-_]+/g, " "));
+  const { path: project, note } = req.project ? findProject(index, req.project) : { path: null };
+  if (note) notes.push(note);
   // How strongly the task names each file.
   const nameHit = new Map<FileInfo, number>();
   const projects = new Map<string, number>();
@@ -242,7 +266,7 @@ export async function gather(
     for (const n of file.names) {
       const weight = index.specificity(n, file.path) * (n.common ? WEIGHTS.commonName : 1);
       if (namedIn(inTask, n)) named = Math.max(named, weight);
-      else if (namedIn(inAlso, n)) named = Math.max(named, 0.8 * weight);
+      else if (namedIn(inAlso, n) || (projectOf(file.path) === null && namedIn(inProject, n))) named = Math.max(named, 0.8 * weight);
     }
     const p = projectOf(file.path);
     if (project && p === project) named = Math.max(named, file.path === `${project}profile.md` ? 1 : 0.8);
@@ -263,6 +287,14 @@ export async function gather(
   // A weak best file is not made strong by being best: below this, fits are not scaled up.
   const scale = Math.max(bestFit, 0.9);
 
+  // Without a project input, the best two files say which projects this is about. With one, only it and what the task names count.
+  const about = new Set(
+    req.project
+      ? [project, ...[...index.files.values()].filter((f) => f.names.some((n) => namedIn(inTask, n))).map((f) => projectOf(f.path))]
+      : fits.slice(0, 2).map((f) => projectOf(f.file.path)),
+  );
+  const applies = (path: string): boolean => projectOf(path) === null || about.has(projectOf(path));
+
   const out = new Map<RetrievalDoc, Candidate>();
   const main = new Set(fits.slice(0, 2).filter((f) => f.fit >= WEIGHTS.mainFit * scale).map((f) => f.file.path));
   const offer = (doc: RetrievalDoc, group: Group, value: number, why: string): void => {
@@ -274,10 +306,10 @@ export async function gather(
   // Always-on material first, so a preference stays a preference however it is found later.
   for (const file of index.files.values()) {
     const { path } = file;
-    if (isPreferences(path) && applies(path, fits)) {
+    if (isPreferences(path) && applies(path)) {
       for (const d of file.lines) {
         const m = match.get(d) ?? 0;
-        if (isRule(d.text)) offer(d, "rule", 0.8 + 0.2 * m + quality(d), "standing rule");
+        if (setByUser(d) && isRule(d.text)) offer(d, "rule", 0.8 + 0.2 * m + quality(d), "standing rule");
         else offer(d, "preference", Math.max(FLOOR, 0.3 + 0.5 * m + quality(d)), "how the user likes work done");
       }
     } else if (path === "profile.md") {
@@ -296,7 +328,7 @@ export async function gather(
         // The brief already holds what "read profile.md first" asks for.
         const redundant = /\b(?:profile|preferences)\.md\b/.test(d.text) ? -0.3 : 0;
         // What the user said is shown whenever there is room: it may be a rule in words isRule does not know.
-        const least = setByUser(d) && applies(path, fits) ? FLOOR : 0;
+        const least = setByUser(d) && applies(path) ? FLOOR : 0;
         offer(d, "lesson", Math.max(least, (isRule(d.text) ? 0.34 : 0.2) + 0.6 * (match.get(d) ?? 0) + quality(d) + redundant), "lesson from earlier agent work");
       }
     } else {
@@ -350,6 +382,7 @@ export async function gather(
   return {
     candidates: [...out.values()].sort((a, b) => b.value - a.value || byId(a.doc, b.doc)),
     files: fits,
+    applies,
     matched: fits.length > 0 || match.size > 0,
     notes,
   };

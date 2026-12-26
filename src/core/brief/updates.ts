@@ -4,7 +4,7 @@
 import type { Prepared } from "../consolidate/similarity.ts";
 import { tokenise } from "../search.ts";
 import type { RetrievalDoc } from "../types.ts";
-import { keyScope, type LineIndex } from "./lines.ts";
+import { keyScope, underOtherHeading, type LineIndex } from "./lines.ts";
 
 /** Words that say a value changed. They are not part of what a line is about. */
 const CHANGE = new Set(
@@ -155,7 +155,7 @@ export class UpdateFinder {
   score(x: RetrievalDoc, y: RetrievalDoc): number {
     const dx = lineDate(x);
     const dy = lineDate(y);
-    if (!dx || !dy || dx === dy) return 0;
+    if (!dx || !dy || dx === dy || underOtherHeading(x, y)) return 0;
     if (x.key && y.key && x.key !== y.key) return 0;
     if (x.key && y.key && keyScope(x.path) !== keyScope(y.path) && keyScope(x.path) && keyScope(y.path)) return 0;
     const a = this.side(dx < dy ? x : y);

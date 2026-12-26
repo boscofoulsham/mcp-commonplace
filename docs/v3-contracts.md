@@ -55,6 +55,8 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 - `brief` is the same content as readable text, with a source (`path:line`) on every fact, and starts with the data notice. An agent that reads only the text gets everything.
 - `tokens` is an estimate of `brief` (characters / 4, rounded up) and never exceeds `max_tokens` (default 2,000; 300 to 12,000).
 - `check_first` holds two or more current values recorded under one dotted `key:` in one file.
+- An item carries `section`, the headings above it, when there are any ("Hull Textiles > Terms"). The text shows them too.
+- The same words in another file or under another heading are another fact, and are shown again.
 - An item may carry `may_be_replaced_by: "path:line"`, a guess (see below).
 - Works with no `RUNS_DB` (empty `open_runs`) and with no vector index (lexical only).
 

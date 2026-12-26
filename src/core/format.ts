@@ -7,7 +7,7 @@ export const PROVENANCE_TAGS: readonly Provenance[] = ["stated", "inferred", "ob
 
 const KNOWN_KEYS = new Set(["name", "description", "aliases", "sources", "updated", "review_after"]);
 const BULLET = /^\s*[-*+]\s+/;
-const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+export const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 const TAG = /^\[(stated|inferred|observed)\]\s*/i;
 /**
  * The comment that ends a line, as `/\s*<!--([\s\S]*?)-->\s*$/` would find it (from the first
@@ -21,7 +21,7 @@ function trailingComment(text: string): { index: number; body: string } | null {
   if (open === -1 || open + 4 > end.length - 3) return null;
   return { index: open, body: text.slice(open + 4, end.length - 3) };
 }
-const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+export const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 export const FENCE = /^\s{0,3}(```|~~~)/;
 
 export function emptyFrontmatter(): Frontmatter {

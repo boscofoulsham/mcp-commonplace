@@ -102,6 +102,7 @@ const briefItem = z.looseObject({
   tag: provenance,
   why: z.string(),
   stale: z.boolean(),
+  section: z.string().optional(),
   may_be_replaced_by: z.string().optional(),
 });
 

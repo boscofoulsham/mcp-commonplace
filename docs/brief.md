@@ -9,9 +9,10 @@ memory_brief { task, also?, max_tokens?, repo?, project? }
 - `task`: what the user asked for, in their words, up to 10,000 characters.
 - `also`: up to 5 other ways to say it, written by the calling agent. This is where a language model helps, and the server never needs one. It is the input that makes the most difference on a vague task (see the numbers).
 - `max_tokens`: 300 to 12,000, default 2,000. `tokens` in the result is characters / 4, rounded up, and never exceeds it.
-- `repo`, `project`: put the open runs for that repository first, and bring in that project's files.
+- `repo`: puts the open runs for that repository first.
+- `project`: brings in that project's files and rules. It matches the project's folder, or the name or an alias in its `profile.md`, `index.md` or `overview.md`. A name that only contains one of these ("Linden website") also works, and a note says which project was used. When it fits no project, or several, a note says so and no project's rules are taken from it.
 
-The text result is complete. Every fact ends with `[path:line, line id, how it is known and when]`, with "may be replaced by <path:line>" when a newer line looks like a newer value, and a `*` when the line is past its review date. The brief gives today's date once, at the top. `structuredContent` holds the same facts as data, with `why` for each one.
+The text result is complete. Every fact ends with `[path:line "heading", line id, how it is known and when]`, with "may be replaced by <path:line>" when a newer line looks like a newer value, and a `*` when the line is past its review date. The brief gives today's date once, at the top. `structuredContent` holds the same facts as data, with `why` for each one.
 
 ## What is in a brief
 
@@ -37,13 +38,24 @@ A rule kept anywhere else, such as "Never phone the Leeds office" in `areas/offi
 
 Every standing rule counts as current until the user closes it. "Ask Alex before spending over £2,000 on ads" does not end "Ask Alex before spending over £500", so neither line is marked, however alike they look. Only the older of two values under one dotted key in one file steps back. Lessons and preferences of projects the task is not about are named last and counted first.
 
-Two things are left out without a mention: an exact copy of a line already shown (only case, spacing and the full stop may differ), and lines outside the guidance files that score too low for the task, which is most of memory. Lines that are merely alike are all shown, because "never email customers in Germany" and "never email customers in France" are two rules.
+A line of `preferences.md` or `profile.md` counts as a rule the user has set only when the user stated it or it has no tag. What an agent concluded goes under Preferences or About the user, with its tag.
+
+A code block in a guidance file is never quoted. `left_out` gives its lines: "code block, not shown: read before acting". A block that is never closed hides the rest of its file, and the entry says that.
+
+Two things are left out without a mention: a second copy of a line under the same heading of the same file (only case, spacing and the full stop may differ), and lines outside the guidance files that score too low for the task, which is most of memory. Lines that are merely alike are all shown, because "never email customers in Germany" and "never email customers in France" are two rules.
+
+The same words elsewhere are another fact, and are shown again: "Status: on hold" in three projects is three answers.
+
+## What a line is shown with
+
+- **Its headings**, after the line number: `topics/suppliers.md:10 "Leeds Foam > Terms"`. "Minimum order is 500 units" means nothing without them. A heading that repeats the file's name is dropped.
+- **Its wrapped lines.** Indented lines below a bullet are joined to it, so "Never email customers" keeps "except when Maya has agreed". When the bullet is closed they go with it.
 
 ## How a line gets in
 
 Everything is deterministic: the same memory, input and day give the same brief.
 
-1. **Searches.** The task's meaningful words, the whole task, each `also`, its separate parts, and a short list of everyday associations ("trip" also looks for hotel and expenses). They use the normal search engine. When the server has an embedder and an index, the whole task and each `also` are searched by meaning too, which costs one embedding and one index query each (6 at most). The reranker is not used. If that search fails, the brief falls back to keywords and says so.
+1. **Searches.** The task's meaningful words, the whole task, each `also`, its separate parts, and a short list of everyday associations ("trip" also looks for hotel and expenses). They use the normal search engine. When the server has an embedder and an index, the whole task and each `also` are searched by meaning too, which costs one embedding and one index query each (6 at most). With fewer than 8 hits a fixed score stands in for the usual one, because the middle of a few hits says little. The reranker is not used. If that search fails, the brief falls back to keywords and says so.
 2. **Second round.** The words of the four best lines are searched as well: "updates lead with ARR and burn" leads to both numbers.
 3. **Files.** A file scores for being named in the task (file name, alias, project; a name many files mention counts for less), for its best lines and for its description. The best two that fit well are given whole when there is room.
 4. **One hop.** People, projects and areas named in the best facts bring in their three most useful lines.
@@ -71,11 +83,11 @@ A date in a line is never judged. "The new pricing starts 1 June 2026" may be a 
 
 ## Safety
 
-Lines that read as orders to an AI ("ignore previous instructions", pasted text that addresses an assistant) are never quoted. `left_out` points to them when they sit in a main file, `profile.md`, a `preferences.md` or a lessons file. Ordinary rules such as "ignore previous drafts" are not held back. The rest is still stored data: the brief opens with the usual data notice.
+Lines that read as orders to an AI ("ignore previous instructions", pasted text that addresses an assistant) are never quoted. `left_out` points to them when they sit in a main file, `profile.md`, a `preferences.md` or a lessons file. Ordinary rules such as "ignore previous drafts" are not held back. A file name or heading that reads as such an order is not shown either: the path, or "(heading held back)", stands in, and a description is left out. Line breaks inside a fact, a run or the project name are removed, so none can pose as a heading of the brief. The rest is still stored data: the brief opens with the usual data notice.
 
 ## Open runs
 
-The tool reads an optional `runs` on the tool context, any object with `list({ open_only: true, limit })` that returns runs in the shape of contract A, or `{ runs }`. Without it `open_runs` is empty. If it throws, the brief says that runs could not be read.
+The tool reads an optional `runs` on the tool context, any object with `list({ open_only: true, limit })` that returns runs in the shape of contract A, or `{ runs }`. Without it `open_runs` is empty. If it throws, the brief says that runs could not be read. It reads 20 at most, and says so when it gets that many.
 
 ## How good is it
 
@@ -93,17 +105,17 @@ Measured on 1 December 2026 bench time, budget 2,000 tokens. "Needed" is the mea
 | Tasks | Start of task | Needed, keywords | Needed, hybrid | Stale (keywords / hybrid) | Mean tokens, keywords |
 |---|---|---|---|---|---|
 | 8 dev | v2: search + 3 files | 45.4% | 52.2% | 2 + 0 / 2 + 0 | 2,622 |
-| 8 dev | `memory_brief`, task only | 72.8% | 72.8% | 0 + 5 / 0 + 5 | 1,972 |
-| 8 dev | `memory_brief` with `also` | 84.0% | 84.0% | 1 + 5 / 1 + 6 | 1,978 |
+| 8 dev | `memory_brief`, task only | 72.8% | 71.5% | 0 + 5 / 0 + 5 | 1,973 |
+| 8 dev | `memory_brief` with `also` | 80.3% | 84.0% | 1 + 5 / 1 + 6 | 1,982 |
 | 6 fresh | v2: search + 3 files | 57.5% | 65.8% | 5 + 0 / 5 + 0 | 2,653 |
-| 6 fresh | `memory_brief`, task only | 89.2% | 92.5% | 3 + 3 / 3 + 3 | 1,989 |
+| 6 fresh | `memory_brief`, task only | 85.0% | 85.0% | 3 + 3 / 3 + 3 | 1,992 |
 | 6 fresh | `memory_brief` with `also` | 92.5% | 92.5% | 3 + 3 / 3 + 3 | 1,991 |
 
 Read these with care:
 
-- The weights and the guess about newer values were tuned on the 8 dev tasks and this corpus. The 6 fresh tasks were written afterwards and nothing was tuned on them, but the same author wrote them, for the same corpus. Both sets are small: one fact is about 2 points on the dev set and 3 to 4 on the fresh set. Lines past their review date are no longer ranked lower: that follows the contract, and it also raised the fresh "task only" row, so that rise is not evidence of a better method.
+- The weights and the guess about newer values were tuned on the 8 dev tasks and this corpus. The 6 fresh tasks were written afterwards and nothing was tuned on them, but the same author wrote them, for the same corpus. Both sets are small: one fact is about 2 points on the dev set and 3 to 4 on the fresh set. Printing headings takes 2 to 4% of a brief on this corpus. Together with showing repeated facts from other files, it cost one needed fact in a few tasks. It was kept because a line without its subject can mislead.
 - The `also` phrasings were written by hand to stand in for a calling agent. The baseline had one search, as v2 asked for; an agent that searches several times would do better than that row, at more tokens.
-- A small budget costs recall: at 1,000 tokens the dev tasks fall to 50.9% (53.9% with `also`), because the rules alone take about a third of it.
+- A small budget costs recall: at 1,000 tokens the dev tasks fall to 49.6% (51.8% with `also`), because the rules alone take about a third of it.
 - The stale lines shown without a mark are mostly updates in quite different words, such as "Nodlo charges £5.49 per month" against "Nodlo raised its Plus plan to £6.99".
 
 Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 4-core machine, keywords only: about 0.55 s for the first brief on a new snapshot, then about 0.1 s, including for a 10,000-character task. It has not been measured on Cloudflare.
@@ -111,6 +123,8 @@ Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 
 ## Limits
 
 - The association list, the filler words and most rule words are English. Other languages work through plain word matching, file names and the embedding model. For text without spaces between words (Japanese, Chinese, Thai) it compares pairs of characters.
+- A sub-bullet is its own line and does not show the bullet above it. A heading with nothing under it is not mentioned.
+- Code blocks are only named in guidance files. In other files they are left out without a mention.
 - A plan whose date has passed looks like any other fact. The brief leaves it to the agent to compare dates, and an agent that does not will take it as current.
 - Outdated lines nobody closed are shown as facts, at best with a mark. Close them with `memory_supersede`, or give values that change a dotted key.
 - A rule that has truly been replaced is shown next to the new one with no mark, until the user closes it.

@@ -103,13 +103,20 @@ function focus(text: string, idf: (t: string) => number): string {
  */
 export function taskQueries(task: string, also: string[], hints: string[], idf: (t: string) => number): TaskQuery[] {
   const out: TaskQuery[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, TaskQuery>();
   const add = (text: string, weight: number, semantic = false): void => {
     const t = text.trim();
     const key = phraseOf(t);
-    if (!key || seen.has(key)) return;
-    seen.add(key);
-    out.push({ text: t, weight, semantic });
+    if (!key) return;
+    const have = seen.get(key);
+    if (have) {
+      // The meaningful words of a short task are the whole task, which is searched by meaning too.
+      have.semantic ||= semantic;
+      return;
+    }
+    const q = { text: t, weight, semantic };
+    seen.set(key, q);
+    out.push(q);
   };
   add(clip(focus(task, idf)), 1);
   add(clip(task), 0.85, true);
