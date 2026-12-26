@@ -173,6 +173,15 @@ describe("closing the old line after the append", () => {
     expect(body).toEqual(above ? [other, ...moved] : [...moved, other]);
   });
 
+  it("keeps a moved line under the label of the old one, above an unindented label that follows", async () => {
+    const head = SHOP.slice(0, SHOP.indexOf("- [stated]"));
+    const other = "- [stated] Returns are free for 30 days.";
+    await store.seed({ "areas/shop.md": `${head}**York**\n- [stated] ${OLD} <!-- by:grok at:2026-03-01 -->\n**Leeds**\n${other} <!-- by:grok at:2026-03-01 -->\n- [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n` });
+    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
+    const body = (await store.get("areas/shop.md"))!.content.split("---\n")[2]!.trim().split("\n").map((l) => l.replace(/ <!--.*/, ""));
+    expect(body).toEqual(["**York**", `- [stated] ${OLD}`, `- [stated] ${NEW}`, "**Leeds**", other]);
+  });
+
   it("closes a line in place when the saved one stands inside it", async () => {
     const head = SHOP.slice(0, SHOP.indexOf("- [stated]"));
     await store.seed({ "areas/shop.md": `${head}- [stated] ${OLD} <!-- by:grok at:2026-03-01 -->\n  - [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n` });

@@ -77,6 +77,7 @@ memory_append   possible_updates: [{ index, new_line_id, line_id, path, line, cu
 - An item carries `until` when its end is known, and `planned: [{ text, from, path, line, id }]` when a change is already recorded for a later day. The text shows both.
 - `to_read` names saved documents and stored files that match (`kind` is `document` or `file`). Their text is never quoted in the brief.
 - An item, or a planned line, may carry `wrapped_text_may_belong_to: "path:line"`: it stands right under the line it replaced, and its wrapped text may be from there.
+- An item may carry `may_belong_to_closed_line: "path:line"`: text without an indent directly under a closed line.
 - An item may carry `may_be_replaced_by: "path:line"`, a guess (see below).
 - Works with no `RUNS_DB` (empty `open_runs`) and with no vector index (lexical only).
 
