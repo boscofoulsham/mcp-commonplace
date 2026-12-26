@@ -304,7 +304,12 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
         const by = now_.filter((z) => z.path === y.path && isOpen(z.f) && place(after, z).split("/")[0] === place(after, y).split("/")[0]);
         // Several facts of one call can follow each other, so any current line with a text of the call will do.
         const texts = op === "tidy" ? [whole, plainText(x.f.text)] : sent.map((s) => plainText(s.text as string));
-        if (!by.some((z) => texts.includes(plainText(z.f.text)) || texts.includes(plainText(bulletAt(rowsOf(after[z.path]!), z.f).whole)))) problems.push(`no current line left where it was: ${x.path} ${x.f.raw}`);
+        // Text without an indent below a line may be the end of its sentence, so both readings count, as when a line is named.
+        const says = (z: { path: string; f: FactLine }): boolean => {
+          const b = bulletAt(rowsOf(after[z.path]!), z.f);
+          return [z.f.text, b.whole, `${b.sentence} ${b.below ?? ""}`].some((t) => texts.includes(plainText(t)));
+        };
+        if (!by.some(says)) problems.push(`no current line left where it was: ${x.path} ${x.f.raw}`);
         else count.placed++;
       }
       for (const z of now_) {

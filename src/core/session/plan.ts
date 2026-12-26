@@ -2,7 +2,7 @@
 // Order matters: refuse what must not be stored, skip identical text, follow what the agent said it replaces, follow a
 // topic key, and else add. A line is closed only when the caller names it, by id, by its exact text or by key. Identical text is the same
 // fact only in one file, under one heading or label; elsewhere the caller has to name the line. Nothing here
-// judges what a sentence means: every added fact comes back with the closest stored lines, and the agent reads them.
+// judges what a sentence means: an added fact comes back with the stored lines close to it, and the agent reads them.
 import {
   computeLineId,
   droppedCommentWords,

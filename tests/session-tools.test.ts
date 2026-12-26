@@ -252,8 +252,18 @@ describe("memory_save_session", () => {
     const t = await setup({ ...SEED, "topics/app.md": `${head("App", "The app")}- [stated] Snoozly's motto is "sleep well". <!-- by:x at:2026-11-02 -->\n` });
     const before = await t.all();
     expect((await t.save([{ text: "snoozly\u2019s  motto is \u201csleep well\u201d", path: "topics/app.md" }])).results[0]!.action).toBe("already_known");
-    expect((await t.save(["Snoozly costs 4 pounds per month."], { dry_run: true })).results[0]).toMatchObject({ action: "added", similar: [{ text: "Snoozly costs £4 a month." }, {}, {}] });
+    expect((await t.save(["Snoozly costs 4 pounds per month."], { dry_run: true })).results[0]).toMatchObject({ action: "added", similar: [{ text: "Snoozly costs £4 a month." }] });
     expect(await t.all()).toEqual(before);
+  });
+
+  it("offers no line to close for a fact about a new thing", async () => {
+    const t = await setup();
+    const facts = ["The Heron kiosk opens on 9 March 2027.", "Priya Vale owns the Heron kiosk."].map((text) => ({ text, path: "topics/kiosk.md" }));
+    for (const r of (await t.save(facts, { dry_run: true })).results) {
+      expect(r.action).toBe("added");
+      expect(r).not.toHaveProperty("similar");
+      expect(r).not.toHaveProperty("next");
+    }
   });
 
   it("closes the line with the same key, and asks only for exact reasons", async () => {

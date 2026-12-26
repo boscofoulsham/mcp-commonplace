@@ -14,7 +14,7 @@ Input: `{ summary, facts: [{ text, tag, path?, key?, replaces?, stored_line_id? 
 
 | Action | Meaning |
 | --- | --- |
-| `added` | New, and written. `similar` has the closest current lines. |
+| `added` | New, and written. `similar` has the current lines close to it, if there are any. |
 | `superseded` | The fact is stored, and the line it replaces is closed and stays as history. Only for a line the caller named, or one with the same `key`. |
 | `merged` | The same text was stored, and the line, named in `replaces`, got a stronger tag or a key. |
 | `already_known` | The same text is stored in that place, also when it has a start date still to come (the reason gives it). Nothing written. |
@@ -25,9 +25,22 @@ The other facts of the call are saved, not held back. Everything a call writes i
 
 ### Similar lines
 
-Every added fact comes back with `similar`: `[{ id, path, line, text, text_below?, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces set to its id and, if it is in the same file, stored_line_id set to the id of this fact. If both are true, do nothing." (`note` in the structured result). `next` has one call ready to send for each line, except one with the same text as the fact: in another file it is a fact of its own. The other facts of the same call are left out.
+An added fact comes back with `similar`: `[{ id, path, line, text, text_below?, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces set to its id and, if it is in the same file, stored_line_id set to the id of this fact. If both are true, do nothing." (`note` in the structured result). `next` has one call ready to send for each line, except one with the same text as the fact: in another file it is a fact of its own. The other facts of the same call are left out. When no line is close enough, `similar`, `next` and the sentence are not there.
 
 This is a ranking, not a finding. A line scores for each word it shares with the fact, more for a rarer word and less for a number, and long lines score lower. A line in the fact's own file scores 1.25 times as much. The lines may have nothing to do with the fact, and the server does not say that they do.
+
+**There is a floor.** How alike two lines are goes from 0 (no word shared) to 1 (the same words), measured against the size of both. A line in the fact's own file needs 0.20, one in another file 0.30. Without a floor there were always 3 lines, so "The Heron kiosk opens on 3 March 2027." came back with three lines about other things that also "open" or name a month, each with a call that would close it.
+
+The floor was chosen on practice data: 114 updates (30 invented ones, 34 from the dev split of `update-pairs.jsonl`, and from the practice memory 44 superseded lines and 6 with an unmarked newer value) and 30 invented facts about new things, all against the 425 current lines of the practice memory in `bench/corpus`.
+
+| Floor, own file / other file | Updates whose old line is shown | Unrelated lines per new fact |
+|---|---|---|
+| none (before) | 109 of 114 | 2.97 |
+| 0.15 / 0.20 | 109 of 114 | 0.60 |
+| **0.20 / 0.30** | 106 of 114 | 0.07 |
+| 0.35 / 0.45 | 103 of 114 | 0.03 |
+
+The three that are no longer shown share almost no words with the new fact, such as "The office is at 12 Mill Lane" and "The office moved to 4 Dock Street".
 
 To replace one, send the same fact again with `replaces` set to its id (`<path>#<id>` if the id is in two files) or its exact text. The named line is closed, and the fact is written next to it, in that line's file, whatever `path` says. It gets the old line's key.
 
@@ -46,7 +59,7 @@ The change has the date of the day it is made: the old line ends and the new one
 
 `memory_append` is for one fact now, `memory_save_session` for the end of a session or several things at once. The server's instructions say so to every client, so no client hook is needed.
 
-Both save the new line and then name older lines like it: `possible_updates` there, `similar` here. They look in different ways. `possible_updates` checks one file for lines that seem to hold another value of the same fact, and often names none. `similar` ranks the whole memory by shared words, and nearly always names some. So one can show a line that the other does not. The advice is the same: if the fact changed, close the old line; if both are true, do nothing. Either way of closing it (`memory_supersede`, or this tool with `replaces`) works on a line saved by the other. Both take the saved line's id as `stored_line_id`, so that the fact is not stored twice; `supersede_with` and `next` have it filled in.
+Both save the new line and then name older lines like it: `possible_updates` there, `similar` here. They look in different ways. `possible_updates` checks one file for lines that seem to hold another value of the same fact, and often names none. `similar` ranks the whole memory by shared words, and names the lines above a floor. So one can show a line that the other does not. The advice is the same: if the fact changed, close the old line; if both are true, do nothing. Either way of closing it (`memory_supersede`, or this tool with `replaces`) works on a line saved by the other. Both take the saved line's id as `stored_line_id`, so that the fact is not stored twice; `supersede_with` and `next` have it filled in.
 
 They differ for a `key` that already has a current value in the file. `memory_append` does not write the line and names the one to supersede. `memory_save_session` replaces it.
 
@@ -167,7 +180,7 @@ Cloudflare's free plan allows 10 ms of CPU per Worker request and per scheduled 
 ## Limits
 
 - The server does not detect contradictions, repeats in other words, or outdated lines. It shows the closest lines and the agent decides. If the agent does not act on them, both lines stay current.
-- Closest means shared words, so a line that says the same in other words can be missed. In a test of 30 invented updates (`tests/session-similar.test.ts`), the line that went out of date was among the 3 shown for 28 in a memory of about 90 lines and for 26 in one of about 500. Missed were rewordings such as "Snoozly launches on 3 March 2027" and "Snoozly goes live on 14 April 2027". Real memories will differ.
+- Closest means shared words, so a line that says the same in other words can be missed. In a test of 30 invented updates (`tests/session-similar.test.ts`), the line that went out of date was among those shown for 28 in a memory of about 90 lines and for 25 in one of about 500. Missed were rewordings such as "Snoozly launches on 3 March 2027" and "Snoozly goes live on 14 April 2027". Real memories will differ.
 - Two facts of one call that disagree are both saved, and neither is shown as similar to the other. The tidy may list them.
 - The words are stemmed with English rules. Other languages work by exact words.
 - Naming a file is not the same as being about it: see "Which file".

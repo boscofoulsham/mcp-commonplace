@@ -7,6 +7,12 @@ import type { StoredLine } from "./view.ts";
 
 /** A line in the fact's own file counts for this much more, so that it comes before an equally close one elsewhere. */
 const SAME_FILE = 1.25;
+/**
+ * Lines less alike than this are not shown, from 0 (nothing shared) to 1 (the same words). Without a floor a fact about
+ * something new came back with 3 lines that share only everyday words, each with a call that would close it. A line in
+ * another file has to be closer, because fewer updates are about one. Measured, see docs/session-saving.md.
+ */
+const FLOOR = { sameFile: 0.2, otherFile: 0.3 };
 /** Numbers rarely make two lines alike, and an update has another number anyway. */
 const NUMBER_WEIGHT = 0.3;
 /** For pairs, a word in more lines than this is skipped: it says little, and following it costs the most time. */
@@ -55,18 +61,22 @@ export class SimilarLines {
     return w;
   }
 
-  /** The lines closest to a text, the closest first; `path` is the file the text goes in. */
+  /** The lines closest to a text and close enough (see FLOOR), the closest first; `path` is the file the text goes in. */
   closest(text: string, path: string | null, limit: number): StoredLine[] {
     const scores = new Map<number, number>();
+    let own = 0;
     for (const w of wordsOf(text)) {
       const weight = this.weight(w);
+      own += weight;
       for (const at of this.postings.get(w) ?? []) scores.set(at, (scores.get(at) ?? 0) + weight);
     }
     return [...scores]
-      .map(([at, shared]) => {
+      .flatMap(([at, shared]) => {
         const { line, words } = this.entries[at]!;
         const size = (this.sizes[at] ??= words.reduce((sum, w) => sum + this.weight(w), 0));
-        return { line, at, score: (shared / Math.sqrt(size)) * (line.path === path ? SAME_FILE : 1) };
+        const alike = shared / Math.sqrt(own * size);
+        const here = line.path === path;
+        return alike < (here ? FLOOR.sameFile : FLOOR.otherFile) ? [] : [{ line, at, score: alike * (here ? SAME_FILE : 1) }];
       })
       .sort((a, b) => b.score - a.score || a.at - b.at)
       .slice(0, limit)
