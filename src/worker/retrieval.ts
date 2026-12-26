@@ -70,7 +70,7 @@ export const MAX_TIMEOUTS = 3;
 /** Failed attempts at one head after which a file is skipped until the repo changes. */
 export const MAX_ATTEMPTS = 3;
 /** Failure records expire on their own, so a file deleted while failing leaves nothing behind for long. */
-const FAILURE_TTL_SECONDS = 7 * 24 * 60 * 60;
+const FAILURE_TTL_SECONDS = 30 * 24 * 60 * 60;
 /** The snapshot: one GitHub GraphQL call (more only for files too large to come inline, which are rare). */
 const SNAPSHOT_SUBREQUESTS = 1;
 
