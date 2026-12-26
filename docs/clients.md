@@ -86,7 +86,7 @@ claude mcp login commonplace      # or /mcp inside claude
 
 ## ChatGPT
 
-First allow the host: `scripts/setup.sh --allow-app chatgpt` (see [the risk](#redirect-hosts)). Then, on the web, add a custom MCP server with the URL `https://<worker>/mcp` and OAuth, and set the label to `chatgpt`.
+First allow the host: `scripts/setup.sh --allow-app chatgpt`, or for a [second instance](second-instance.md) `node scripts/new-instance.ts --name <name> --allow-app chatgpt` (see [the risk](#redirect-hosts)). Then, on the web, add a custom MCP server with the URL `https://<worker>/mcp` and OAuth, and set the label to `chatgpt`.
 
 - Redirect addresses, and dynamic client registration once per connection: documented by <https://developers.openai.com/plugins/build/auth.md> (search summary). Which of the two addresses you get depends on your server's metadata; both are on `chatgpt.com`.
 - Menu path (Plugins, then +, then Add custom MCP server, on the web): not confirmed (reported on OpenAI's community forum).
@@ -147,7 +147,7 @@ Then `/mcp auth commonplace` inside `gemini`. By hand, in `~/.gemini/settings.js
 - Redirect host: not confirmed. Third-party reports name `https://grok.com/connectors-oauth-exchange-code/`.
 - Server instructions and custom instructions: not confirmed.
 
-If the server refuses the sign-in, look at the address bar: the refused page's URL holds `redirect_uri=...`. If that host is one you recognise as the app's, run `scripts/setup.sh --allow-host <host>`.
+If the server refuses the sign-in, look at the address bar: the refused page's URL holds `redirect_uri=...`. If that host is one you recognise as the app's, run `scripts/setup.sh --allow-host <host>` (second instance: `node scripts/new-instance.ts --name <name> --allow-host <host>`).
 
 ### Grok fallback: the brief
 
@@ -181,6 +181,8 @@ Point it at `https://<worker>/mcp`, streamable HTTP, sign-in OAuth. It needs OAu
 
 `ALLOWED_REDIRECT_HOSTS` says where a sign-in code may be sent. The default is `claude.ai,localhost,127.0.0.1`. Adding a host is your choice, made in `scripts/setup.sh` (`--allow-app`, `--allow-host`, `--remove-host`, or the question it asks on a first run in a terminal).
 
+Each instance has its own list. `setup.sh` changes the main instance only; for a second one use `node scripts/new-instance.ts --name <name>` with the same three options. `connect.ts` prints the command for the server you give it: it recognises a second instance by its URL in a local config, its `workers.dev` address or a connector name starting `commonplace-`, and otherwise assumes the main one.
+
 The risk with any shared web app, `claude.ai` included: other people have accounts there too. Someone can register a client whose redirect is their own connector on that host and send you the sign-in link. If you approve it and sign in with GitHub, the code goes to them and they can read and write your memory. The GitHub allowlist does not stop this, because it is you who signs in. So never approve a sign-in you did not start, and allow only the hosts you use.
 
 | Host | Status | What allowing it adds |
@@ -190,17 +192,6 @@ The risk with any shared web app, `claude.ai` included: other people have accoun
 | `oauth-redirect.googleusercontent.com` | not confirmed for the Gemini app | The widest: Google uses this host for redirect addresses of many different developers' projects (<https://developers.google.com/identity/account-linking/oauth-linking>, search summary), so the host alone does not say who receives the code. Think hard before adding it. |
 
 After removing a host, tokens already issued still work until they expire. To cut everyone off at once, remove your id from `ALLOWED_GITHUB_IDS` and deploy.
-
-## Local stdio mode for Claude Code
-
-Runs the same tools in a local process against the same GitHub repo. It needs the storage token on your machine, so prefer the remote connector unless you specifically want a local process.
-
-```sh
-claude mcp add --env MEMORY_GITHUB_TOKEN=... --transport stdio --scope user commonplace-local -- \
-  node /path/to/mcp-commonplace/src/cli/main.ts stdio --repo owner/name
-```
-
-Keep another option between `--env` and the server name, as above: Claude Code reads a name straight after `--env` as another `KEY=value` pair. The token is stored in your Claude Code config in plain text. Options after `stdio`: `--branch main` and `--client <label>` (default `claude-code-local`). Writes are attributed to the user `local`.
 
 ## Suggested standing instruction
 

@@ -1,9 +1,11 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/worker/config.ts";
 import { getValue } from "../scripts/toml-config.ts";
 import { Sandbox } from "./setup-fakes.ts";
+
+vi.setConfig({ testTimeout: 30_000 }); // each test starts many processes
 
 let box: Sandbox;
 beforeEach(() => {
@@ -88,7 +90,9 @@ describe("setup.sh", () => {
   it("refuses bad input before touching anything, and prints help", () => {
     expect(setup("--github-id", "octocat", "--memory-repo", "a/b").status).toBe(1);
     expect(setup("--nonsense").status).toBe(1);
-    expect(setup("--help").out).toContain("--allow-app");
+    const help = setup("--help").out;
+    expect(help).toContain("--allow-app");
+    expect(help.trimEnd()).toMatch(/no API token\.$/);
     expect(box.state.calls).toEqual([]);
   });
 });
@@ -181,6 +185,65 @@ describe("new-instance", () => {
     box.change((s) => void (s.repos["snoozly-new/memory"] = { private: false, files: [] }));
     expect(second().out).toContain("is not private");
     expect(creates()).toEqual([]);
+  });
+
+  describe("once it is in use", () => {
+    const again = (...extra: string[]) => box.script("new-instance.ts", ["--name", "newjob", ...extra]);
+    const holds = (name: string, files: string[], isPrivate = true) => box.change((s) => void (s.repos[name] = { private: isPrivate, files }));
+
+    it("still takes a new app or new secrets although the repo now holds memory", () => {
+      expect(second().status).toBe(0);
+      holds("snoozly-new/memory", ["README.md", "profile.md", "topics"]);
+      const main = box.config();
+      expect(again("--allow-app", "chatgpt").out).toContain("already in use by this instance");
+      expect(vars(box.config("newjob"), "ALLOWED_REDIRECT_HOSTS")).toBe("claude.ai,localhost,127.0.0.1,chatgpt.com");
+      expect(again("--remove-host", "chatgpt.com").status).toBe(0);
+      expect(vars(box.config("newjob"), "ALLOWED_REDIRECT_HOSTS")).toBe("claude.ai,localhost,127.0.0.1");
+      box.change((s) => void (s.calls = []));
+      expect(again("--reset-secrets").status).toBe(0);
+      expect(box.state.calls.filter((c) => c.startsWith("secret put"))).toHaveLength(3);
+      expect(box.config()).toBe(main);
+    });
+
+    it("still refuses a repo that became public, or a different repo that is not empty", () => {
+      expect(second().status).toBe(0);
+      holds("snoozly-new/memory", ["profile.md"], false);
+      expect(again().out).toContain("is not private");
+      holds("snoozly-new/other", ["profile.md"]);
+      expect(again("--memory-repo", "snoozly-new/other").out).toContain("starts empty");
+    });
+
+    it("does not add on a later run what the first run was told to leave out", () => {
+      expect(second("--no-hybrid", "--no-runs").status).toBe(0);
+      box.change((s) => void (s.calls = []));
+      expect(again("--allow-app", "chatgpt").status).toBe(0);
+      expect(creates()).toEqual([]);
+      expect(again("--hybrid", "--runs").status).toBe(0);
+      expect(creates()).toHaveLength(3);
+      box.change((s) => void (s.calls = []));
+      expect(again().status).toBe(0);
+      expect(creates()).toEqual([]);
+    });
+  });
+
+  it("carries on after a first deploy that uploaded the Worker and then failed", () => {
+    box.change((s) => void (s.failDeploy = true));
+    expect(second().status).toBe(1);
+    expect(box.state.workers).toContain("mcp-commonplace-newjob");
+    box.change((s) => void (s.failDeploy = false));
+    const r = second();
+    expect(r.out).toContain("Separation: each resource side by side");
+    expect(r.status).toBe(0);
+  });
+
+  it("checks for an empty repo until the instance could first have written to it", () => {
+    box.change((s) => void (s.failDeploy = true));
+    expect(second().status).toBe(1);
+    box.change((s) => {
+      s.failDeploy = false;
+      s.repos["snoozly-new/memory"] = { private: true, files: ["profile.md"] };
+    });
+    expect(second().out).toContain("starts empty");
   });
 
   it("needs to know the main instance, and a sensible name", () => {

@@ -146,7 +146,10 @@ export class ConfigFile {
 
 export interface Run {
   status: number;
+  /** Standard output only: Wrangler puts warnings on stderr, and they must never be read as data. */
   out: string;
+  /** Both streams, for error messages. */
+  all: string;
 }
 
 export class Wrangler {
@@ -165,7 +168,8 @@ export class Wrangler {
   run(args: string[], input?: string): Run {
     const [bin, ...rest] = this.command;
     const r = spawnSync(bin as string, [...rest, ...args], { cwd: this.cwd, encoding: "utf8", ...(input === undefined ? {} : { input }) });
-    return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    const out = r.stdout ?? "";
+    return { status: r.status ?? 1, out, all: `${out}${r.stderr ?? ""}${r.error ? r.error.message : ""}` };
   }
 
   /** Wrangler talks to the user itself (browser sign-in, hidden secret prompt). */
@@ -190,7 +194,7 @@ export class Wrangler {
         // falls through to the error below
       }
     }
-    return fail(`could not read the output of: ${this.text} ${args.join(" ")}\n${r.out}`);
+    return fail(`could not read the output of: ${this.text} ${args.join(" ")}\n${r.all}`);
   }
 
   kvTitles(): string[] {
@@ -208,7 +212,7 @@ export class Wrangler {
   private create(args: string[], id: RegExp, what: string): string {
     const r = this.run([...args, "--no-update-config"]);
     const found = r.status === 0 ? id.exec(r.out)?.[0] : undefined;
-    return found ?? fail(`could not create ${what}\n${r.out}`);
+    return found ?? fail(`could not create ${what}\n${r.all}`);
   }
 
   createKv(title: string): string {
@@ -221,12 +225,12 @@ export class Wrangler {
 
   createVectorize(name: string): void {
     const r = this.run(["vectorize", "create", name, "--dimensions=384", "--metric=cosine", "--no-update-config"]);
-    if (r.status !== 0 && !/already[ _]exists|duplicate/i.test(r.out)) fail(`could not create the Vectorize index ${name}\n${r.out}`);
+    if (r.status !== 0 && !/already[ _]exists|duplicate/i.test(r.all)) fail(`could not create the Vectorize index ${name}\n${r.all}`);
   }
 
   deploy(config: string): string {
     const r = this.run(["deploy", "-c", config]);
-    if (r.status !== 0) fail(`deploy failed\n${r.out}`);
+    if (r.status !== 0) fail(`deploy failed\n${r.all}`);
     return r.out;
   }
 
@@ -288,6 +292,30 @@ export function resolveUrl(w: Wrangler, cfg: ConfigFile, given: string | undefin
   return url;
 }
 
+/** The short name, when `config` belongs to an instance made by new-instance.ts. */
+function instanceName(config: LocalConfig): string | undefined {
+  const name = /^wrangler\.(.+)\.toml$/.exec(config.file)?.[1];
+  return name !== undefined && config.worker === `${MAIN_WORKER}-${name}` ? name : undefined;
+}
+
+/**
+ * How to let another app sign in to the server at `url` (its /mcp address). Each instance has its own redirect
+ * hosts, so the advice must name the right one: by its URL in a local config, else by the address
+ * new-instance.ts gives a Worker, else by the connector name; anything else is taken to be the main instance.
+ */
+export function allowCommand(root: string, url: string, connector: string, flags: string): string {
+  const base = url.replace(/\/mcp$/, "");
+  const config = localConfigs(root).find((c) => c.url === base);
+  const name = config
+    ? instanceName(config)
+    : (new RegExp(`^https://${MAIN_WORKER}-([a-z0-9-]+)\\.[a-z0-9-]+\\.workers\\.dev$`).exec(base)?.[1] ?? /^commonplace-(.+)$/.exec(connector)?.[1]);
+  if (name !== undefined) return `node scripts/new-instance.ts --name ${name} ${flags}`;
+  if (config && config.file !== "wrangler.local.toml" && config.file !== "wrangler.toml") {
+    return `add the host to ALLOWED_REDIRECT_HOSTS in ${config.file}, then npx wrangler deploy -c ${config.file}`;
+  }
+  return `scripts/setup.sh ${flags}`;
+}
+
 export function secrets(w: Wrangler, cfg: ConfigFile, url: string, clientId: string | undefined, reset: boolean): void {
   console.log("== Secrets (stored by Cloudflare; typed into Wrangler's hidden prompt, never into this script)");
   const have = reset ? [] : w.secretNames(cfg.name);
@@ -296,7 +324,7 @@ export function secrets(w: Wrangler, cfg: ConfigFile, url: string, clientId: str
     const args = ["secret", "put", name, "-c", cfg.name];
     if (name === "GITHUB_CLIENT_ID" && clientId) {
       const r = w.run(args, clientId);
-      if (r.status !== 0) fail(`could not set ${name}\n${r.out}`);
+      if (r.status !== 0) fail(`could not set ${name}\n${r.all}`);
       cfg.note("github_client_id", clientId);
     } else if (have.includes(name)) {
       console.log(`   ${name} is already set (use --reset-secrets to replace it)`);

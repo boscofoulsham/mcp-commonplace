@@ -11,7 +11,7 @@
 set -euo pipefail
 
 case " $* " in
-  *" -h "* | *" --help "*) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *" -h "* | *" --help "*) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 
 cd "$(dirname "$0")/.."

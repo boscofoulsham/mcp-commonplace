@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { checkResource } from "../src/worker/config.ts";
-import { cli, fail } from "./instance-lib.ts";
+import { allowCommand, cli, fail, ROOT } from "./instance-lib.ts";
 
 export const CLIENTS = ["claude", "claude-code", "codex", "gemini-cli", "chatgpt", "gemini", "grok", "generic"] as const;
 export type Client = (typeof CLIENTS)[number];
@@ -189,13 +189,48 @@ function codexTables(lines: string[], name: string): { start: number; end: numbe
     const header = TABLE.exec(line)?.[1];
     if (header === undefined) return;
     close(i);
-    const key = header.replace(/["']/g, "").replace(/\s*\.\s*/g, ".");
+    const key = normalKey(header);
     if (key === `mcp_servers.${name}` || key.startsWith(`mcp_servers.${name}.`)) {
       open = { start: i, end: lines.length, main: key === `mcp_servers.${name}` };
     }
   });
   close(lines.length);
   return out;
+}
+
+const normalKey = (key: string): string => key.trim().replace(/["']/g, "").replace(/\s*\.\s*/g, ".");
+
+/** Whether a `key = value` line, read under its table header, defines mcp_servers itself or this server. */
+function codexOtherForm(lines: string[], name: string): boolean {
+  const own = `mcp_servers.${name}`;
+  let table = "";
+  return lines.some((line) => {
+    const header = TABLE.exec(line)?.[1];
+    if (header !== undefined) {
+      table = normalKey(header);
+      return false;
+    }
+    const key = /^\s*([^#=]+?)\s*=/.exec(line)?.[1];
+    if (key === undefined || table.startsWith(`${own}.`)) return false;
+    const full = table === "" ? normalKey(key) : `${table}.${normalKey(key)}`;
+    return full === "mcp_servers" || full === own || full.startsWith(`${own}.`);
+  });
+}
+
+/** The lines without the dropped ones. Where some were cut out, one blank line stays between what is left. */
+function cutLines(lines: string[], drop: ReadonlySet<number>): string {
+  const blank = (line: string | undefined): boolean => line !== undefined && line.trim() === "";
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!drop.has(i)) {
+      out.push(lines[i] as string);
+      continue;
+    }
+    while (blank(out.at(-1))) out.pop();
+    while (drop.has(i + 1) || blank(lines[i + 1])) i++;
+    if (out.length > 0) out.push("");
+  }
+  return out.join("\n");
 }
 
 function codex(name: string, url: string | undefined, remove: boolean): Change {
@@ -208,7 +243,7 @@ function codex(name: string, url: string | undefined, remove: boolean): Change {
   const main = tables.find((t) => t.main);
   const found = main ? /^\s*url\s*=\s*["']([^"']*)["']/m.exec(lines.slice(main.start, main.end).join("\n"))?.[1] ?? "(a local command)" : undefined;
   // Written some other way (inline table or dotted keys): too easy to break, so leave it to the user.
-  if (!main && new RegExp(`^\\s*(mcp_servers\\s*=|mcp_servers\\.["']?${name}["']?[.\\s=]|["']?${name}["']?\\s*=\\s*\\{)`, "m").test(text)) {
+  if (!main && codexOtherForm(lines, name)) {
     fail(`${path} defines MCP servers in a form this script does not edit. Add or remove "${name}" by hand.`);
   }
 
@@ -222,9 +257,9 @@ function codex(name: string, url: string | undefined, remove: boolean): Change {
   if (url && found !== url) otherUrl(name, found);
   if (/"""|'''/.test(text)) fail(`${path} holds multi-line strings, which this script does not edit. Remove [mcp_servers.${name}] by hand.`);
   const drop = new Set<number>();
-  for (const t of tables) for (let i = t.start; i < t.end; i++) if ((lines[i] as string) !== end) drop.add(i);
-  const kept = lines.filter((line, i) => !drop.has(i) && line !== start && line !== end);
-  save(path, kept.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n"));
+  for (const t of tables) for (let i = t.start; i < t.end; i++) drop.add(i);
+  lines.forEach((line, i) => void ((line === start || line === end) && drop.add(i)));
+  save(path, cutLines(lines, drop));
   return "removed";
 }
 
@@ -237,7 +272,7 @@ const EDITORS: Partial<Record<Client, (name: string, url: string | undefined, re
 // ---------------------------------------------------------------- what to print
 
 export function howTo(client: Client, name: string, url: string): string {
-  const host = (h: string): string => `The server must allow ${h} first: scripts/setup.sh --allow-host ${h} (read docs/clients.md before).`;
+  const allow = (flags: string): string => allowCommand(ROOT, url, name, flags);
   switch (client) {
     case "claude":
       return `Claude (web, desktop, phone): https://claude.ai/customize/connectors > + Add > Add custom connector
@@ -252,13 +287,14 @@ export function howTo(client: Client, name: string, url: string): string {
   or in ~/.gemini/settings.json: ${JSON.stringify({ mcpServers: { [name]: { httpUrl: url } } })}`;
     case "chatgpt":
       return `ChatGPT on the web: Plugins > + > Add custom MCP server (menu names not confirmed), URL ${url}, OAuth
-  The server must allow chatgpt.com first: scripts/setup.sh --allow-app chatgpt`;
+  The server must allow chatgpt.com first (docs/clients.md): ${allow("--allow-app chatgpt")}`;
     case "gemini":
       return `Gemini app: https://gemini.google.com > Settings > Connected Apps > add a custom app, URL ${url}
   Google limits this (18+, US, personal account). Its redirect host is not confirmed: see docs/clients.md.`;
     case "grok":
       return `Grok: https://grok.com/connectors > New Connector > Custom, URL ${url}
-  Grok's redirect host is not documented by xAI. ${host("<host from the refused sign-in>")}`;
+  Grok's redirect host is not documented by xAI. The server must allow it first
+  (read docs/clients.md before): ${allow("--allow-host <host from the refused sign-in>")}`;
     case "generic":
       return `Any MCP client with streamable HTTP and OAuth 2.1 (dynamic client registration): URL ${url}
   ${JSON.stringify({ mcpServers: { [name]: { url } } })}

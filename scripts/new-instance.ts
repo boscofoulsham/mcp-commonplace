@@ -3,16 +3,19 @@
 //
 //   node scripts/new-instance.ts --name <short name> --github-id <numeric id> --memory-repo <owner/empty-repo> \
 //     [--client-id <id of a NEW GitHub OAuth app>] [--main-repo <owner/name>] [--main-url https://<host>] \
-//     [--allow-app chatgpt] [--allow-host <host>] [--no-hybrid] [--no-runs] [--reset-secrets] [--dry-run]
+//     [--allow-app chatgpt] [--allow-host <host>] [--remove-host <host>] [--no-hybrid] [--no-runs] \
+//     [--reset-secrets] [--dry-run]
 //
 // It refuses to share anything with another local config or the main instance, and never reuses a resource that
-// already exists on the account. Run it again to finish a run that stopped half way.
+// already exists on the account. Run it again to finish a run that stopped half way, or later with only --name and
+// the options to change (what the first run left out stays out, unless --hybrid or --runs asks for it).
 import { spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import {
   ask, checkLive, checks, cli, ConfigFile, describeConfig, fail, localConfigs, MAIN_WORKER, provision, redirectHosts, resolveUrl, ROOT,
   secrets, Wrangler, type LocalConfig, type Plan,
 } from "./instance-lib.ts";
+import { getNote } from "./toml-config.ts";
 
 const RESERVED = new Set(["local", "toml", "example", "main", "dev"]);
 
@@ -43,18 +46,19 @@ function clashes(wanted: Wanted, mine: LocalConfig, others: LocalConfig[]): stri
   return [...new Set(out)];
 }
 
-/** Ask GitHub, through the `gh` CLI if it is signed in, whether the repo is private and holds no memory yet. */
-function repoState(repo: string): string {
-  const gh = (path: string): { ok: boolean; out: string } => {
+/** Ask GitHub, through the `gh` CLI if it is signed in, whether the repo is private and, unless this instance already writes to it, holds no memory yet. */
+function repoState(repo: string, inUse: boolean): string {
+  const gh = (path: string): { ok: boolean; out: string; err: string } => {
     const r = spawnSync(process.env.GH ?? "gh", ["api", path], { encoding: "utf8" });
-    return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    return { ok: r.status === 0, out: r.stdout ?? "", err: r.stderr ?? "" };
   };
   const info = gh(`repos/${repo}`);
   if (!info.ok) return "not checked (no signed-in gh CLI, or it cannot see the repo)";
   if (!/"private":\s*true/.test(info.out)) fail(`${repo} is not private. A memory repo must be private.`);
+  if (inUse) return "private, already in use by this instance";
   const contents = gh(`repos/${repo}/contents`);
   if (!contents.ok) {
-    return /empty/i.test(contents.out) ? "private and empty" : "private; contents not checked";
+    return /empty/i.test(contents.out + contents.err) ? "private and empty" : "private; contents not checked";
   }
   const names = (JSON.parse(contents.out) as { name: string }[]).map((f) => f.name);
   const extra = names.filter((n) => !/^(README(\.md)?|LICENSE|\.gitignore|\.gitattributes)$/i.test(n));
@@ -88,7 +92,10 @@ async function main(): Promise<void> {
       "main-url": { type: "string" },
       "allow-app": { type: "string", multiple: true },
       "allow-host": { type: "string", multiple: true },
+      "remove-host": { type: "string", multiple: true },
+      hybrid: { type: "boolean" },
       "no-hybrid": { type: "boolean" },
+      runs: { type: "boolean" },
       "no-runs": { type: "boolean" },
       "reset-secrets": { type: "boolean" },
       "dry-run": { type: "boolean" },
@@ -104,6 +111,7 @@ async function main(): Promise<void> {
   const cfg = new ConfigFile(ROOT, file);
   // Only this instance's own earlier run may supply a default: never the template, which may hold the main one's.
   const saved = (key: string): string | undefined => (cfg.existed ? cfg.var(key) : undefined);
+  const note = (key: string): string | undefined => (cfg.existed ? getNote(cfg.text, key) : undefined);
   const ids = a["github-id"] ?? saved("ALLOWED_GITHUB_IDS") ?? "";
   const repo = a["memory-repo"] ?? saved("MEMORY_REPO") ?? "";
   if (!checks.githubIds(ids)) fail("--github-id must be a numeric GitHub id (see https://api.github.com/users/<login>)");
@@ -128,9 +136,10 @@ async function main(): Promise<void> {
     if (found.length > 0) fail(`refusing, the instances would not be separate:\n  ${found.join("\n  ")}`);
   };
   refuse(clashes(wanted, mine(), others));
-  const hybrid = !a["no-hybrid"];
-  const runs = !a["no-runs"];
-  const hosts = redirectHosts(saved("ALLOWED_REDIRECT_HOSTS"), a["allow-app"] ?? [], a["allow-host"] ?? [], []);
+  const wants = (on: boolean | undefined, off: boolean | undefined, key: string): boolean => !off && (on === true || note(key) !== "yes");
+  const hybrid = wants(a.hybrid, a["no-hybrid"], "without_hybrid");
+  const runs = wants(a.runs, a["no-runs"], "without_runs");
+  const hosts = redirectHosts(saved("ALLOWED_REDIRECT_HOSTS"), a["allow-app"] ?? [], a["allow-host"] ?? [], a["remove-host"] ?? []);
 
   if (a["dry-run"]) {
     console.log(`Plan for the instance "${name}" (dry run: nothing is created, changed or sent)
@@ -148,14 +157,14 @@ Checked against: ${others.map((c) => c.file).join(", ")}`);
     return;
   }
 
-  console.log(`== Memory repo: ${repoState(repo)}`);
+  console.log(`== Memory repo: ${repoState(repo, same(note("memory_in_use"), repo))}`);
   const w = new Wrangler(ROOT);
   w.signIn();
 
   // Nothing that already exists on the account may be adopted, unless this instance's own config names it.
   const taken: string[] = [];
   const own = mine();
-  if (!own.url && w.run(["deployments", "list", "--name", worker]).status === 0) taken.push(`a Worker called ${worker}`);
+  if (!own.url && note("deploy_started") !== worker && w.run(["deployments", "list", "--name", worker]).status === 0) taken.push(`a Worker called ${worker}`);
   const titles = w.kvTitles();
   if (!cfg.binding("kv_namespaces", "OAUTH_KV", "id") && titles.includes(plan.kvTitle)) taken.push(`KV namespace ${plan.kvTitle}`);
   if (hybrid && !cfg.binding("kv_namespaces", "INDEX_KV", "id") && titles.includes(plan.indexKvTitle)) taken.push(`KV namespace ${plan.indexKvTitle}`);
@@ -169,6 +178,8 @@ Checked against: ${others.map((c) => c.file).join(", ")}`);
     started = true;
   }
   cfg.note("instance", name);
+  cfg.note("without_hybrid", hybrid ? "no" : "yes");
+  cfg.note("without_runs", runs ? "no" : "yes");
   cfg.setName(worker);
   cfg.setVar("ALLOWED_GITHUB_IDS", ids);
   cfg.setVar("MEMORY_REPO", repo);
@@ -176,6 +187,8 @@ Checked against: ${others.map((c) => c.file).join(", ")}`);
   provision(w, cfg, plan, { runs, hybrid, reuseD1: false });
   refuse(clashes(wanted, mine(), others));
 
+  // From here a Worker of this name is ours, even if the deploy fails after the upload and we never learn its URL.
+  cfg.note("deploy_started", worker);
   const url = resolveUrl(w, cfg, undefined);
   refuse(clashes({ ...wanted, url }, mine(), others));
   console.log(`Worker URL: ${url}`);
@@ -191,6 +204,8 @@ Checked against: ${others.map((c) => c.file).join(", ")}`);
   }
   console.log(`For MEMORY_GITHUB_TOKEN create a new fine-grained token with access to ${repo} only (Contents read and write).`);
   secrets(w, cfg, url, clientId, a["reset-secrets"] === true);
+  // The Worker can write to the repo from now on, so a later run must not expect it to be empty.
+  cfg.note("memory_in_use", repo);
   checkLive(w, cfg, url);
 
   console.log(`\n== Separation: each resource side by side\n${table(mine(), others)}`);
@@ -199,6 +214,7 @@ Not checked by this script: which repositories the new storage token can read, a
 client ids the other instances use when their config does not record one. Check the token on GitHub.
 
 Connector name: ${connector}
+Allow another app later: node scripts/new-instance.ts --name ${name} --allow-app chatgpt   (setup.sh changes the main instance only)
 Connect:  node scripts/connect.ts --url ${url}/mcp --name ${connector}
 Redeploy: ${w.text} deploy -c ${file}
 Do not connect this instance and another one in the same app profile: one agent could copy facts between them.`);

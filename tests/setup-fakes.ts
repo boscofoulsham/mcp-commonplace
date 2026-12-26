@@ -14,6 +14,8 @@ const args = process.argv.slice(2);
 const file = process.env.FAKE_STATE;
 const s = JSON.parse(fs.readFileSync(file, "utf8"));
 s.calls.push(args.join(" "));
+// The real one prints this on stderr with every command when HTTPS_PROXY is set.
+process.stderr.write("\\u25b2 [WARNING] Proxy environment variables detected. We'll use your proxy for fetch requests.\\n[WARNING] [again]\\n");
 const save = () => fs.writeFileSync(file, JSON.stringify(s));
 const done = (out, code = 0) => { save(); process.stdout.write(out); process.exit(code); };
 const [a, b, c] = args;
@@ -44,6 +46,7 @@ if (a === "deployments") done("", s.workers.includes(args[args.indexOf("--name")
 if (a === "deploy") {
   const worker = workerOf();
   if (!s.workers.includes(worker)) s.workers.push(worker);
+  if (s.failDeploy) done("Uploaded " + worker + "\\n", 1);
   done("Uploaded\\n  https://" + worker + ".invented.workers.dev\\n");
 }
 if (a === "secret" && b === "list") done(JSON.stringify((s.secrets[workerOf()] || []).map((name) => ({ name, type: "secret_text" })), null, 2));
@@ -87,6 +90,8 @@ export interface State {
   repos: Record<string, { private: boolean; files: string[] }>;
   signedOut?: boolean;
   failD1?: boolean;
+  /** Upload the Worker, then exit non-zero without printing a URL. */
+  failDeploy?: boolean;
 }
 
 export class Sandbox {
