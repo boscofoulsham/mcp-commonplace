@@ -94,6 +94,7 @@ export type SkipCode =
   | "below-threshold"
   | "dense-only"
   | "version-chain"
+  | "more-text"
   | "overlap"
   | "invalid-file";
 

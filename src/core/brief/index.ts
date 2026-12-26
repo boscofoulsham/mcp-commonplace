@@ -28,7 +28,7 @@ function at(doc: RetrievalDoc): string {
   return `${doc.path}:${doc.line}`;
 }
 
-function item(doc: RetrievalDoc, why: string, newer?: RetrievalDoc): BriefItem {
+function item(doc: RetrievalDoc, why: string, planned: RetrievalDoc[] = [], newer?: RetrievalDoc): BriefItem {
   return {
     text: doc.text,
     path: doc.path,
@@ -39,6 +39,8 @@ function item(doc: RetrievalDoc, why: string, newer?: RetrievalDoc): BriefItem {
     why,
     stale: doc.stale,
     ...(doc.section ? { section: doc.section } : {}),
+    ...(doc.until ? { until: doc.until } : {}),
+    ...(planned.length > 0 ? { planned: planned.map((p) => ({ text: p.text, from: p.from ?? p.at!, path: p.path, line: p.line, id: p.lineId })) } : {}),
     ...(newer ? { may_be_replaced_by: at(newer) } : {}),
   };
 }
@@ -48,9 +50,9 @@ function plain(text: string): string {
   return text.replace(/\s+/g, " ").trim().replace(/\.$/, "").toLowerCase();
 }
 
-/** Alike word for word, and about the same thing: the same file, heading and key. The same words elsewhere are another fact. */
+/** Alike word for word, and about the same thing: the same file, heading, key and end date. The same words elsewhere are another fact. */
 function copyKey(d: RetrievalDoc): string {
-  return [d.path, d.section ?? "", d.key ?? "", plain(d.text)].join("\n");
+  return [d.path, d.section ?? "", d.key ?? "", d.until ?? "", plain(d.text)].join("\n");
 }
 
 /** "8,9,10,14" as "8-10,14". */
@@ -65,9 +67,11 @@ function ranges(lines: number[]): string {
   return out.join(",");
 }
 
-function sourced(i: BriefItem): string {
-  const facts = [`${i.path}:${i.line}${i.section ? ` "${i.section}"` : ""}`, i.id, [i.tag, i.at].filter(Boolean).join(" "), i.may_be_replaced_by ? `may be replaced by ${i.may_be_replaced_by}` : ""].filter(Boolean);
-  return `${i.text} [${facts.join(", ")}${i.stale ? " *" : ""}]`;
+/** The fact with its source, and what is planned to replace it on lines of their own below, `indent` deep. */
+function sourced(i: BriefItem, indent = "  "): string {
+  const about = [`${i.path}:${i.line}${i.section ? ` "${i.section}"` : ""}`, i.id, [i.tag, i.at].filter(Boolean).join(" "), i.until ? `until ${i.until}` : "", i.may_be_replaced_by ? `may be replaced by ${i.may_be_replaced_by}` : ""].filter(Boolean);
+  const plans = (i.planned ?? []).map((p) => `\n${indent}- from ${p.from}: ${p.text} [${p.path}:${p.line}, ${p.id}]`);
+  return `${i.text} [${about.join(", ")}${i.stale ? " *" : ""}]${plans.join("")}`;
 }
 
 function runLine(r: BriefRun): string {
@@ -132,9 +136,9 @@ function findUpdates(index: LineIndex, candidates: Candidate[]): Updates {
       const newest = docs[0]!;
       for (const d of docs) if (older(d, newest)) replaced.set(d, newest);
       const sameDay = lineDate(newest) === lineDate(docs[1]!);
-      const items = docs.slice(0, MAX_VALUES_PER_CHECK).map((d, i) => item(d, replaced.has(d) ? "older value" : i === 0 && !sameDay ? "newest value" : "another value"));
+      const items = docs.slice(0, MAX_VALUES_PER_CHECK).map((d, i) => item(d, replaced.has(d) ? "older value" : i === 0 && !sameDay ? "newest value" : "another value", index.planned.get(d)));
       checks.push({
-        entry: { about: key, kind: "same_key", why: `two current values for one key${sameDay ? ", recorded the same day" : ""}`, items },
+        entry: { about: key, kind: "same_key", why: `${new Set(docs.map((d) => plain(d.text))).size} current values for one key${sameDay ? ", recorded the same day" : ""}`, items },
         docs,
         direct: docs.some((d) => direct.has(d)),
         value: worth(docs),
@@ -185,7 +189,7 @@ function liftNewer(candidates: Candidate[], hints: Updates["hints"]): Candidate[
 
 function checkLines(c: CheckFirst): string[] {
   const label = (i: BriefItem): string => (i.why === "newest value" ? "newest" : i.why === "older value" ? "older" : "also");
-  return [`- ${oneLine(c.about, 80)}: ${c.why}`, ...c.items.map((i) => `  - ${label(i)}: ${sourced(i)}`)];
+  return [`- ${oneLine(c.about, 80)}: ${c.why}`, ...c.items.map((i) => `  - ${label(i)}: ${sourced(i, "    ")}`)];
 }
 
 // ---------------------------------------------------------------------------
@@ -247,8 +251,8 @@ export async function buildMemoryBrief(
 ): Promise<BriefResult> {
   const maxTokens = Math.min(BRIEF_LIMITS.maxTokens, Math.max(BRIEF_LIMITS.minTokens, Math.floor(req.maxTokens)));
   const today = isoDay(opts.now);
-  const visible = filterCorpus(buildCorpus(snapshot, opts.now), { now: opts.now });
-  const index = lineIndex(visible, snapshot);
+  const corpus = buildCorpus(snapshot, opts.now);
+  const index = lineIndex(filterCorpus(corpus, { now: opts.now }), corpus, snapshot, opts.now);
   const notes: string[] = [];
   const [found, { runs: allRuns, atLimit }] = await Promise.all([gather(snapshot, index, req, opts.retrieval, opts.now), openRuns(opts.runs, req.repo, notes)]);
   notes.push(...found.notes);
@@ -269,7 +273,7 @@ export async function buildMemoryBrief(
   const droppedRules: RetrievalDoc[] = [];
   const { checks, replaced, hints } = findUpdates(index, found.candidates);
   const candidates = liftNewer(found.candidates, hints);
-  const itemOf = (c: Candidate): BriefItem => item(c.doc, c.why, hints.get(c.doc));
+  const itemOf = (c: Candidate): BriefItem => item(c.doc, c.why, index.planned.get(c.doc), hints.get(c.doc));
   const lineCost = (c: Candidate): number => sourced(itemOf(c)).length + 3;
   // Only an exact copy under the same heading is skipped. Similar wording is no proof: "Germany" and "France" make two rules.
   const copies = new Set<string>();
@@ -449,7 +453,7 @@ export async function buildMemoryBrief(
   ): { sure: LeftOut[]; rest: LeftOut[]; guidance: Set<LeftOut> } {
     const sure: LeftOut[] = [];
     const out: LeftOut[] = [];
-    const lineList = (docs: RetrievalDoc[]): number[] => docs.flatMap((d) => [d.line, ...(ix.wrapped.get(d) ?? [])]).sort((a, b) => a - b);
+    const lineList = (docs: RetrievalDoc[]): number[] => docs.flatMap((d) => [d, ...(ix.planned.get(d) ?? [])]).flatMap((d) => [d.line, ...(ix.wrapped.get(d) ?? [])]).sort((a, b) => a - b);
     const byPath = (docs: RetrievalDoc[]): Map<string, RetrievalDoc[]> => {
       const m = new Map<string, RetrievalDoc[]>();
       for (const d of docs) m.set(d.path, [...(m.get(d.path) ?? []), d]);
@@ -495,6 +499,9 @@ export async function buildMemoryBrief(
         const why = looksLikeInjection(b.text) ? HELD : `${what}: read before acting`;
         place(f.path, { path: f.path, why, lines: Array.from({ length: b.to - b.from + 1 }, (_, i) => b.from + i) });
       }
+    }
+    for (const [path, lines] of ix.strays) {
+      if (isGuidance(path)) place(path, { path, why: "wrapped text of a replaced line, so probably replaced too: read before acting", lines });
     }
     // A held line may be the user's own rule in odd words, so in the files every task relies on it is always named.
     const mainPaths = new Set(g.files.slice(0, 2).map((f) => f.file.path));

@@ -14,6 +14,7 @@ import {
   LONE_SURROGATE,
   UNPLAIN_CHAR,
   frontmatterStrings,
+  itemEnd,
   frontmatterProblem,
   type FrontmatterProblem,
   ODD_LINE_BREAK,
@@ -1350,7 +1351,7 @@ const memorySupersede = defineTool({
   title: "Replace a fact that has changed",
   description:
     "Record that a fact changed: the launch date moved, someone changed role, a price went up. The old line stays as history, closed with until:<date> superseded_by:<new id>, " +
-    "and the new line goes directly after it with supersedes:<old id> and the same key, in one commit. Nothing is deleted. " +
+    "and the new line goes after it (and its wrapped lines) with supersedes:<old id> and the same key, in one commit. Nothing is deleted. " +
     "Pick the old fact by line_id (shown by memory_search as id:L... and in memory_read's facts) or by key (the file's one current line with that key). " +
     "Use memory_str_replace instead to fix a typo or wording when the fact itself has not changed. No version needed. " +
     "Errors: NOT_FOUND (no such line or key), NOT_UNIQUE (several current lines share the key; details.line_ids), INVALID_FORMAT (already superseded, missing tag, bad date), PRIVACY_REFUSED, TOO_LARGE. " +
@@ -1460,7 +1461,9 @@ const memorySupersede = defineTool({
       }
       const body = parsed.body.split("\n");
       const index = old.line - bodyStartLine(content);
-      body.splice(index, 1, closed, replacement);
+      // After everything that belongs to the old line, or the new one would take over its exceptions and sub-items.
+      const end = itemEnd(body, index);
+      body.splice(index, end - index, closed, ...body.slice(index + 1, end), replacement);
 
       assertExistingFrontmatterKept(path, content);
       const fm = parsed.frontmatter;

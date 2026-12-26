@@ -669,6 +669,52 @@ export function validateBody(body: string, lineOffset = 0): void {
   }
 }
 
+const INDENTED = /^(?: {2,}|\t)/;
+
+function indentOf(line: string): number {
+  return (/^\s*/.exec(line)?.[0] ?? "").replaceAll("\t", "    ").length;
+}
+
+/** Whether a line starts an item of its own: a bullet, a numbered item, or a tagged fact without a bullet. */
+export function startsItem(line: string): boolean {
+  return LIST_ITEM.test(line) || TAG.test(line.trim());
+}
+
+/** Indexes of the indented lines that carry on the sentence of the item at `index`. Blank lines between them are skipped. */
+export function wrappedLines(lines: readonly string[], index: number): number[] {
+  const out: number[] = [];
+  for (let i = index + 1; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    if (!INDENTED.test(line) || startsItem(line) || HEADING.test(line) || FENCE.test(line)) break;
+    out.push(i);
+  }
+  return out;
+}
+
+/**
+ * Index after everything that belongs to the item at `index`: its wrapped lines, and the sub-items and closed code
+ * blocks indented below it. A line put or left anywhere before that would take them over.
+ */
+export function itemEnd(lines: readonly string[], index: number): number {
+  const deeper = indentOf(lines[index]!) + 2;
+  let end = index + 1;
+  let inFence = false;
+  for (let i = end; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (FENCE.test(line)) {
+      if (!inFence && indentOf(line) < deeper) break;
+      inFence = !inFence;
+    } else if (!inFence) {
+      if (!line.trim()) continue;
+      if (HEADING.test(line)) break;
+      if (indentOf(line) < deeper && (startsItem(line) || !INDENTED.test(line))) break;
+    }
+    if (!inFence) end = i + 1;
+  }
+  return end;
+}
+
 /** 1-based file line where the body starts (1 when there is no frontmatter), for mapping body lines to file lines. */
 export function bodyStartLine(text: string): number {
   return splitFrontmatter(text).bodyStartLine;

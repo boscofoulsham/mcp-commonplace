@@ -17,6 +17,10 @@ export interface BriefItem {
   stale: boolean;
   /** Headings above the line, outermost first: "Hull Textiles > Terms". They often name what the line is about. */
   section?: string;
+  /** YYYY-MM-DD the fact stops being true, when that is already known. */
+  until?: string;
+  /** What replaces it, from which day. Not true yet. */
+  planned?: { text: string; from: string; path: string; line: number; id: string }[];
   /** "path:line" of a newer line that may give a newer value. A guess from wording: this line is still current. */
   may_be_replaced_by?: string;
 }

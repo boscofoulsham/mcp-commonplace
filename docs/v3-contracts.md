@@ -57,6 +57,7 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 - `check_first` holds two or more current values recorded under one dotted `key:` in one file.
 - An item carries `section`, the headings above it, when there are any ("Hull Textiles > Terms"). The text shows them too.
 - The same words in another file or under another heading are another fact, and are shown again.
+- An item carries `until` when its end is known, and `planned: [{ text, from, path, line, id }]` when a change is already recorded for a later day. The text shows both.
 - An item may carry `may_be_replaced_by: "path:line"`, a guess (see below).
 - Works with no `RUNS_DB` (empty `open_runs`) and with no vector index (lexical only).
 

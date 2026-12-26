@@ -1,6 +1,6 @@
 // Turns the safe part of a consolidation report into file edits for a human to review in a pull request.
 // Everything here is deterministic and conservative: when in doubt a finding stays report-only.
-import { bodyStartLine, computeLineId, formatFactLine, parseMemoryFile, validateBody } from "../format.ts";
+import { bodyStartLine, computeLineId, formatFactLine, itemEnd, parseMemoryFile, validateBody } from "../format.ts";
 import { scanPrivacy } from "../privacy.ts";
 import { isFactStale } from "../staleness.ts";
 import { MemoryError, type FactLine, type Snapshot } from "../types.ts";
@@ -63,6 +63,7 @@ const REASONS: Record<SkipCode, string> = {
   "below-threshold": "The wording differs enough that you should decide.",
   "dense-only": "The lines were matched on meaning, not wording, so you should confirm they say the same thing.",
   "version-chain": "Another line points at this one as its older or newer version, so removing it would break the history.",
+  "more-text": "At least one line has more text indented below it, so the lines may not say the same thing.",
   overlap: "Another change in this tidy-up already uses one of these lines, so this one is left for you.",
   "invalid-file": "The file does not pass the memory format checks as it stands, so it is left alone.",
 };
@@ -177,6 +178,10 @@ export function planChanges(snapshot: Snapshot, report: ConsolidationReport, opt
     }
     if (!loser.tag || !winner.tag) {
       fail("untagged");
+      continue;
+    }
+    if ([loserRef, dup.keep].some((r) => itemEnd(files.get(r.path)!.content.split("\n"), r.line - 1) > r.line)) {
+      fail("more-text");
       continue;
     }
     const blocked = untouchable(loserRef, loser) ?? untouchable(dup.keep, winner);

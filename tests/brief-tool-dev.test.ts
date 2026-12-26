@@ -45,7 +45,8 @@ describe("dev tasks", () => {
 function replaced(older: string, newer: string, extra = ""): boolean {
   const content = `---\nname: notes\n---\n- [stated] ${older} <!-- by:a at:2026-01-01 -->\n- [stated] ${newer} <!-- by:a at:2026-06-01 -->\n${extra}`;
   const snap: Snapshot = { head: "h", files: [{ path: "areas/notes.md", content, version: "v" }] };
-  const index = lineIndex(filterCorpus(buildCorpus(snap, BENCH_NOW), { now: BENCH_NOW }), snap);
+  const all = buildCorpus(snap, BENCH_NOW);
+  const index = lineIndex(filterCorpus(all, { now: BENCH_NOW }), all, snap, BENCH_NOW);
   const [a, b] = [...index.prepared.keys()];
   return new UpdateFinder(index).score(a!, b!) > 0;
 }

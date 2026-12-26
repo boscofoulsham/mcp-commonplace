@@ -5,7 +5,10 @@ import { prepare, type Prepared } from "../consolidate/similarity.ts";
 import { phraseOf } from "../retrieval/index.ts";
 import { tokenise } from "../search.ts";
 import type { RetrievalDoc, Snapshot } from "../types.ts";
+import { parseMemoryFile } from "../format.ts";
 import { slugOf } from "../paths.ts";
+import { isFactStale } from "../staleness.ts";
+import { isLiveAt, isoDay } from "../temporal.ts";
 import { readSource, type CodeBlock, type SourceNotes } from "./source.ts";
 import { looksLikeInjection } from "./untrusted.ts";
 import { namePhrase, type NamePhrase } from "./words.ts";
@@ -34,6 +37,10 @@ export interface LineIndex {
   shownAs: Map<RetrievalDoc, RetrievalDoc>;
   /** File lines that a shown line covers besides its own, because the sentence wraps. */
   wrapped: Map<RetrievalDoc, number[]>;
+  /** What a current line will be replaced by, and when, soonest first. */
+  planned: Map<RetrievalDoc, RetrievalDoc[]>;
+  /** Wrapped text that stands under a new line but belongs to the replaced one above it. */
+  strays: Map<string, number[]>;
   /** Lines per stemmed word. */
   postings: Map<string, RetrievalDoc[]>;
   /** Lines that read as orders to an agent, never quoted in a brief. */
@@ -63,10 +70,11 @@ export function underOtherHeading(a: RetrievalDoc, b: RetrievalDoc): boolean {
   return a.path === b.path && a.section !== b.section && !isPastSection(a.section) && !isPastSection(b.section);
 }
 
-/** `visible` must come from `snapshot`. */
-export function lineIndex(visible: RetrievalDoc[], snapshot: Snapshot): LineIndex {
+/** `corpus` is every line of `snapshot`, `visible` the ones current on `now`. */
+export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snapshot: Snapshot, now: Date): LineIndex {
   const hit = cache.get(visible);
   if (hit) return hit;
+  const today = isoDay(now);
   const files = new Map<string, FileInfo>();
   const prepared = new Map<RetrievalDoc, Prepared>();
   const postings = new Map<string, RetrievalDoc[]>();
@@ -75,7 +83,34 @@ export function lineIndex(visible: RetrievalDoc[], snapshot: Snapshot): LineInde
   const wrapped: LineIndex["wrapped"] = new Map();
   const sections = new Map<string[], string>();
   const contents = new Map(snapshot.files.map((f) => [f.path, f.content]));
-  const sources = new Map<string, SourceNotes & { tails: Set<number> }>();
+  const planned: LineIndex["planned"] = new Map();
+  const strays: LineIndex["strays"] = new Map();
+  const sources = new Map<string, SourceNotes & { inTail: Set<number> }>();
+  const starts = (d: RetrievalDoc): string => d.from ?? d.at ?? "";
+  /** The line as a reader needs it: its whole sentence on one line, under its headings. Null when it is part of another. */
+  const whole = (raw: RetrievalDoc): RetrievalDoc | null => {
+    const source = sources.get(raw.path)!;
+    if (source.inTail.has(raw.line)) return null;
+    const tail = source.tails.get(raw.line);
+    const headings = source.headings.get(raw.line) ?? [];
+    let section = sections.get(headings);
+    if (section === undefined) {
+      // A heading that only repeats the file's name says nothing.
+      const own = [phraseOf(raw.fileName), phraseOf(slugOf(raw.path))];
+      const telling = headings.filter((h) => !own.includes(phraseOf(h)));
+      section = telling.map((h) => (looksLikeInjection(h) ? "(heading held back)" : oneLine(h, 200))).join(HEADING_SEPARATOR);
+      sections.set(headings, section);
+    }
+    const d = { ...raw, text: [raw.text, tail?.text ?? ""].join(" ").trim().replace(/[\v\f\r\u0085\u2028\u2029]+/g, " ") };
+    if (section) d.section = section;
+    else delete d.section;
+    const { at, key, from, until, superseded_by } = tail?.meta ?? {};
+    if (at) Object.assign(d, { at, stale: isFactStale({ at }, parseMemoryFile(contents.get(d.path) ?? "").frontmatter, d.path, now) });
+    Object.assign(d, key && { key }, from && { from }, until && { until }, superseded_by && { supersededBy: superseded_by });
+    if (tail) wrapped.set(d, tail.lines);
+    return d;
+  };
+  const later = new Map<string, RetrievalDoc>();
   for (const raw of visible) {
     let d = raw;
     let f = files.get(d.path);
@@ -86,7 +121,7 @@ export function lineIndex(visible: RetrievalDoc[], snapshot: Snapshot): LineInde
       const names = [own, d.fileName, ...d.aliases].map(namePhrase).filter((n): n is NamePhrase => n !== null && !looksLikeInjection(n.raw));
       const unique = names.filter((n, i) => names.findIndex((m) => m.phrase === n.phrase) === i);
       const source = readSource(contents.get(d.path) ?? "");
-      sources.set(d.path, { ...source, tails: new Set([...source.wrapped.values()].flat().map((w) => w.line)) });
+      sources.set(d.path, { ...source, inTail: new Set([...source.tails.values()].flatMap((t) => t.lines)) });
       const name = looksLikeInjection(d.fileName) ? d.path : d.fileName;
       f = { path: d.path, name, description: looksLikeInjection(d.description) ? "" : d.description, doc: d, blocks: source.blocks, lines: [], names: unique, subject: new Set(unique.flatMap((n) => tokenise(n.phrase))), order: files.size };
       files.set(d.path, f);
@@ -95,24 +130,11 @@ export function lineIndex(visible: RetrievalDoc[], snapshot: Snapshot): LineInde
       f.doc = d;
       continue;
     }
-    const source = sources.get(d.path)!;
-    // Shown with its bullet, or gone with it when the bullet is closed.
-    if (source.tails.has(d.line)) continue;
-    const tail = source.wrapped.get(d.line) ?? [];
-    const headings = source.headings.get(d.line) ?? [];
-    let section = sections.get(headings);
-    if (section === undefined) {
-      // A heading that only repeats the file's name says nothing.
-      const own = [phraseOf(d.fileName), phraseOf(slugOf(d.path))];
-      const telling = headings.filter((h) => !own.includes(phraseOf(h)));
-      section = telling.map((h) => (looksLikeInjection(h) ? "(heading held back)" : oneLine(h, 200))).join(HEADING_SEPARATOR);
-      sections.set(headings, section);
-    }
-    d = { ...d, text: [d.text, ...tail.map((w) => w.text)].join(" ").replace(/[\v\f\r\u0085\u2028\u2029]+/g, " ") };
-    if (section) d.section = section;
-    else delete d.section;
+    const shown = whole(raw);
+    // Shown with its bullet, or closed by a date the corpus did not see.
+    if (!shown || !isLiveAt(shown, today)) continue;
+    d = shown;
     shownAs.set(raw, d);
-    if (tail.length > 0) wrapped.set(d, tail.map((w) => w.line));
     if (looksLikeInjection(d.text)) {
       held.push(d);
       continue;
@@ -125,6 +147,36 @@ export function lineIndex(visible: RetrievalDoc[], snapshot: Snapshot): LineInde
       if (list) list.push(d);
       else postings.set(t, [d]);
     }
+  }
+  for (const raw of corpus) {
+    if (raw.fileLevel) continue;
+    const inTail = sources.get(raw.path)?.tails.get(raw.line)?.meta;
+    if (starts(raw) <= today && (inTail?.from ?? inTail?.at ?? "") <= today) continue;
+    const d = whole(raw);
+    if (d && starts(d) > today) later.set(`${d.path}#${d.lineId}`, d);
+  }
+  if (later.size > 0) {
+    for (const d of [...prepared.keys()]) {
+      const plan: RetrievalDoc[] = [];
+      for (let next = d.supersededBy; next; ) {
+        const p = later.get(`${d.path}#${next}`);
+        if (!p || plan.includes(p)) break;
+        if (looksLikeInjection(p.text)) {
+          held.push(p);
+          break;
+        }
+        plan.push(p);
+        next = p.supersededBy;
+      }
+      if (plan.length > 0) planned.set(d, plan);
+    }
+  }
+  // Text that went with a closed line may have been meant for the new one, so its place is kept.
+  for (const [path, source] of sources) {
+    if (source.moved.size === 0) continue;
+    const kept = new Set([...prepared.keys()].filter((d) => d.path === path).flatMap((d) => wrapped.get(d) ?? []));
+    const lost = [...source.moved].filter((n) => !kept.has(n));
+    if (lost.length > 0) strays.set(path, lost);
   }
   // Words in file names and descriptions are known words too, though they are rarer than any line word.
   const known = new Set<string>();
@@ -144,6 +196,8 @@ export function lineIndex(visible: RetrievalDoc[], snapshot: Snapshot): LineInde
     prepared,
     shownAs,
     wrapped,
+    planned,
+    strays,
     postings,
     held,
     idf: (t) => weights.get(t) ?? (known.has(t) ? 1 : 0),

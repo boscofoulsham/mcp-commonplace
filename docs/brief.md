@@ -49,7 +49,9 @@ The same words elsewhere are another fact, and are shown again: "Status: on hold
 ## What a line is shown with
 
 - **Its headings**, after the line number: `topics/suppliers.md:10 "Leeds Foam > Terms"`. "Minimum order is 500 units" means nothing without them. A heading that repeats the file's name is dropped.
-- **Its wrapped lines.** Indented lines below a bullet are joined to it, so "Never email customers" keeps "except when Maya has agreed". When the bullet is closed they go with it.
+- **Its wrapped lines.** Indented lines below a bullet are joined to it, so "Never email customers" keeps "except when Maya has agreed". When the bullet is closed they go with it. Metadata at the end of the last wrapped line counts when the bullet has none.
+
+  `memory_supersede` once put the new line between the old bullet and its wrapped lines. In a file it left that way, those lines still belong to the old bullet. In a guidance file `left_out` names them, in case they were meant for the new one.
 
 ## How a line gets in
 
@@ -67,7 +69,8 @@ The weights are in `WEIGHTS` in `gather.ts`.
 
 Only an explicit mark takes a line out of its place:
 
-- Lines closed with `until`, or marked `superseded_by`, never appear.
+- A line whose `until` day has come, or one marked `superseded_by` with no `until`, never appears.
+- A planned change (`memory_supersede` with a later `from`) is shown with the line it will replace. The current line carries "until 2026-12-14", and under it stands "from 2026-12-14: Butter is £7.10 per kg." with its own source (`until` and `planned` in the data). Rules are treated the same way. The two are shown, or named as left out, together.
 - Two current lines of one file with the same dotted key (`hiring.open-roles`) go to `check_first` with kind `same_key`, newest first. When the pair does not fit, the newest value counts as any other fact and `left_out` names the older: "older value of a topic key; newer value on line 7". Values recorded on the same day are both kept, and neither is called older.
 
 Everything else is a guess, and a guess only adds a mark. The line stays in its normal section, whole and at its usual rank, and ends with "may be replaced by areas/finance.md:20" (`may_be_replaced_by` in the data). Two things lead to it:
@@ -123,6 +126,7 @@ Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 
 ## Limits
 
 - The association list, the filler words and most rule words are English. Other languages work through plain word matching, file names and the embedding model. For text without spaces between words (Japanese, Chinese, Thai) it compares pairs of characters.
+- A line with a future date that no current line points to is not mentioned.
 - A sub-bullet is its own line and does not show the bullet above it. A heading with nothing under it is not mentioned.
 - Code blocks are only named in guidance files. In other files they are left out without a mention.
 - A plan whose date has passed looks like any other fact. The brief leaves it to the agent to compare dates, and an agent that does not will take it as current.
