@@ -365,6 +365,20 @@ describe("memory_search", () => {
     expect(text).not.toContain("similar line");
   });
 
+  it("shows a chain of lines with one key once each, under the newest, whatever their tags", async () => {
+    const memory = new InMemoryStore();
+    const lines = ["[stated] The launch date is 3 March. <!-- at:2026-09-01", "[stated] The launch moved to 9 April. <!-- at:2026-10-01", "[observed] Go-live slipped to 2 May. <!-- at:2026-11-01", "[inferred] The launch is probably 20 June. <!-- at:2026-11-20"];
+    await memory.seed({ "projects/lamp/overview.md": `---\nname: lamp\ndescription: d\n---\n${lines.map((l) => `- ${l} key:lamp.launch -->`).join("\n")}\n` });
+    for (const limit of [1, 10]) {
+      const out = await TOOLS.find((t) => t.name === "memory_search")!.handler({ store: memory, actor: { client: "c", user: "u" }, now: () => new Date("2026-12-01T00:00:00Z") }, { query: "launch date", limit });
+      const { results } = out.data as { results: Result[] };
+      const named = results.flatMap((r) => [r.line_id, ...[...(r.older_same_key ?? []), ...(r.compare_with ?? [])].map((l) => l.line_id)]);
+      expect(new Set(named).size, `limit ${limit}`).toBe(named.length);
+      expect(results.map((r) => r.text)).toEqual(["The launch is probably 20 June."]);
+      expect(results[0]!.older_same_key!.map((l) => l.text)).toEqual(expect.arrayContaining(["The launch date is 3 March.", "The launch moved to 9 April."]));
+    }
+  });
+
   it("folds two current lines with one key in one file, and says that this is why", async () => {
     await shop("The rent is 900 pounds. <!-- by:grok at:2026-01-01 key:rent", "We pay 950 pounds in rent. <!-- by:grok at:2026-02-01 key:rent");
     const { text, results } = await search("rent");

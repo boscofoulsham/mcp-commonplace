@@ -263,7 +263,8 @@ function relateLines(results: ScoredDoc[], corpus: RetrievalDoc[], asOf: string)
   const pool = results.filter((r) => entryKind(r.doc.path) === "memory").slice(0, RELATE_POOL).map((r) => r.doc).filter((d) => isVisibleAt(d, asOf));
   // With them, so that no note names an old value either.
   const found = findUpdates([...new Set([...pool, ...pool.flatMap((d) => newest.get(d.id) ?? [])])]);
-  const sameKey = new Map([...newest, ...found.sameKey]);
+  // `newest` looked at every line of the file, so where both name a head it is the right one.
+  const sameKey = new Map([...found.sameKey, ...newest]);
   const { newer, older } = found;
   if (sameKey.size === 0 && newer.size === 0) return results;
   const byId = new Map(results.map((r) => [r.doc.id, r]));
@@ -276,7 +277,7 @@ function relateLines(results: ScoredDoc[], corpus: RetrievalDoc[], asOf: string)
     if (!hit) {
       hit = { ...(head ? (byId.get(id) ?? { doc: head, channels: {} }) : r), score: r.score };
       const next = newer.get(id);
-      const similar: SimilarLine[] = [...(next ? [{ age: "newer" as const, doc: next }] : []), ...(older.get(id) ?? []).map((doc) => ({ age: "older" as const, doc }))];
+      const similar: SimilarLine[] = [...(next ? [{ age: "newer" as const, doc: next }] : []), ...(older.get(id) ?? []).map((doc) => ({ age: "older" as const, doc }))].filter((s) => !sameKey.has(s.doc.id));
       if (similar.length > 0) hit.compareWith = similar.slice(0, MAX_COMPARE);
       placed.set(id, hit);
       out.push(hit);
