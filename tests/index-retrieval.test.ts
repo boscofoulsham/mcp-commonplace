@@ -176,6 +176,22 @@ describe("self-heal", () => {
     expect(kv.ops).toEqual([]);
   });
 
+  it("does not schedule anything for a request that may not (a batch), whose writes are still indexed", async () => {
+    const { env, kv } = makeEnv();
+    const { ctx, settle } = makeCtx();
+    const store = await seededStore(2);
+    const deps = retrievalDepsFromEnv(env, store, ctx, { reconcile: false })!;
+    await deps.index!.query(query(), 5);
+    await settle();
+    expect(kv.ops).toEqual([]);
+    await deps.onWrite!({ path: "areas/a0.md", content: FILE("a0", "Fact number 0."), version: "v" });
+    await settle();
+    expect(kv.store.has("idx:areas/a0.md")).toBe(true);
+    await retrievalDepsFromEnv(env, store, ctx)!.index!.query(query(), 5);
+    await settle();
+    expect(kv.store.has(HEAD_KEY)).toBe(true);
+  });
+
   it("logs a failed reconcile and allows a later one", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const { env } = makeEnv();

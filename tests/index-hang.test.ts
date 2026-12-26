@@ -171,6 +171,65 @@ describe("a call that never settles", () => {
   }
 });
 
+describe("a service that is down", () => {
+  const down = () => Promise.reject(new Error("service unavailable (request 81234)"));
+  const failed = (s: Setup) => [...s.kv.store.keys()].filter((k) => k.startsWith("idx-failed:"));
+  async function many(n: number) {
+    const store = new InMemoryStore();
+    const files = Object.fromEntries(Array.from({ length: n }, (_, i) => [`areas/a${i}.md`, file([`Snoozly has part ${i}.`])]));
+    await store.seed(files);
+    return { store, files };
+  }
+
+  it.each(["ai", "upsert", "manifest"] as const)("%s: every pass ends after 3 files, no attempts are recorded, and the files are indexed once it is back", async (which) => {
+    const s = setup();
+    const { store, files } = await many(4);
+    const real = { run: s.ai.ai.run, upsert: s.vectorize.upsert, put: s.kv.put };
+    let calls = 0;
+    const count = () => (calls++, down());
+    if (which === "ai") s.ai.ai.run = count;
+    if (which === "upsert") s.vectorize.upsert = count;
+    if (which === "manifest") s.kv.put = (key, ...rest) => (key.startsWith("idx:") ? count() : real.put(key, ...rest));
+    for (let i = 0; i < 5; i++) {
+      const before = calls;
+      expect(await reconcile({ store, ...s.bindings }, NOW)).toMatchObject({ complete: false, paths: 0, skipped: 0 });
+      expect(calls - before).toBe(MAX_TIMEOUTS);
+      expect(failed(s)).toEqual([]);
+    }
+    expect(s.kv.store.has(HEAD_KEY)).toBe(false);
+    expect(logged()).toContain("no attempts are counted");
+    s.ai.ai.run = real.run;
+    s.vectorize.upsert = real.upsert;
+    s.kv.put = real.put;
+    expect(await reconcile({ store, ...s.bindings }, NOW)).toMatchObject({ complete: true, skipped: 0 });
+    await expectNoDrift(s, files);
+  });
+
+  it("three bad files in a row look the same, but do not keep the files after them out", async () => {
+    const s = setup();
+    const { store } = await many(5);
+    const real = s.ai.ai.run;
+    s.ai.ai.run = (model, inputs) => (/part [012]\./.test(String(inputs.text)) ? down() : real(model, inputs));
+    expect(await reconcile({ store, ...s.bindings }, NOW)).toMatchObject({ complete: false, paths: 0 });
+    expect(await reconcile({ store, ...s.bindings }, NOW)).toMatchObject({ complete: false, paths: 2 });
+    expect(s.kv.store.has("idx:areas/a4.md")).toBe(true);
+  });
+
+  it("two failures, or three with different errors, are still counted per file", async () => {
+    const s = setup();
+    const { store } = await many(4);
+    const real = s.ai.ai.run;
+    let n = 0;
+    s.ai.ai.run = (model, inputs) => (++n === 3 ? real(model, inputs) : down());
+    await reconcile({ store, ...s.bindings }, NOW);
+    expect(failed(s)).toHaveLength(3);
+    const t = setup();
+    t.ai.ai.run = () => Promise.reject(new Error(`bad input ${"xyzw"[n++ % 4]}`));
+    await reconcile({ store, ...t.bindings }, NOW);
+    expect(failed(t)).toHaveLength(4);
+  });
+});
+
 describe("a call that lands after it was given up on", () => {
   /** Makes the next call of `name` take effect only when the returned function is called. */
   function delay<K extends string>(target: Record<K, (...a: never[]) => Promise<unknown>>, name: K): () => Promise<void> {

@@ -31,7 +31,8 @@
 // RECONCILE_MAX_DOCS new lines per pass, DOCS_PER_PIECE at a time. That is about 200 neurons of the 10,000 a day that
 // are free. Embedding is batched 100 texts per AI call (the model's documented maximum). A file that fails or gets no
 // answer in time is recorded under "idx-failed:<path>" with a count and the head; after MAX_ATTEMPTS failures at one
-// head it is skipped, so the files after it still get indexed, and it is tried again once the repo changes.
+// head it is skipped, so the files after it still get indexed, and it is tried again once the repo changes. When
+// SAME_ERROR_FILES files in a row fail with the same error a service is down: the pass ends and counts nothing.
 import { buildCorpus, fileCorpus } from "../core/retrieval/index.ts";
 import { inTime, TooSlow } from "../core/retrieval/timeout.ts";
 import type { MemoryStore, RetrievalDeps, RetrievalDoc, VectorIndex } from "../core/types.ts";
@@ -59,6 +60,8 @@ export const RECONCILE_MAX_DOCS = 2500;
 export const DOCS_PER_PIECE = 500;
 /** New lines one write indexes straight away; a reconcile does the rest. */
 export const ON_WRITE_MAX_DOCS = DOCS_PER_PIECE;
+/** Files in a row that fail with the same error after which a reconcile stops: that is a service that is down, not the files. */
+export const SAME_ERROR_FILES = 3;
 /** Files that got no answer in time after which a reconcile stops: the service is not answering anybody. */
 export const MAX_TIMEOUTS = 3;
 /** Failed attempts at one head after which a file is skipped until the repo changes. */
@@ -70,6 +73,9 @@ const SNAPSHOT_SUBREQUESTS = 1;
 
 /** Isolate-wide state: one reconcile at a time (`until` is when a running one has used up its time), and not more than one start a minute. */
 const state: { pass: object | undefined; until: number; lastStart: number } = { pass: undefined, until: 0, lastStart: 0 };
+
+/** The files a reconcile last stopped at. The next one takes them last, so that bad files cannot keep the others out. */
+let stoppedAt = new Set<string>();
 
 /** One queue per KV namespace, which in a deployed Worker is one. */
 const queues = new WeakMap<KvLike, IndexWork>();
@@ -83,6 +89,7 @@ function workOn(kv: KvLike): IndexWork {
 /** Test hook: forget the isolate state. */
 export function resetReconcileState(): void {
   Object.assign(state, { pass: undefined, until: 0, lastStart: 0 });
+  stoppedAt = new Set();
 }
 
 function message(e: unknown): string {
@@ -213,6 +220,27 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
       return r.pending > 0 ? "more" : "done";
     });
 
+  /** Failures in a row with the same error. Counted against the files only once it is clear that no service is down. */
+  let streak: { path: string; count: number; error: string }[] = [];
+  const sameError = (error: string): string => error.replace(/\d+/g, "#"); // request numbers and milliseconds differ
+  const recordStreak = async (): Promise<void> => {
+    const failed = streak;
+    streak = [];
+    for (const { path, count, error } of failed) {
+      try {
+        await kv.put(FAILED_PREFIX + path, JSON.stringify({ count, head: snapshot.head, error: error.slice(0, 200) }), {
+          metadata: { count, head: snapshot.head },
+          expirationTtl: FAILURE_TTL_SECONDS,
+        });
+      } catch (e) {
+        logFailure(`recording that ${path} failed`, e);
+      }
+    }
+  };
+
+  const last = stoppedAt;
+  stoppedAt = new Set();
+  outOfDate.sort((a, b) => Number(last.has(a)) - Number(last.has(b)));
   for (const path of outOfDate) {
     const failure = failures.get(path);
     const attempts = failure?.head === snapshot.head ? failure.count : 0;
@@ -225,6 +253,7 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
       while (step === "more") step = Date.now() > lastCall ? "stop" : await onePiece(path, byPath.get(path) ?? []);
       if (step === "done") {
         paths++;
+        await recordStreak();
         if (failure) await kv.delete(FAILED_PREFIX + path);
       }
     } catch (e) {
@@ -235,13 +264,14 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
       }
       const count = attempts + 1;
       logFailure(`indexing ${path} (attempt ${count} of ${MAX_ATTEMPTS})`, e);
-      try {
-        await kv.put(FAILED_PREFIX + path, JSON.stringify({ count, head: snapshot.head, error: message(e).slice(0, 200) }), {
-          metadata: { count, head: snapshot.head },
-          expirationTtl: FAILURE_TTL_SECONDS,
-        });
-      } catch (e2) {
-        logFailure(`recording that ${path} failed`, e2);
+      const error = message(e);
+      if (streak[0] && sameError(streak[0].error) !== sameError(error)) await recordStreak();
+      streak.push({ path, count, error });
+      if (streak.length >= SAME_ERROR_FILES) {
+        console.error(`mcp-commonplace: ${SAME_ERROR_FILES} files in a row failed the same way, so a service seems to be down; stopping, no attempts are counted for them`);
+        stoppedAt = new Set(streak.map((f) => f.path));
+        streak = [];
+        break;
       }
       if (e instanceof TooSlow && ++timeouts >= MAX_TIMEOUTS) break;
       continue;
@@ -249,6 +279,7 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
     if (step !== "done") complete = false;
     if (step === "stop") break;
   }
+  await recordStreak();
   if (complete) {
     complete = await work.run(deps, meter, async (piece) => {
       if (work.writtenSince(since) || Date.now() > until - TIMING.piece) return false;
@@ -300,7 +331,13 @@ export async function nightlyIndex(env: Env, store: MemoryStore, now: Date): Pro
   if (bindings) await runPass({ store, ...bindings }, now);
 }
 
-export function retrievalDepsFromEnv(env: Env, store: MemoryStore, ctx?: Pick<ExecutionContext, "waitUntil">): RetrievalDeps | undefined {
+/** `reconcile: false` keeps a search in this request from starting a reconcile. */
+export function retrievalDepsFromEnv(
+  env: Env,
+  store: MemoryStore,
+  ctx?: Pick<ExecutionContext, "waitUntil">,
+  opts: { reconcile?: boolean } = {},
+): RetrievalDeps | undefined {
   const bindings = bindingsFrom(env);
   if (!bindings) return undefined;
   const { ai, vectorize, kv } = bindings;
@@ -320,7 +357,7 @@ export function retrievalDepsFromEnv(env: Env, store: MemoryStore, ctx?: Pick<Ex
   }
 
   function scheduleReconcile(): void {
-    if (ctx && Date.now() - state.lastStart >= TIMING.between) ctx.waitUntil(runPass({ store, ai, vectorize, kv }, new Date()));
+    if (ctx && opts.reconcile !== false && Date.now() - state.lastStart >= TIMING.between) ctx.waitUntil(runPass({ store, ai, vectorize, kv }, new Date()));
   }
 
   // Searching is the trigger for the self-heal, so an idle Worker does no indexing work.

@@ -87,6 +87,7 @@ describe("retrieval wiring", () => {
     const res = await apiHandler.fetch(call(), e, c);
     expect(res.status).toBe(200);
     expect(depsCalls).toHaveLength(1);
+    expect(depsCalls[0]![3]).toEqual({ reconcile: true });
     const [envArg, storeArg, ctxArg] = depsCalls[0]!;
     expect(envArg).toBe(e);
     expect(ctxArg).toBe(c);
@@ -126,6 +127,16 @@ describe("server version", () => {
     const text = await res.text();
     const data = JSON.parse(text.split("\n").find((l) => l.startsWith("data: "))!.slice(6)) as { result: { serverInfo: unknown } };
     expect(data.result.serverInfo).toEqual({ name: "mcp-commonplace", version: "2.0.0" });
+  });
+});
+
+describe("a JSON-RPC batch", () => {
+  it.each(["[", " \n\t[", "\uFEFF["])("starts no index reconcile, and is still answered: %j", async (start) => {
+    const one = { jsonrpc: "2.0", method: "tools/call", params: { name: "probe", arguments: {} } };
+    const request = new Request(call(), { body: start + JSON.stringify([{ ...one, id: 1 }, { ...one, id: 2 }]).slice(1) });
+    await (await apiHandler.fetch(request, env(), execCtx())).text();
+    expect(depsCalls.map((c) => c[3])).toEqual([{ reconcile: false }]);
+    if (start === "[") expect(toolCalls).toHaveLength(2);
   });
 });
 

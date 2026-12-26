@@ -38,10 +38,31 @@ export function storeFor(cfg: WorkerConfig): GitHubStore {
   return cachedStore.store;
 }
 
+/** Whether the body is a JSON-RPC batch: its first character that is not white space is "[". Leaves the request unread. */
+async function isBatch(request: Request): Promise<boolean> {
+  const body = request.clone().body as ReadableStream<Uint8Array> | null;
+  if (!body) return false;
+  const reader = body.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return false;
+      const text = value.trimStart();
+      if (text !== "") return text.startsWith("[");
+    }
+  } catch {
+    return false; // a body that cannot be read is the handler's to refuse
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
 /** One MCP request for a caller whose token, allowlist entry and scope have been checked. */
-export function serveMcp(request: Request, env: Env, ctx: ExecutionContext, cfg: WorkerConfig, props: Props, where: "engine" | "worker"): Promise<Response> {
+export async function serveMcp(request: Request, env: Env, ctx: ExecutionContext, cfg: WorkerConfig, props: Props, where: "engine" | "worker"): Promise<Response> {
   const store = storeFor(cfg);
-  const retrieval = retrievalDepsFromEnv(env, store, ctx);
+  // A batch may hold a write after a search. Should Cloudflare count a reconcile's calls as external ones, of which the
+  // free plan allows 50, that write could fail. A later search starts the reconcile.
+  const retrieval = retrievalDepsFromEnv(env, store, ctx, { reconcile: !(await isBatch(request)) });
   const { files, problem: filesProblem } = fileDepsFromEnv(env, cfg.resource, props.githubId);
   const toolContext: ToolContext = {
     store,
