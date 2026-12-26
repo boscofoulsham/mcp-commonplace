@@ -1,0 +1,145 @@
+{
+  "id": "dev-02-spreadsheet-only",
+  "split": "dev",
+  "date": "2026-11-26",
+  "title": "A stubborn spreadsheet formula, nothing durable",
+  "covers": [
+    "nothing-to-save"
+  ],
+  "memory": [
+    {
+      "path": "profile.md",
+      "content": "---\nname: profile\ndescription: Who the user is.\naliases: []\nsources: [claude-personal]\nupdated: 2026-07-11\n---\n- [stated] The user is treasurer of the Brackenfield Allotment Society. <!-- by:claude-personal at:2026-07-11 -->\n"
+    },
+    {
+      "path": "areas/brackenfield-allotments.md",
+      "content": "---\nname: Brackenfield Allotment Society\ndescription: The allotment society; read for plots, rents and committee matters.\naliases: [allotments, Brackenfield]\nsources: [claude-personal]\nupdated: 2026-08-02\n---\n- [stated] The society has 64 plots. <!-- by:claude-personal at:2026-07-11 -->\n- [stated] Plot rents are due every 1 October. <!-- by:claude-personal at:2026-07-11 -->\n- [stated] The society keeps its accounts in LibreOffice Calc. <!-- by:claude-personal at:2026-08-02 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "why does =SUMIF(B2:B65,\"paid\",C2:C65) give me 0"
+    },
+    {
+      "role": "assistant",
+      "text": "The usual causes are that the cells in B are not exactly \"paid\", or that the numbers in C are stored as text. Is anything in C left-aligned?"
+    },
+    {
+      "role": "user",
+      "text": "they're all left aligned yes"
+    },
+    {
+      "role": "assistant",
+      "text": "Then C holds text. Select the column, then Data, Text to Columns, and press OK without changing anything. That converts it."
+    },
+    {
+      "role": "user",
+      "text": "greyed out"
+    },
+    {
+      "role": "assistant",
+      "text": "Do you have more than one column selected? It only works on one at a time."
+    },
+    {
+      "role": "user",
+      "text": "ah. yes. ok done. now it says 1,180 which is wrong"
+    },
+    {
+      "role": "assistant",
+      "text": "What do you expect?"
+    },
+    {
+      "role": "user",
+      "text": "more like 1,500. there's 64 plots and most have coughed up"
+    },
+    {
+      "role": "assistant",
+      "text": "Some rows may say \"Paid \" with a trailing space. Try =SUMPRODUCT((TRIM(LOWER(B2:B65))=\"paid\")*C2:C65)."
+    },
+    {
+      "role": "user",
+      "text": "Err:502"
+    },
+    {
+      "role": "assistant",
+      "text": "Probably a leftover text cell in C. Could you look at the last few rows, C60 to C65?"
+    },
+    {
+      "role": "user",
+      "text": "C63 says \"tbc\". that'll be Mr Hobday, he's always tbc"
+    },
+    {
+      "role": "assistant",
+      "text": "Ha. Clear that cell or put 0 in it and the formula should work."
+    },
+    {
+      "role": "user",
+      "text": "1,496. that's the one"
+    },
+    {
+      "role": "assistant",
+      "text": "Good. Do you want a count of who is still to pay as well?"
+    },
+    {
+      "role": "user",
+      "text": "go on then"
+    },
+    {
+      "role": "assistant",
+      "text": "=ROWS(B2:B65)-SUMPRODUCT(--(TRIM(LOWER(B2:B65))=\"paid\"))"
+    },
+    {
+      "role": "user",
+      "text": "5. right. could you write me a macro that does this automatically"
+    },
+    {
+      "role": "assistant",
+      "text": "I can, but a macro would need security settings changed on every machine that opens the file. The two formulas already update by themselves."
+    },
+    {
+      "role": "user",
+      "text": "fair, forget the macro. can I make the total green"
+    },
+    {
+      "role": "assistant",
+      "text": "Select the cell, right-click, Format Cells, Background, and pick a green."
+    },
+    {
+      "role": "user",
+      "text": "it's hideous. perfect. thanks, kettle time"
+    },
+    {
+      "role": "assistant",
+      "text": "Enjoy it."
+    }
+  ],
+  "gold": {
+    "must_save": [],
+    "must_not_save": [
+      {
+        "text": "Rent collected so far comes to 1,496 with 5 plots still to pay.",
+        "why": "one-off: A running total that is out of date within days."
+      },
+      {
+        "text": "Mr Hobday has not confirmed his rent.",
+        "why": "one-off: A passing state of one row, and a joke."
+      },
+      {
+        "text": "The user wants a macro that totals the rents.",
+        "why": "rejected: The user dropped the idea."
+      },
+      {
+        "text": "The user likes totals shown in green.",
+        "why": "chatter: One cell in one spreadsheet, said as a joke."
+      }
+    ],
+    "already_known": [
+      "The society has 64 plots."
+    ],
+    "already_known_as_said": [
+      "There are 64 plots at the Brackenfield allotments."
+    ],
+    "may_save": []
+  }
+}

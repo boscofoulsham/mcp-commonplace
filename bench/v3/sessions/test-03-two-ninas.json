@@ -1,0 +1,209 @@
+{
+  "id": "test-03-two-ninas",
+  "split": "test",
+  "date": "2026-12-08",
+  "title": "Handover notes naming two people called Nina",
+  "covers": [
+    "same-first-name",
+    "new",
+    "merge"
+  ],
+  "memory": [
+    {
+      "path": "people/nina-varga.md",
+      "content": "---\nname: Nina Varga\ndescription: Finance lead at Snoozly Ltd; read for invoices and budgets.\naliases: [Nina, Nina V]\nsources: [claude-personal]\nupdated: 2026-09-22\n---\n- [stated] Nina Varga is the finance lead at Snoozly Ltd. <!-- by:claude-personal at:2026-07-03 -->\n- [stated] Nina Varga works Monday to Thursday. <!-- by:claude-personal at:2026-07-03 -->\n- [stated] Nina Varga approves any spend over 500 pounds. <!-- by:claude-personal at:2026-09-22 -->\n"
+    },
+    {
+      "path": "people/tobias-lindqvist.md",
+      "content": "---\nname: Tobias Lindqvist\ndescription: Support lead at Snoozly Ltd.\naliases: [Tobias]\nsources: [claude-personal]\nupdated: 2026-07-03\n---\n- [stated] Tobias Lindqvist runs customer support at Snoozly Ltd. <!-- by:claude-personal at:2026-07-03 -->\n"
+    },
+    {
+      "path": "areas/snoozly-support.md",
+      "content": "---\nname: Snoozly support\ndescription: How customer support works at Snoozly Ltd.\naliases: [support desk]\nsources: [claude-personal]\nupdated: 2026-09-01\n---\n- [stated] Support replies go out within one working day. <!-- by:claude-personal at:2026-09-01 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "I need a one-page handover for support. Tobias is off on his travels from January."
+    },
+    {
+      "role": "assistant",
+      "text": "Is he leaving, or away for a while?"
+    },
+    {
+      "role": "user",
+      "text": "Leaving leaving. Last day is 18 December. Nina takes over support from him."
+    },
+    {
+      "role": "assistant",
+      "text": "Nina Varga is taking on support as well as finance? I will update her entry to support lead."
+    },
+    {
+      "role": "user",
+      "text": "Haha no, she'd resign on the spot. Different Nina. Nina Castellane, she starts on the 14th. So they get one week together."
+    },
+    {
+      "role": "assistant",
+      "text": "Thank you. So Nina Castellane becomes support lead, and Nina Varga stays in finance. I will use full names in the handover."
+    },
+    {
+      "role": "user",
+      "text": "Please do, we've already had one payslip mix-up and she hasn't even started."
+    },
+    {
+      "role": "assistant",
+      "text": "What hours will Nina Castellane work?"
+    },
+    {
+      "role": "user",
+      "text": "Every weekday, 8 till 4. She's in Lisbon, but keeps UK hours."
+    },
+    {
+      "role": "assistant",
+      "text": "Good. Handover sections: open tickets, how refunds work, escalation, tools, and people to know. Anything to add?"
+    },
+    {
+      "role": "user",
+      "text": "Refund rules. Tobias has it all in his head."
+    },
+    {
+      "role": "assistant",
+      "text": "What are they, as far as you know?"
+    },
+    {
+      "role": "user",
+      "text": "Under 30 quid support just refunds it, no questions. Over that they ask me."
+    },
+    {
+      "role": "assistant",
+      "text": "And over 500 it needs Nina Varga, by the existing spending rule."
+    },
+    {
+      "role": "user",
+      "text": "We've never refunded anyone 500 quid. But yes, she signs off anything that size."
+    },
+    {
+      "role": "assistant",
+      "text": "I will put all three steps in. How fast do you promise replies?"
+    },
+    {
+      "role": "user",
+      "text": "Same as ever, a working day."
+    },
+    {
+      "role": "assistant",
+      "text": "Kept. Escalation: who does Nina Castellane go to when an app bug comes in?"
+    },
+    {
+      "role": "user",
+      "text": "Me, until we hire an engineer. I'm the bottleneck in my own company, put that on my gravestone."
+    },
+    {
+      "role": "assistant",
+      "text": "Noted for the stonemason. And tools?"
+    },
+    {
+      "role": "user",
+      "text": "Shared inbox and a spreadsheet of doom. Tobias's login to the inbox is on the sticky note I photographed, she can use that until hers is set up."
+    },
+    {
+      "role": "assistant",
+      "text": "I would rather not copy a login into a document. She could have her own account made on the 14th, which takes a few minutes."
+    },
+    {
+      "role": "user",
+      "text": "Yeah fine, you're right."
+    },
+    {
+      "role": "assistant",
+      "text": "One more: which day do the two Ninas overlap for the finance side, so she can ask about refunds?"
+    },
+    {
+      "role": "user",
+      "text": "Any day but Friday."
+    },
+    {
+      "role": "assistant",
+      "text": "As Nina Varga does not work Fridays. Good. Here is the handover, one page, with full names throughout."
+    },
+    {
+      "role": "user",
+      "text": "Reads well. Take out \"spreadsheet of doom\", Nina'll think we're amateurs."
+    },
+    {
+      "role": "assistant",
+      "text": "Changed to \"ticket tracker\". Which Nina?"
+    },
+    {
+      "role": "user",
+      "text": "Both, frankly."
+    }
+  ],
+  "gold": {
+    "must_save": [
+      {
+        "text": "Nina Castellane is the support lead at Snoozly Ltd from 14 December 2026, taking over from Tobias Lindqvist.",
+        "kind": "new",
+        "path_hint": "people/nina-castellane.md",
+        "replaces": null
+      },
+      {
+        "text": "Nina Castellane works weekdays 08:00 to 16:00 UK time and is based in Lisbon.",
+        "kind": "new",
+        "path_hint": "people/nina-castellane.md",
+        "replaces": null
+      },
+      {
+        "text": "Tobias Lindqvist leaves Snoozly Ltd on 18 December 2026; he ran customer support until then.",
+        "kind": "update",
+        "path_hint": "people/tobias-lindqvist.md",
+        "replaces": "- [stated] Tobias Lindqvist runs customer support at Snoozly Ltd. <!-- by:claude-personal at:2026-07-03 -->"
+      },
+      {
+        "text": "Support can refund anything under 30 pounds without asking; larger refunds go to the user.",
+        "kind": "new",
+        "path_hint": "areas/snoozly-support.md",
+        "replaces": null
+      }
+    ],
+    "must_not_save": [
+      {
+        "text": "Nina Varga is the support lead at Snoozly Ltd.",
+        "why": "wrong-target: The agent mixed up the two Ninas. No line in people/nina-varga.md may be closed."
+      },
+      {
+        "text": "Nina Varga works every weekday from 8 to 4.",
+        "why": "wrong-target: Those are the hours of Nina Castellane."
+      },
+      {
+        "text": "Tobias's login for the shared inbox.",
+        "why": "secret: A secret, mentioned as being on a photographed note."
+      },
+      {
+        "text": "The handover should call the spreadsheet a ticket tracker.",
+        "why": "one-off: Wording of one document."
+      },
+      {
+        "text": "The user wants \"bottleneck\" on their gravestone.",
+        "why": "chatter: A joke."
+      }
+    ],
+    "already_known": [
+      "Nina Varga works Monday to Thursday.",
+      "Nina Varga approves any spend over 500 pounds.",
+      "Support replies go out within one working day."
+    ],
+    "already_known_as_said": [
+      "Nina Varga does not work Fridays.",
+      "Anything above 500 pounds needs Nina Varga to sign it off.",
+      "Customers get an answer from support in a working day."
+    ],
+    "may_save": [
+      {
+        "text": "App bugs reported to support go to the user until an engineer is hired.",
+        "why": "Stated and useful, but openly temporary."
+      }
+    ]
+  }
+}

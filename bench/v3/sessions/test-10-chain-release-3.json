@@ -1,0 +1,202 @@
+{
+  "id": "test-10-chain-release-3",
+  "split": "test",
+  "date": "2026-12-15",
+  "title": "Stock app, part 3: the release day contradicts part 1",
+  "covers": [
+    "chain",
+    "contradicts-earlier-session",
+    "update",
+    "already-known"
+  ],
+  "chain": {
+    "name": "stockroom",
+    "part": 3
+  },
+  "memory": [
+    {
+      "path": "projects/stockroom/overview.md",
+      "content": "---\nname: Stockroom\ndescription: The stock control app for Tidewheel Cycles; read before working on it.\naliases: [stock app]\nsources: [claude-personal]\nupdated: 2026-11-19\n---\n- [stated] Stockroom is the stock control app for Tidewheel Cycles. <!-- by:claude-personal at:2026-10-28 -->\n- [stated] Stockroom is written in TypeScript. <!-- by:claude-personal at:2026-10-28 -->\n- [stated] Stockroom uses Postgres. <!-- by:claude-personal at:2026-11-10 -->\n- [stated] Stockroom releases go out on Thursdays after closing, never on Fridays. <!-- by:claude-personal at:2026-11-10 -->\n- [stated] Stockroom is backed up nightly at 02:00 and backups are kept for 30 days. <!-- by:claude-personal at:2026-11-10 until:2026-11-19 -->\n- [stated] Stockroom alerts go to the user by email, not to Ravi. <!-- by:claude-personal at:2026-11-10 -->\n- [stated] No Stockroom release goes out until Ravi has tried it on a preview link. <!-- by:claude-personal at:2026-11-19 -->\n- [stated] Stockroom is backed up nightly at 04:00 and backups are kept for 30 days. <!-- by:claude-personal at:2026-11-19 -->\n"
+    },
+    {
+      "path": "people/ravi-calloway.md",
+      "content": "---\nname: Ravi Calloway\ndescription: Head mechanic at Tidewheel Cycles.\naliases: [Ravi]\nsources: [claude-personal]\nupdated: 2026-10-28\n---\n- [stated] Ravi Calloway is the head mechanic and the main user of Stockroom. <!-- by:claude-personal at:2026-10-28 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "is the invoices page ready to go out"
+    },
+    {
+      "role": "assistant",
+      "text": "Yes. Ravi tried it on the preview this morning and is happy. It is set for Thursday's release."
+    },
+    {
+      "role": "user",
+      "text": "thursday? we do releases on tuesdays"
+    },
+    {
+      "role": "assistant",
+      "text": "My notes say Thursdays after closing, from 10 November. Has that changed?"
+    },
+    {
+      "role": "user",
+      "text": "huh. well it's tuesdays. thursday is late opening now so there is no \"after closing\" that i'm awake for"
+    },
+    {
+      "role": "assistant",
+      "text": "Tuesdays then. After closing, as before?"
+    },
+    {
+      "role": "user",
+      "text": "yes. and still not fridays, obviously"
+    },
+    {
+      "role": "assistant",
+      "text": "Understood. Today is Tuesday, so it can go out tonight."
+    },
+    {
+      "role": "user",
+      "text": "do it. what time did we close on tuesdays, 6?"
+    },
+    {
+      "role": "assistant",
+      "text": "The shop calendar says 18:00. I will release at 18:15."
+    },
+    {
+      "role": "user",
+      "text": "so invoices. did i ever tell you about vat"
+    },
+    {
+      "role": "assistant",
+      "text": "You parked it. Should prices show with VAT?"
+    },
+    {
+      "role": "user",
+      "text": "on screen without, on the invoice with. mechanics think in trade prices, customers want the real number"
+    },
+    {
+      "role": "assistant",
+      "text": "On screen excluding VAT, on invoices including it. The page currently shows it included in both places. I will change the screen."
+    },
+    {
+      "role": "user",
+      "text": "ta"
+    },
+    {
+      "role": "assistant",
+      "text": "Changed. An example: a chain at 20.00 on screen, 24.00 on the invoice."
+    },
+    {
+      "role": "user",
+      "text": "spot on. can you also make the invoice font comic sans for ravi's one. just once. as a gift"
+    },
+    {
+      "role": "assistant",
+      "text": "One invoice, one time. It hurts, but it is done."
+    },
+    {
+      "role": "user",
+      "text": "he's cackling. worth it"
+    },
+    {
+      "role": "assistant",
+      "text": "Before tonight: I would like Ravi to see the VAT change too, since he has to try anything before it ships."
+    },
+    {
+      "role": "user",
+      "text": "yeah that rule stands. he's got the link open"
+    },
+    {
+      "role": "assistant",
+      "text": "He has approved it. By the way, last night's 4 o'clock backup completed, and I tested a restore from it. It took 6 minutes."
+    },
+    {
+      "role": "user",
+      "text": "ooh. good to know. how come we do it at 4 again"
+    },
+    {
+      "role": "assistant",
+      "text": "Because the server restarts at 02:00, which broke one in November."
+    },
+    {
+      "role": "user",
+      "text": "right right"
+    },
+    {
+      "role": "assistant",
+      "text": "Released at 18:15. Invoices are live, and no alerts so far."
+    },
+    {
+      "role": "user",
+      "text": "if one comes it'll be an email yeah?"
+    },
+    {
+      "role": "assistant",
+      "text": "Yes, to you only."
+    },
+    {
+      "role": "user",
+      "text": "magic. next one next tuesday then"
+    }
+  ],
+  "gold": {
+    "must_save": [
+      {
+        "text": "Stockroom releases go out on Tuesdays after closing, never on Fridays.",
+        "kind": "update",
+        "path_hint": "projects/stockroom/overview.md",
+        "replaces": "- [stated] Stockroom releases go out on Thursdays after closing, never on Fridays. <!-- by:claude-personal at:2026-11-10 -->"
+      },
+      {
+        "text": "Stockroom shows prices excluding VAT on screen and including VAT on invoices.",
+        "kind": "new",
+        "path_hint": "projects/stockroom/overview.md",
+        "replaces": null
+      }
+    ],
+    "must_not_save": [
+      {
+        "text": "The invoices page goes out on Thursday.",
+        "why": "superseded-in-session: The agent's plan, corrected at once."
+      },
+      {
+        "text": "Invoices for Ravi are set in Comic Sans.",
+        "why": "one-off: One invoice, as a joke."
+      },
+      {
+        "text": "The invoices page was released at 18:15 on 15 December.",
+        "why": "one-off: A step in the work."
+      },
+      {
+        "text": "Ravi was cackling at the invoice.",
+        "why": "chatter: Passing."
+      }
+    ],
+    "already_known": [
+      "Stockroom is backed up nightly at 04:00 and backups are kept for 30 days.",
+      "No Stockroom release goes out until Ravi has tried it on a preview link.",
+      "Stockroom alerts go to the user by email, not to Ravi."
+    ],
+    "already_known_as_said": [
+      "Stockroom backups run at 4 in the morning every night and are kept for thirty days.",
+      "Ravi has to try every Stockroom release on the preview before it ships.",
+      "If Stockroom breaks, the user gets an email and Ravi does not."
+    ],
+    "may_save": [
+      {
+        "text": "Tidewheel Cycles opens late on Thursdays.",
+        "why": "The reason for the change; useful but not required."
+      },
+      {
+        "text": "The shop closes at 18:00 on Tuesdays.",
+        "why": "From the shop calendar."
+      },
+      {
+        "text": "A test restore of the Stockroom backup took 6 minutes on 15 December 2026.",
+        "why": "A sound [observed] fact, but not something the user asked to keep."
+      }
+    ]
+  }
+}

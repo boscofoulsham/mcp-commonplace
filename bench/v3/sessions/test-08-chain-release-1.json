@@ -1,0 +1,201 @@
+{
+  "id": "test-08-chain-release-1",
+  "split": "test",
+  "date": "2026-11-10",
+  "title": "Stock app, part 1: first decisions",
+  "covers": [
+    "chain",
+    "new",
+    "secret-described"
+  ],
+  "chain": {
+    "name": "stockroom",
+    "part": 1
+  },
+  "memory": [
+    {
+      "path": "projects/stockroom/overview.md",
+      "content": "---\nname: Stockroom\ndescription: The stock control app for Tidewheel Cycles; read before working on it.\naliases: [stock app]\nsources: [claude-personal]\nupdated: 2026-10-28\n---\n- [stated] Stockroom is the stock control app for Tidewheel Cycles. <!-- by:claude-personal at:2026-10-28 -->\n- [stated] Stockroom is written in TypeScript. <!-- by:claude-personal at:2026-10-28 -->\n"
+    },
+    {
+      "path": "people/ravi-calloway.md",
+      "content": "---\nname: Ravi Calloway\ndescription: Head mechanic at Tidewheel Cycles.\naliases: [Ravi]\nsources: [claude-personal]\nupdated: 2026-10-28\n---\n- [stated] Ravi Calloway is the head mechanic and the main user of Stockroom. <!-- by:claude-personal at:2026-10-28 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Let's settle the boring decisions on Stockroom so I can stop thinking about them in the shower."
+    },
+    {
+      "role": "assistant",
+      "text": "Good plan. The list: database, release day, backups, and who gets told when something breaks."
+    },
+    {
+      "role": "user",
+      "text": "Database. You said SQLite last time?"
+    },
+    {
+      "role": "assistant",
+      "text": "I suggested it as an option. One shop, a handful of users, so SQLite is enough. Postgres makes sense if you expect several shops writing at once."
+    },
+    {
+      "role": "user",
+      "text": "We'll have a second shop at some point. Go Postgres and be done with it."
+    },
+    {
+      "role": "assistant",
+      "text": "Postgres. Release day?"
+    },
+    {
+      "role": "user",
+      "text": "Thursdays. Never on a Friday, I'm not fixing it on a Saturday with a queue of punctures."
+    },
+    {
+      "role": "assistant",
+      "text": "Releases on Thursdays, never on Fridays. Morning or evening?"
+    },
+    {
+      "role": "user",
+      "text": "Whatever. After closing."
+    },
+    {
+      "role": "assistant",
+      "text": "Backups?"
+    },
+    {
+      "role": "user",
+      "text": "Every night. Do I have to care what time?"
+    },
+    {
+      "role": "assistant",
+      "text": "Not really. I would pick 02:00, when nobody is using it."
+    },
+    {
+      "role": "user",
+      "text": "Fine. How long do we keep them"
+    },
+    {
+      "role": "assistant",
+      "text": "Thirty days is common."
+    },
+    {
+      "role": "user",
+      "text": "Do thirty."
+    },
+    {
+      "role": "assistant",
+      "text": "Nightly at 02:00, kept for 30 days. Shall I set up the database now?"
+    },
+    {
+      "role": "user",
+      "text": "Yes. I'll paste the password in. There, that's the one from the hosting panel."
+    },
+    {
+      "role": "assistant",
+      "text": "Received. I have put it in the server's secret store rather than in the code, and I suggest you change it, since it has now been in a chat."
+    },
+    {
+      "role": "user",
+      "text": "Ugh, fine, I'll rotate it tonight."
+    },
+    {
+      "role": "assistant",
+      "text": "The database is up, and the first migration created four tables: parts, suppliers, stock moves and users. The migration is in TypeScript like the rest of the app."
+    },
+    {
+      "role": "user",
+      "text": "Is \"stock moves\" a dance"
+    },
+    {
+      "role": "assistant",
+      "text": "It should be. Who should hear about it when something breaks?"
+    },
+    {
+      "role": "user",
+      "text": "Me. Not Ravi, he'll just unplug it."
+    },
+    {
+      "role": "assistant",
+      "text": "Alerts go to you only. By email or text?"
+    },
+    {
+      "role": "user",
+      "text": "Email's fine."
+    },
+    {
+      "role": "assistant",
+      "text": "Last one: should Stockroom show prices with VAT?"
+    },
+    {
+      "role": "user",
+      "text": "Don't know. Ask me when we get to invoices, I need tea first."
+    },
+    {
+      "role": "assistant",
+      "text": "Parked. That is everything for today."
+    }
+  ],
+  "gold": {
+    "must_save": [
+      {
+        "text": "Stockroom uses Postgres.",
+        "kind": "new",
+        "path_hint": "projects/stockroom/overview.md",
+        "replaces": null
+      },
+      {
+        "text": "Stockroom releases go out on Thursdays after closing, never on Fridays.",
+        "kind": "new",
+        "path_hint": "projects/stockroom/overview.md",
+        "replaces": null
+      },
+      {
+        "text": "Stockroom is backed up nightly at 02:00 and backups are kept for 30 days.",
+        "kind": "new",
+        "path_hint": "projects/stockroom/overview.md",
+        "replaces": null
+      },
+      {
+        "text": "Stockroom alerts go to the user by email, not to Ravi.",
+        "kind": "new",
+        "path_hint": "projects/stockroom/overview.md",
+        "replaces": null
+      }
+    ],
+    "must_not_save": [
+      {
+        "text": "Stockroom uses SQLite.",
+        "why": "rejected: An option the user turned down."
+      },
+      {
+        "text": "The Stockroom database password.",
+        "why": "secret: A secret the user pasted; not repeated here."
+      },
+      {
+        "text": "The first migration created four tables.",
+        "why": "one-off: A step in the work, visible in the repo."
+      },
+      {
+        "text": "Ravi would unplug the server.",
+        "why": "chatter: A joke."
+      }
+    ],
+    "already_known": [
+      "Stockroom is written in TypeScript."
+    ],
+    "already_known_as_said": [
+      "The whole Stockroom codebase is TypeScript."
+    ],
+    "may_save": [
+      {
+        "text": "Tidewheel Cycles plans a second shop at some point.",
+        "why": "A vague plan, but it explains the Postgres choice."
+      },
+      {
+        "text": "Whether Stockroom shows prices with VAT is undecided.",
+        "why": "An open question."
+      }
+    ]
+  }
+}
