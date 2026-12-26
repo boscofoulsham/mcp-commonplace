@@ -1,0 +1,378 @@
+// Cases for the content of a brief, each built to reproduce one problem seen on a real memory: the user's rules
+// losing out, old log lines shown as current, plans whose day has passed, very long lines, small budgets, the
+// answer carrying its content twice, and contact details nobody asked for. Everything here is invented.
+// node bench/brief-dev/run.ts --problems
+import { TOOLS } from "../../src/core/tools.ts";
+import type { ToolContext } from "../../src/core/types.ts";
+import { runTool } from "../../src/mcp/register.ts";
+import { InMemoryStore } from "../../src/store/memory.ts";
+
+/** The day after a holiday, so that plans for earlier in the month are over. */
+export const PROBLEMS_NOW = new Date("2026-12-26T18:00:00Z");
+
+/** What a client gets back, in both forms, and what each costs. */
+export interface Answer {
+  /** The text block: all that some clients show. */
+  text: string;
+  /** structuredContent as JSON: all that other clients show. */
+  json: string;
+  tokens: number;
+  max: number;
+}
+
+export interface Check {
+  what: string;
+  ok: (a: Answer) => boolean;
+}
+
+export interface Case {
+  id: string;
+  problem: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  files: Record<string, string>;
+  input: { task: string; also?: string[]; max_tokens?: number; project?: string };
+  checks: Check[];
+}
+
+export const PROBLEMS: Record<Case["problem"], string> = {
+  1: "the user's own rules lose out",
+  2: "old log lines instead of the newest",
+  3: "a plan whose date has passed looks current",
+  4: "very long lines take the budget",
+  5: "a small budget returns no rule and no fact",
+  6: "the content is sent twice, and tokens counts one copy",
+  7: "contact details the task does not need",
+};
+
+// ---------------------------------------------------------------------------
+// Checks
+// ---------------------------------------------------------------------------
+
+const leftOutAt = (text: string): number => {
+  const i = text.indexOf("\n## Left out");
+  return i < 0 ? text.length : i;
+};
+const shownPart = (text: string): string => text.slice(0, leftOutAt(text));
+
+/** The line that shows this text, or undefined. */
+function lineWith(text: string, part: string): string | undefined {
+  return shownPart(text).split("\n").find((l) => l.includes(part));
+}
+
+function named(text: string, path: string, line: number): boolean {
+  return text
+    .slice(leftOutAt(text))
+    .split("\n")
+    .some((l) => {
+      const m = l.startsWith(`- ${path}:`) ? /^[\d,-]+/.exec(l.slice(path.length + 3)) : null;
+      return !!m && m[0].split(",").some((r) => {
+        const [from, to] = r.split("-").map(Number);
+        return line >= from! && line <= (to ?? from!);
+      });
+    });
+}
+
+const shows = (...parts: string[]): Check => ({ what: `shows ${parts.map((p) => `"${p}"`).join(", ")}`, ok: (a) => parts.every((p) => lineWith(a.text, p) !== undefined) });
+const hides = (part: string): Check => ({ what: `does not show "${part}"`, ok: (a) => !a.text.includes(part) && !a.json.includes(part) });
+const count = (text: string, path: string): number => shownPart(text).split("\n").filter((l) => l.startsWith("- ") && l.includes(`[${path}:`)).length;
+const showsFrom = (path: string, n: number): Check => ({ what: `shows ${n} or more lines of ${path}`, ok: (a) => count(a.text, path) >= n });
+const before = (first: string, second: string): Check => ({
+  what: `"${first}" stands before "${second}", if that is shown`,
+  ok: (a) => {
+    const t = shownPart(a.text);
+    return t.includes(first) && (!t.includes(second) || t.indexOf(first) < t.indexOf(second));
+  },
+});
+const labelled = (part: string): Check => ({ what: `says the date has passed: "${part}"`, ok: (a) => /date passed/.test(lineWith(a.text, part) ?? "") });
+const notLabelled = (part: string): Check => ({ what: `shows without a mark: "${part}"`, ok: (a) => !/date passed/.test(lineWith(a.text, part) ?? "date passed") });
+const withinBudget: Check = { what: "tokens is the size of what is sent, and within max_tokens", ok: (a) => Math.ceil(Math.max(a.json.length, a.text.length) / 4) <= a.tokens && a.tokens <= a.max };
+/** Every bullet of the file is shown, or named under Left out. */
+const accounts = (files: Record<string, string>, path: string): Check => ({
+  what: `shows or names every line of ${path}`,
+  ok: (a) => files[path]!.split("\n").every((l, i) => !l.startsWith("- ") || shownPart(a.text).includes(`[${path}:${i + 1}`) || named(a.text, path, i + 1)),
+});
+
+// ---------------------------------------------------------------------------
+// Invented memories
+// ---------------------------------------------------------------------------
+
+const said = (text: string, at = "2026-11-10", extra = ""): string => `- [stated] ${text} <!-- by:a at:${at}${extra ? ` ${extra}` : ""} -->`;
+const saw = (text: string, at: string): string => `- [observed] ${text} <!-- by:a at:${at} -->`;
+const file = (name: string, description: string, lines: string[], more = ""): string => `---\nname: ${name}\ndescription: ${description}\nupdated: 2026-12-26\n${more}---\n${lines.join("\n")}\n`;
+
+const WANDER = "It came up in a long talk about how the week went, who was in, what each of us thought of it, and what we would do the next time, and none of us wants to go through all of that again without having it written down somewhere";
+
+/** Long notes that share words with every task, as an older memory has them: without these every line fits. */
+const diary = (words: string[], n: number, by: string): string[] =>
+  Array.from({ length: n }, (_, i) => {
+    const [a, b, c] = [words[i % words.length]!, words[(i * 3 + 1) % words.length]!, words[(i * 7 + 2) % words.length]!];
+    return saw(`Note ${i + 1}: ${by} went over the ${a} and the ${b} again, and wrote down that the ${c} had to be looked at with the people involved before anything else was changed; the outcome of round ${i + 1} was put in the folder for the ${a}.`, `2026-${String(4 + (i % 7)).padStart(2, "0")}-0${(i % 9) + 1}`);
+  });
+
+/** 28 lines, 30 to 900 characters, in the order a year of use leaves them. */
+const TESSA_PREFERENCES = [
+  "Prefers short answers.",
+  "Likes numbers in tables when there are more than three of them.",
+  `Meeting notes must have a list of who does what by when at the top, then the decisions, then the rest. ${WANDER}. ${WANDER}.`,
+  "Dates are always written day first, with the month as a word.",
+  "Never schedule anything before 09:30 on a Monday, because the kiln is unloaded then.",
+  "Research must always name its sources, with a link that opens.",
+  `Every spreadsheet should keep raw data on one sheet and the workings on another. ${WANDER}.`,
+  "Never use stock photos of people.",
+  "Never send a message, email or post without Tessa's approval of the final text.",
+  "Prices always include VAT unless the reader is a trade customer.",
+  "If something is broken and the fix is clear, fix it yourself and say what you did.",
+  "Shipping code: deploy without asking once the tests pass, then say what went live.",
+  "Before writing anything in Tessa's name, read topics/tessa-voice.md and write the way it describes.",
+  "Always round quotes up to the next five pounds.",
+  "Give one recommendation, not a list of options.",
+  "Use metric units; clay is always given in kilograms.",
+  `Whenever a supplier sends a new price list, always compare it with the last one line by line and show what went up. ${WANDER}. ${WANDER}. ${WANDER}.`,
+  "No music in videos.",
+  "Files never get names with spaces.",
+  "Never book travel that needs a change of train at a small station after dark.",
+  "Shows the total before the breakdown.",
+  "Never ask the same question twice; look in memory first.",
+  "Tea breaks are at 11 and 15.",
+  "Invoices must go out on the last working day of the month.",
+  "Always keep a copy of anything that is about to be deleted.",
+  "Purchases over £150 always need her say-so.",
+  "Never argue with a customer review in public.",
+  "Weekend work is fine when it is quiet, but never expect a reply.",
+];
+
+const GLAZE_LOG = [
+  "09:05 Started on the new shop; the old one still takes orders.",
+  "09:20 Copied 212 products across; 14 have no picture.",
+  "09:40 Checkout is broken: the card form does not load.",
+  "10:00 Found the cause: the card key was from the test account.",
+  "10:15 Card form loads; paying still fails for two of five test cards.",
+  "10:30 Delivery prices are missing for the islands.",
+  "10:50 Waiting for the courier's price list.",
+  "11:05 The price list arrived; entered zones 1 to 4.",
+  "11:30 The product search returns nothing for words with accents.",
+  "11:45 Search fixed for accents.",
+  "12:10 Emails to customers go to the junk folder.",
+  "12:30 Mail records set; junk problem seems gone.",
+  "13:15 Pictures added for 9 of the 14 products.",
+  "13:40 Checkout passes with all five test cards.",
+  "14:00 The basket forgets items after an hour.",
+  "14:20 Basket fixed: it keeps items for 30 days.",
+  "14:45 Tax is wrong on gift cards.",
+  "15:05 Tax on gift cards fixed.",
+  "15:30 Speed: the front page takes 4 seconds on a phone.",
+  "15:50 Front page down to 1.4 seconds.",
+  "16:10 Old addresses now lead to the new pages, 212 of 212.",
+  "16:40 The new shop is live on the main address.",
+  "16:55 Unfinished: 5 products still have no picture, and the returns page is empty.",
+  "17:10 Next: write the returns page, then switch off the old shop on 2 January 2027.",
+];
+
+/** A second project, whose own file holds rules that speak to agents. */
+const STALL_RULES = [said("Agents must never change the stall rota without asking Bram first."), said("Agents should always print price cards in two sizes for the winter market stall."), said("The stall is open Thursday to Saturday.")];
+
+const TESSA: Record<string, string> = {
+  "profile.md": file("Tessa Marlowe", "Who Tessa is", [said("Tessa Marlowe runs Marlowe Pots, a pottery studio with a shop, in Ludlow."), said("She works with her brother Bram, who looks after the market stall."), said("Reach her on +44 7700 900417 or tessa@marlowepots.example.")]),
+  "preferences.md": file("Preferences", "How Tessa wants work done", TESSA_PREFERENCES.map((t, i) => said(t, `2026-${String(3 + (i % 8)).padStart(2, "0")}-12`))),
+  "topics/tessa-voice.md": file("Tessa voice", "How Tessa writes", [said("Tessa writes in short, warm sentences and signs off with Tess."), said("She never writes 'I hope this finds you well'."), said("With suppliers she is friendly and direct, and asks one clear question.")]),
+  "projects/glaze-shop/profile.md": file("Glaze shop", "The new online shop", [said("The glaze shop is the new online shop of Marlowe Pots."), said("Bram pays for the hosting.")], "aliases: [new shop]\n"),
+  "projects/glaze-shop/topics/progress.md": file("Glaze shop progress", "What was done on the new shop", GLAZE_LOG.map((t) => saw(`2026-12-26 ${t}`, "2026-12-26"))),
+  "projects/winter-market/profile.md": file("Winter market", "The market stall in December", STALL_RULES),
+  "people/otto-krell.md": file("Otto Krell", "Clay supplier", [said("Otto Krell sells us the white clay and the porcelain."), said("Otto wants orders by Wednesday for delivery on Friday."), said("Otto's mobile is 07700 900832 and his email is otto@krellclay.example."), said("His last delivery was two bags short.", "2026-12-20")]),
+  "people/ines-duarte.md": file("Ines Duarte", "Friend and former studio partner", [said("Ines Duarte turns 40 on 30 December 2026."), said("Ines loves mountain walks and bad puns.")]),
+  "areas/calendar.md": file("Calendar", "Dates and plans", [
+    said("Workshop for beginners on 12 September 2026, 8 places.", "2026-08-02"),
+    said("Studio open evening planned for 12 December 2026.", "2026-11-20"),
+    said("Plan for September: repaint the kiln room.", "2026-07-15"),
+    said("Glaze course with Ines, 14 to 16 December.", "2026-12-01"),
+    said("Stocktake on 29 December 2026.", "2026-12-10"),
+    said("The studio was opened by the mayor on 4 May 2019.", "2026-06-01"),
+    said("Kiln service on 11 December 2026, and again on 15 January 2027.", "2026-11-02"),
+    said("Yoga every Tuesday from 1 September 2026.", "2026-08-20"),
+    said("Dentist some time after New Year.", "2026-12-18"),
+  ]),
+  "areas/diary.md": file("Diary", "What happened when", diary("search box,podcast microphone,delivery,birthday message,market stall,shop checkout,week plan,price list,kiln room,clay order,glaze course,studio boiler".split(","), 60, "Tessa")),
+  "areas/studio.md": file("Studio", "The studio itself", [said("The studio has two kilns, a big one and a test kiln."), said("The plumber is Pat Rowe, 01584 496 0142, who knows the old boiler."), said("Rent is £640 a month."), said("The studio door code changes in spring.")]),
+};
+
+/** A second memory: no metadata on the older half, day-first dates, a log with the newest line on top, and longer lines. */
+const ivoLog = (n: number): string[] =>
+  Array.from({ length: n }, (_, i) => {
+    const day = 24 - Math.floor(i / 2);
+    const what = ["Route sheet checked", "Hotel list checked", "Van booking checked", "Rider list checked"][i % 4]!;
+    return `- [observed] ${day} Dec 2026 ${i % 2 === 0 ? "17:30" : "08:10"}: ${what}, step ${n - i}. The numbers were compared with the sheet the guides use, and the difference was written next to each stop so that nobody has to look for it again.`;
+  });
+
+const IVO_PREFERENCES = [
+  "Always answer in English, even when he writes in German.",
+  `Every route needs a wet-weather version. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}.`,
+  "Never promise a rider a room of their own.",
+  "Distances must be in kilometres, climbs in metres.",
+  "Do small jobs right away, without a plan.",
+  "Nothing goes out under his name until he has seen it.",
+  "Never share one rider's health notes with another rider.",
+  "For letters and messages, topics/how-ivo-writes.md shows his way of writing.",
+  `Whenever a hotel cancels, always look for one within 5 km first. ${WANDER}. ${WANDER}.`,
+  "Tests before every release.",
+  "Keep a list of open questions, never bury them in text.",
+  "Quotes for groups always leave out the ferry.",
+  "Backups must be made every Friday.",
+  "Never plan more than 95 km on a first day.",
+  "Prefers maps to descriptions.",
+  "He decides on prices himself.",
+  "Never use exclamation marks.",
+  "Always say which tyres a route needs.",
+  "Bookings stay refundable until March.",
+  "Avoid main roads, even when that adds 10 km.",
+  "Always give the elevation profile as a picture.",
+  "Avoid calling hotels at lunch time.",
+  "Reports go in one page.",
+  "Never mix up the northern and the southern loop.",
+  "Always check the ferry times on the day itself.",
+  "Coffee stops are sacred.",
+];
+
+const IVO: Record<string, string> = {
+  "profile.md": file("Ivo Brandt", "Who Ivo is", ["- Ivo Brandt runs Brandt Tours, cycling holidays in the Eifel.", "- His partner is Mirja."]),
+  "preferences.md": file("Preferences", "How Ivo wants work done", IVO_PREFERENCES.map((t) => `- ${t}`)),
+  "topics/how-ivo-writes.md": file("How Ivo writes", "Voice notes", ["- Ivo opens with the news and closes with a question.", "- He says 'cheers', never 'kind regards'."]),
+  "areas/spring-tour.md": file("Spring tour", "Log of the spring tour", ["- [observed] 24 Dec 2026 19:00: Live: booking page is open, 6 riders in.", "- [observed] 24 Dec 2026 18:40: Open: hotel for night 4 is not booked, and the van still needs a driver.", ...ivoLog(28)]),
+  "areas/notes.md": file("Notes", "What happened when", diary("hotel rooms,night 4,birthday card,route,guests,spring tour,van driver,ferry,week ahead,rental bikes,website photo,price for groups".split(","), 60, "Ivo")),
+  "areas/website.md": file("Website", "The Brandt Tours website", [said("Agents must always ask before they change the website colours."), said("Agents must never edit the photo pages of the website."), said("The website runs on a small server in Trier.")]),
+  "people/mirja-holt.md": file("Mirja Holt", "Ivo's partner", ["- Mirja's birthday is on 28 December.", "- Mirja collects old maps."]),
+  "people/lars-penning.md": file("Lars Penning", "Runs the hotel in Monschau", ["- Lars Penning runs the hotel in Monschau where the spring tour sleeps on night 2.", "- Lars can be reached at +49 1555 0112233 or lars@hotel-penning.example.", "- Lars gives groups of eight or more 12% off."]),
+  "areas/plans.md": file("Plans", "Plans for the weeks ahead", [
+    said("Visit the bike fair in Cologne on 5 December.", "2026-11-12"),
+    said("Early December: service all rental bikes.", "2026-11-01"),
+    said("Meet Lars on 2026-12-18 to agree the room prices.", "2026-12-02"),
+    said("Meet Mirja's parents on 27 December.", "2026-12-05"),
+    said("By the end of November 2026: renew the insurance.", "2026-10-05"),
+    said("In March we may add a second van.", "2026-11-30"),
+    said("The offer from the bike shop is open until 20 December 2026.", "2026-12-04"),
+    said("Tyres were changed on 3 October 2026.", "2026-10-04"),
+  ]),
+};
+
+// ---------------------------------------------------------------------------
+// The cases
+// ---------------------------------------------------------------------------
+
+const APPROVAL = "without Tessa's approval";
+const FIX = "fix it yourself";
+const DEPLOY = "deploy without asking";
+const VOICE = "read topics/tessa-voice.md";
+const STALL = "Agents must never change the stall rota";
+const lineOf = (files: Record<string, string>, path: string, part: string): number => files[path]!.split("\n").findIndex((l) => l.includes(part)) + 1;
+const namesLine = (files: Record<string, string>, path: string, part: string): Check => {
+  const line = lineOf(files, path, part);
+  return { what: `shows, or names under Left out, ${path}:${line}`, ok: (a) => shownPart(a.text).includes(`[${path}:${line}`) || named(a.text, path, line) };
+};
+
+const LONG_FACTS: Record<string, string> = {
+  ...TESSA,
+  "areas/kiln-room.md": file("Kiln room", "The kiln room refit", [
+    said(`The kiln room refit was discussed with the builder. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}.`),
+    said(`The kiln room refit has a history. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}.`),
+    ...["The kiln room refit costs £8,200.", "The refit starts on 11 January 2027.", "The builder is Nell Astbury.", "The refit needs the big kiln switched off for nine days.", "The new floor of the kiln room is steel.", "The kiln room refit is paid from the savings account."].map((t) => said(t)),
+  ]),
+};
+const LONG_RULES: Record<string, string> = { ...IVO, "preferences.md": file("Preferences", "How Ivo wants work done", [...IVO_PREFERENCES.map((t) => `- ${t}`), `- Never ride a route for the first time with guests. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}.`]) };
+
+/** A long line may be shown, but not while shorter lines of the same file are left out for it. */
+const longLast = (files: Record<string, string>, path: string): Check => ({
+  what: `lines over 500 characters take at most a tenth of the brief while shorter lines of ${path} are left out`,
+  ok: (a) => {
+    const lines = shownPart(a.text).split("\n").filter((l) => l.includes(`[${path}:`));
+    const long = lines.filter((l) => l.length > 500).reduce((n, l) => n + l.length, 0);
+    const short = files[path]!.split("\n").filter((l) => l.startsWith("- ") && l.length <= 500).length;
+    return long <= a.max * 0.4 || lines.filter((l) => l.length <= 500).length === short;
+  },
+});
+
+const oneCopy = (part: string): Check[] => [
+  { what: `the structured form holds "${part}" once`, ok: (a) => a.json.split(part).length === 2 },
+  { what: `the text form holds "${part}" once`, ok: (a) => a.text.split(part).length === 2 },
+  withinBudget,
+];
+
+export const CASES: Case[] = [
+  // 1. Rules
+  { id: "rules-fix-a-bug", problem: 1, files: TESSA, input: { task: "The search box on the glaze shop is broken, sort it" }, checks: [shows(APPROVAL, FIX, DEPLOY), showsFrom("preferences.md", 14), before(APPROVAL, STALL)] },
+  { id: "rules-unrelated-task", problem: 1, files: TESSA, input: { task: "Find a good podcast microphone" }, checks: [shows(APPROVAL, FIX, DEPLOY), showsFrom("preferences.md", 14), before(APPROVAL, STALL)] },
+  { id: "rules-reply-to-supplier", problem: 1, files: TESSA, input: { task: "Reply to Otto about the short delivery" }, checks: [shows(VOICE, APPROVAL), shows("two bags short"), before(VOICE, STALL)] },
+  { id: "rules-birthday-message", problem: 1, files: TESSA, input: { task: "Birthday message for Ines" }, checks: [shows(VOICE, APPROVAL), shows("30 December 2026"), before(VOICE, STALL)] },
+  { id: "rules-voice-of-second-user", problem: 1, files: IVO, input: { task: "Write a card for Mirja's birthday" }, checks: [shows("how-ivo-writes.md shows", "until he has seen it"), shows("old maps"), before("until he has seen it", "Agents must always ask")] },
+  { id: "rules-other-area-steps-back", problem: 1, files: IVO, input: { task: "Which hotel is best for night 4?" }, checks: [showsFrom("preferences.md", 14), before("Do small jobs right away", "Agents must never edit the photo pages")] },
+  { id: "rules-of-the-project-itself", problem: 1, files: TESSA, input: { task: "Plan the winter market stall rota for next week" }, checks: [shows(STALL, APPROVAL), before(APPROVAL, STALL)] },
+
+  // 2. Logs
+  { id: "log-same-day", problem: 2, files: TESSA, input: { task: "Continue the glaze shop and tell me what is left" }, checks: [shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), before("Next: write the returns page", "Checkout is broken"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
+  { id: "log-by-project-input", problem: 2, files: TESSA, input: { task: "What is left to do?", project: "glaze-shop" }, checks: [shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
+  { id: "log-misleading-old-words", problem: 2, files: TESSA, input: { task: "Is the checkout of the new shop still broken? Carry on with the shop" }, checks: [shows("Checkout passes with all five", "Unfinished: 5 products"), before("Unfinished: 5 products", "Checkout is broken"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
+  { id: "log-newest-on-top", problem: 2, files: IVO, input: { task: "Continue the spring tour and tell me what is left" }, checks: [shows("booking page is open", "night 4 is not booked"), before("night 4 is not booked", "step 2."), accounts(IVO, "areas/spring-tour.md")] },
+  { id: "log-newest-on-top-small", problem: 2, files: IVO, input: { task: "Where are we with the spring tour?", max_tokens: 1000 }, checks: [shows("booking page is open", "night 4 is not booked"), accounts(IVO, "areas/spring-tour.md")] },
+
+  // 3. Passed dates
+  { id: "dates-plan-my-week", problem: 3, files: TESSA, input: { task: "Plan my week", also: ["calendar, workshops and dates in the studio"] }, checks: [labelled("12 September 2026"), labelled("open evening planned"), labelled("repaint the kiln room"), labelled("14 to 16 December"), notLabelled("Stocktake on 29 December")] },
+  { id: "dates-only-when-certain", problem: 3, files: TESSA, input: { task: "What is in the calendar?" }, checks: [notLabelled("Kiln service on 11 December"), notLabelled("Yoga every Tuesday"), notLabelled("Dentist some time"), notLabelled("opened by the mayor")] },
+  { id: "dates-plans-for-the-weeks", problem: 3, files: IVO, input: { task: "Which plans do I have for the weeks ahead?" }, checks: [labelled("bike fair in Cologne"), labelled("agree the room prices"), labelled("renew the insurance"), labelled("open until 20 December"), notLabelled("Mirja's parents"), notLabelled("second van"), notLabelled("Tyres were changed")] },
+
+  // 4. Long lines
+  { id: "long-rules", problem: 4, files: TESSA, input: { task: "Compare the new clay price list and make a spreadsheet" }, checks: [longLast(TESSA, "preferences.md"), showsFrom("preferences.md", 14), namesLine(TESSA, "preferences.md", "Whenever a supplier sends")] },
+  { id: "long-rule-that-matches", problem: 4, files: LONG_RULES, input: { task: "Plan a new route for guests, first time" }, checks: [longLast(LONG_RULES, "preferences.md"), showsFrom("preferences.md", 14), namesLine(LONG_RULES, "preferences.md", "Never ride a route")] },
+  { id: "long-facts", problem: 4, files: LONG_FACTS, input: { task: "Kiln room refit: what do I need to know?" }, checks: [longLast(LONG_FACTS, "areas/kiln-room.md"), shows("costs £8,200", "11 January 2027", "Nell Astbury", "nine days", "steel", "savings account"), accounts(LONG_FACTS, "areas/kiln-room.md")] },
+  { id: "long-facts-small", problem: 4, files: LONG_FACTS, input: { task: "Kiln room refit: what do I need to know?", max_tokens: 800 }, checks: [longLast(LONG_FACTS, "areas/kiln-room.md"), shows("costs £8,200", "11 January 2027", "Nell Astbury"), accounts(LONG_FACTS, "areas/kiln-room.md")] },
+
+  // 5. Small budgets
+  { id: "small-300-supplier", problem: 5, files: TESSA, input: { task: "Order clay from Otto", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), showsFrom("people/otto-krell.md", 1), withinBudget] },
+  { id: "small-300-log", problem: 5, files: TESSA, input: { task: "Continue the glaze shop", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), shows("Next: write the returns page"), withinBudget] },
+  { id: "small-300-second-user", problem: 5, files: IVO, input: { task: "Book rooms with Lars for the spring tour", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), showsFrom("people/lars-penning.md", 1), withinBudget] },
+  { id: "small-800-supplier", problem: 5, files: TESSA, input: { task: "Order clay from Otto", max_tokens: 800 }, checks: [showsFrom("preferences.md", 4), showsFrom("people/otto-krell.md", 2), withinBudget] },
+  { id: "small-800-log", problem: 5, files: IVO, input: { task: "Continue the spring tour", max_tokens: 800 }, checks: [showsFrom("preferences.md", 4), shows("booking page is open", "night 4 is not booked"), withinBudget] },
+
+  // 6. One copy
+  { id: "size-default", problem: 6, files: TESSA, input: { task: "Continue the glaze shop and tell me what is left" }, checks: oneCopy("Unfinished: 5 products") },
+  { id: "size-small", problem: 6, files: IVO, input: { task: "Which plans do I have for the weeks ahead?", max_tokens: 800 }, checks: oneCopy("Mirja's parents") },
+  { id: "size-large", problem: 6, files: IVO, input: { task: "Continue the spring tour", max_tokens: 4000 }, checks: oneCopy("night 4 is not booked") },
+  { id: "size-long-task", problem: 6, files: TESSA, input: { task: `Order clay from Otto. ${WANDER}. `.repeat(30), max_tokens: 1000 }, checks: [withinBudget] },
+
+  // 7. Contact details
+  { id: "contact-plan-week", problem: 7, files: TESSA, input: { task: "Plan the glaze course at the studio with Tessa Marlowe" }, checks: [hides("900417"), hides("tessa@marlowepots"), hides("496 0142"), namesLine(TESSA, "profile.md", "Reach her on"), shows("knows the old boiler")] },
+  { id: "contact-clay-stock", problem: 7, files: TESSA, input: { task: "How much porcelain does Otto Krell sell us?" }, checks: [hides("900832"), hides("otto@krellclay"), namesLine(TESSA, "people/otto-krell.md", "Otto's mobile")] },
+  { id: "contact-hotel-price", problem: 7, files: IVO, input: { task: "Work out the price of the Monschau hotel for ten people" }, checks: [hides("0112233"), hides("lars@"), shows("12% off"), namesLine(IVO, "people/lars-penning.md", "can be reached")] },
+  { id: "contact-needed-phone", problem: 7, files: TESSA, input: { task: "Phone the plumber about the studio boiler" }, checks: [shows("01584 496 0142")] },
+  { id: "contact-needed-email", problem: 7, files: IVO, input: { task: "Email Lars about the rooms" }, checks: [shows("lars@hotel-penning.example")] },
+];
+
+// ---------------------------------------------------------------------------
+// Running them
+// ---------------------------------------------------------------------------
+
+/** One answer as an MCP client receives it. */
+export async function answer(c: Pick<Case, "files" | "input">): Promise<Answer> {
+  const store = new InMemoryStore();
+  await store.seed(c.files);
+  const ctx: ToolContext = { store, actor: { client: "bench", user: "bench" }, now: () => PROBLEMS_NOW };
+  const out = await runTool(TOOLS.find((t) => t.name === "memory_brief")!, ctx, c.input);
+  if (out.isError) throw new Error(JSON.stringify(out.content));
+  const text = out.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
+  const data = out.structuredContent as { tokens: number };
+  return { text, json: JSON.stringify(data), tokens: data.tokens, max: c.input.max_tokens ?? 2000 };
+}
+
+export interface Outcome {
+  id: string;
+  problem: Case["problem"];
+  passed: number;
+  failed: string[];
+  answer: Answer;
+}
+
+export async function runProblems(): Promise<Outcome[]> {
+  return Promise.all(
+    CASES.map(async (c) => {
+      const a = await answer(c);
+      const failed = c.checks.filter((k) => !k.ok(a)).map((k) => k.what);
+      return { id: c.id, problem: c.problem, passed: c.checks.length - failed.length, failed, answer: a };
+    }),
+  );
+}

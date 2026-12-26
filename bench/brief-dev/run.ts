@@ -1,6 +1,7 @@
-// node bench/brief-dev/run.ts [--fresh] [--hybrid] [--max-tokens N] [--show <task id>] [--json]
+// node bench/brief-dev/run.ts [--fresh] [--hybrid] [--max-tokens N] [--show <task id>] [--json] [--problems]
 // Compares memory_brief with the v2 way of starting a task (memory_search on the task, then
 // profile.md, preferences.md and topics/agent-lessons.md read in full) on the eight dev tasks.
+// --problems runs the cases of problems.ts instead: does each brief show what it must, on invented memories.
 // --fresh runs six tasks written after the weights were set, and not used to set them.
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -9,6 +10,7 @@ import { TOOLS } from "../../src/core/tools.ts";
 import { buildCorpus } from "../../src/core/retrieval/index.ts";
 import type { MemoryStore, ToolContext } from "../../src/core/types.ts";
 import { BENCH_NOW, BENCH_ROOT, embedCorpus } from "../env.ts";
+import { PROBLEMS, runProblems } from "./problems.ts";
 import { loadDevTasks, scoreText, totals, type DevTask, type TaskScore } from "./score.ts";
 
 const { values: args } = parseArgs({
@@ -18,8 +20,27 @@ const { values: args } = parseArgs({
     show: { type: "string" },
     fresh: { type: "boolean", default: false },
     json: { type: "boolean", default: false },
+    problems: { type: "boolean", default: false },
   },
 });
+
+if (args.problems) {
+  const outcomes = await runProblems();
+  const shown = outcomes.find((o) => o.id === args.show);
+  if (shown) console.log(shown.answer.text);
+  else {
+    for (const [n, title] of Object.entries(PROBLEMS)) {
+      const mine = outcomes.filter((o) => o.problem === Number(n));
+      const checks = mine.reduce((k, o) => k + o.passed + o.failed.length, 0);
+      console.log(`${n}. ${title}: ${mine.filter((o) => o.failed.length === 0).length} of ${mine.length} cases, ${mine.reduce((k, o) => k + o.passed, 0)} of ${checks} checks`);
+      for (const o of mine) for (const f of o.failed) console.log(`    ${o.id}: ${f}`);
+    }
+    const sizes = outcomes.filter((o) => o.answer.max === 2000).map((o) => ({ text: o.answer.text.length / 4, json: o.answer.json.length / 4, tokens: o.answer.tokens }));
+    const mean = (f: (s: (typeof sizes)[number]) => number): number => Math.round(sizes.reduce((k, s) => k + f(s), 0) / sizes.length);
+    console.log(`mean tokens at the default budget: reported ${mean((s) => s.tokens)}, text only ${mean((s) => s.text)}, structured only ${mean((s) => s.json)}, both ${mean((s) => s.text + s.json)}`);
+  }
+  process.exit(0);
+}
 
 const snapshot = await snapshotFromDir(join(BENCH_ROOT, "corpus"));
 const docs = buildCorpus(snapshot, BENCH_NOW);
