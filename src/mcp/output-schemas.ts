@@ -13,6 +13,7 @@
 //   outputSchema for it; tests/mcp-output-schemas.test.ts fails for any TOOLS entry without an
 //   explicit schema, so the fallback never ships silently for a real tool.
 import { z } from "zod";
+import { RUN_OUTPUT_SCHEMAS } from "./run-output-schemas.ts";
 
 const provenance = z.enum(["stated", "inferred", "observed"]).nullable();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -157,6 +158,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   }),
   log_handback: z.looseObject(evalLogResult),
   log_outcome: z.looseObject({ ...evalLogResult, handback_id: z.string() }),
+  ...RUN_OUTPUT_SCHEMAS,
 };
 
 /** For a tool with no explicit entry: any JSON object. */

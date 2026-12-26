@@ -37,6 +37,11 @@ declare global {
       /** Index bookkeeping (per-file manifests, failure records), kept apart from OAUTH_KV and its write quota. */
       INDEX_KV?: KVNamespace;
 
+      // v3 optional: live run state (docs/runs.md). Without RUNS_DB the run tools answer NOT_CONFIGURED.
+      RUNS_DB?: D1Database;
+      /** Comma-separated https origins that may read /api/* from a browser; default none. */
+      DASHBOARD_ORIGINS?: string;
+
       // secrets
       GITHUB_CLIENT_ID: string;
       GITHUB_CLIENT_SECRET: string;

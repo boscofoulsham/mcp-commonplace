@@ -28,6 +28,8 @@ MEMORY_BRANCH = "main"
 # Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default: it was within
 # noise on the benchmark's dev split, where the decision was made (see the README).
 # RERANK = "on"
+# Live run state dashboards on other origins (docs/runs.md): exact https origins, comma-separated. Default none.
+# DASHBOARD_ORIGINS = "https://dashboard.example.com"
 
 # OAuth state (clients, grants, hashed tokens). Create with: npx wrangler kv namespace create OAUTH_KV
 [[kv_namespaces]]
@@ -57,3 +59,11 @@ enabled = true
 # [[kv_namespaces]]
 # binding = "INDEX_KV"
 # id = "<index-kv-namespace-id>"
+
+# Live run state (optional, v3, docs/runs.md). Without it the run_* tools answer NOT_CONFIGURED and all else works.
+# Create the database with: npx wrangler d1 create mcp-commonplace-runs
+# then uncomment, put in the database_id it printed and redeploy. The Worker creates its own tables.
+# [[d1_databases]]
+# binding = "RUNS_DB"
+# database_name = "mcp-commonplace-runs"
+# database_id = "<runs-database-id>"

@@ -2,6 +2,8 @@
 // Owner: lead. Builders must not edit this file; report needed changes instead.
 // Runtime-agnostic: no Workers or Node imports, so it runs in the Worker, in Node (CLI, stdio) and in tests.
 
+import type { RunStore } from "./runs/types.ts";
+
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
@@ -17,7 +19,8 @@ export type ErrorCode =
   | "NOT_UNIQUE"
   | "UPSTREAM_ERROR"
   | "RATE_LIMITED"
-  | "FORBIDDEN";
+  | "FORBIDDEN"
+  | "NOT_CONFIGURED";
 
 /** The only error type tools surface to clients. Messages must never contain secrets or tokens. */
 export class MemoryError extends Error {
@@ -54,6 +57,8 @@ export interface Actor {
   user: string;
   /** MCP clientInfo.name reported by the client, if any. */
   clientInfo?: string;
+  /** Numeric GitHub user id of the authenticated user. Run state is scoped to it, never to the login. */
+  userId?: number;
 }
 
 export interface CommitInfo {
@@ -174,6 +179,8 @@ export interface ToolContext {
   now: () => Date;
   /** v2: embedder, vector index and reranker for hybrid search; absent means lexical (BM25) only. */
   retrieval?: RetrievalDeps;
+  /** v3: live run state (contract A). Absent means the run tools answer NOT_CONFIGURED. */
+  runs?: RunStore;
 }
 
 /** Text returned to the MCP client. Tool wiring turns MemoryError into isError results. */

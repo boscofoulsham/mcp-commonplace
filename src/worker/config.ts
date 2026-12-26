@@ -15,6 +15,7 @@ export interface ConfigInput {
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
   MEMORY_GITHUB_TOKEN?: string;
+  DASHBOARD_ORIGINS?: string;
 }
 
 export interface WorkerConfig {
@@ -28,6 +29,8 @@ export interface WorkerConfig {
   githubClientId: string;
   githubClientSecret: string;
   memoryGithubToken: string;
+  /** Origins that may read /api/* from a browser. Absent: none. */
+  dashboardOrigins?: readonly string[];
 }
 
 export type ConfigResult = { ok: true; config: WorkerConfig } | { ok: false; problems: string[] };
@@ -87,7 +90,18 @@ const SETTINGS: Record<keyof ConfigInput, true> = {
   GITHUB_CLIENT_ID: true,
   GITHUB_CLIENT_SECRET: true,
   MEMORY_GITHUB_TOKEN: true,
+  DASHBOARD_ORIGINS: true,
 };
+
+/** Exactly an https origin as a browser sends it: no path, trailing slash, wildcard or default port. */
+function isHttpsOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.origin === value && !value.includes("*");
+  } catch {
+    return false;
+  }
+}
 
 export function loadConfig(env: ConfigInput): ConfigResult {
   const problems: string[] = [];
@@ -167,6 +181,15 @@ export function loadConfig(env: ConfigInput): ConfigResult {
     }
   }
 
+  // DASHBOARD_ORIGINS: optional.
+  const dashboardOrigins = (usable("DASHBOARD_ORIGINS") ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter((o) => o !== "");
+  if (!dashboardOrigins.every(isHttpsOrigin)) {
+    problems.push("DASHBOARD_ORIGINS must hold exact https origins, e.g. https://dash.example.com (no path, slash or wildcard)");
+  }
+
   // Secrets: presence only. Never echo them.
   for (const key of ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "MEMORY_GITHUB_TOKEN"] as const) {
     if (usable(key) === undefined && !placeholder(key)) problems.push(`${key} is not set (use wrangler secret put ${key})`);
@@ -185,6 +208,7 @@ export function loadConfig(env: ConfigInput): ConfigResult {
       githubClientId: usable("GITHUB_CLIENT_ID") as string,
       githubClientSecret: usable("GITHUB_CLIENT_SECRET") as string,
       memoryGithubToken: usable("MEMORY_GITHUB_TOKEN") as string,
+      ...(dashboardOrigins.length > 0 ? { dashboardOrigins } : {}),
     },
   };
 }
