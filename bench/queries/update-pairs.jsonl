@@ -347,3 +347,55 @@
 {"id":"raw-no-34","kind":"small words","older":"The van takes 6 people.","newer":"The van takes 2 people to move.","update":false}
 {"id":"raw-no-35","kind":"small words","older":"The sofa is 900 pounds.","newer":"The sofa is 120 pounds to move.","update":false}
 {"id":"raw-no-36","kind":"small words","older":"The pillow weighs 900 grams.","newer":"The pillow weighs 1200 grams when it is wet.","update":false}
+{"id":"last-no-01","kind":"small words","older":"The gate opens at 7am.","newer":"The gate opens by 9am.","update":false}
+{"id":"last-no-02","kind":"small words","older":"The fee is 30 pounds.","newer":"The fee is 45 pounds too.","update":false}
+{"id":"last-no-03","kind":"small words","older":"The kiln takes 6 hours to heat.","newer":"The kiln takes 9 hours to cool.","update":false}
+{"id":"last-no-04","kind":"small words","older":"The path up takes 40 minutes.","newer":"The path down takes 25 minutes.","update":false}
+{"id":"last-no-05","kind":"small words","older":"The boiler costs 80 pounds to service.","newer":"The boiler costs 1,900 pounds to replace.","update":false}
+{"id":"last-no-06","kind":"small words","older":"Balance is 40 pounds.","newer":"Balance is -40 pounds.","update":false}
+{"id":"last-no-07","kind":"small words","older":"The trip takes 3 hours each way.","newer":"The trip takes 6 hours.","update":false}
+{"id":"last-no-08","kind":"small words","older":"The hall holds 120 people.","newer":"The hall holds 80 people if the stage is up.","update":false}
+{"id":"last-no-09","kind":"small words","older":"The trial is 14 days.","newer":"The trial is not 7 days.","update":false}
+{"id":"last-no-10","kind":"small words","older":"Entry is 5 pounds.","newer":"Entry is 8 pounds on the door.","update":false}
+{"id":"last-no-11","kind":"small words","older":"The oven is 180 degrees.","newer":"The oven is 160 degrees with the fan on.","update":false}
+{"id":"last-no-12","kind":"small words","older":"The phone costs 20 pounds a month.","newer":"The phone costs 400 pounds.","update":false}
+{"id":"last-no-13","kind":"small words","older":"The phone costs 20 pounds a month.","newer":"The phone costs 35 pounds a year.","update":false}
+{"id":"last-no-14","kind":"small words","older":"The loan is 2,000 pounds.","newer":"The loan is 90 pounds a month.","update":false}
+{"id":"last-no-15","kind":"small words","older":"The course takes 10 weeks.","newer":"The course takes 2 hours a week.","update":false}
+{"id":"last-no-16","kind":"small words","older":"The tank holds 50 litres.","newer":"The tank holds 8 fish.","update":false}
+{"id":"last-no-17","kind":"small words","older":"The bag weighs 2 kilos.","newer":"The bag weighs 11 kilos full.","update":false}
+{"id":"last-no-18","kind":"small words","older":"The bag weighs 2 kilos empty.","newer":"The bag weighs 11 kilos.","update":false}
+{"id":"last-no-19","kind":"small words","older":"The house has 3 bedrooms.","newer":"The house has 2 bathrooms.","update":false}
+{"id":"last-no-20","kind":"small words","older":"Greta has 2 dogs.","newer":"Greta has 4 hens.","update":false}
+{"id":"last-no-21","kind":"small words","older":"Notice is 4 weeks.","newer":"Notice is 12 weeks for us.","update":false}
+{"id":"last-no-22","kind":"small words","older":"The ferry costs 12 pounds there.","newer":"The ferry costs 9 pounds back.","update":false}
+{"id":"last-no-23","kind":"small words","older":"The jar is 3 pounds.","newer":"The jar is 2 pounds without the lid.","update":false}
+{"id":"last-no-24","kind":"small words","older":"The room is open to staff.","newer":"The room is closed to visitors.","update":false}
+{"id":"last-no-25","kind":"small words","older":"The report is open to all.","newer":"The report is not open to them.","update":false}
+{"id":"last-no-26","kind":"small words","older":"Ivo can drive the van.","newer":"Ivo can not drive the van alone.","update":false}
+{"id":"last-no-27","kind":"small words","older":"The lamp is on.","newer":"The lamp is not on at night.","update":false}
+{"id":"last-no-28","kind":"small words","older":"The top shelf holds 10 kilos.","newer":"The low shelf holds 25 kilos.","update":false}
+{"id":"last-no-29","kind":"small words","older":"The desk is 120 cm wide.","newer":"The desk is 70 cm deep.","update":false}
+{"id":"last-no-30","kind":"small words","older":"The desk is 120 cm.","newer":"The desk is 70 cm high.","update":false}
+{"id":"last-no-31","kind":"small words","older":"The rate limit is 60 requests a minute.","newer":"The rate limit is 900 requests an hour.","update":false}
+{"id":"last-no-32","kind":"small words","older":"Milk keeps for 7 days.","newer":"Milk keeps for 3 days once open.","update":false}
+{"id":"last-no-33","kind":"small words","older":"The plan is 9 pounds.","newer":"The plan is 7 pounds paid yearly.","update":false}
+{"id":"last-no-34","kind":"small words","older":"Rina is 34.","newer":"Rina is 170 cm.","update":false}
+{"id":"last-no-35","kind":"small words","older":"The flat costs 700 pounds.","newer":"The flat costs 950 pounds with bills.","update":false}
+{"id":"last-no-36","kind":"small words","older":"The rent went up to 900 pounds.","newer":"The rent went up by 60 pounds.","update":false}
+{"id":"last-no-37","kind":"small words","older":"The first lamp costs 20 pounds.","newer":"The second lamp costs 35 pounds.","update":false}
+{"id":"last-no-38","kind":"small words","older":"The queue is 5 minutes before 9.","newer":"The queue is 30 minutes after 9.","update":false}
+{"id":"last-no-39","kind":"small words","older":"The app is live.","newer":"The app is not live there.","update":false}
+{"id":"last-no-40","kind":"small words","older":"The score is 4 to 2.","newer":"The score is 4 to 3 to us.","update":false}
+{"id":"last-same-01","kind":"same words, two facts","older":"The lamp costs 20 pounds.","newer":"The lamp costs 45 pounds.","update":false}
+{"id":"last-same-02","kind":"same words, two facts","older":"The bus takes 20 minutes.","newer":"The bus takes 35 minutes.","update":false}
+{"id":"last-same-03","kind":"same words, two facts","older":"Dana takes 2 tablets.","newer":"Dana takes 1 tablet.","update":false}
+{"id":"last-same-04","kind":"same words, two facts","older":"The shelf is 120 cm.","newer":"The shelf is 40 cm.","update":false}
+{"id":"last-same-05","kind":"same words, two facts","older":"The ferry is at 9:05.","newer":"The ferry is at 11:35.","update":false}
+{"id":"last-same-06","kind":"same words, two facts","older":"Farid pays 900 pounds.","newer":"Farid pays 40 pounds.","update":false}
+{"id":"last-same-07","kind":"same words, two facts","older":"The course starts on 4 May.","newer":"The course starts on 7 September.","update":false}
+{"id":"last-same-08","kind":"same words, two facts","older":"Bus 12 is late.","newer":"Bus 14 is late.","update":false}
+{"id":"last-same-09","kind":"same words, two facts","older":"Rina is in room 5.","newer":"Rina is in room 8.","update":false}
+{"id":"last-same-10","kind":"same words, two facts","older":"The parcel weighs 2 kilos.","newer":"The parcel weighs 6 kilos.","update":false}
+{"id":"last-same-11","kind":"same words, two facts","older":"The ticket costs 9 pounds.","newer":"The ticket costs 14 pounds.","update":false}
+{"id":"last-same-12","kind":"same words, two facts","older":"The door code is 4411.","newer":"The door code is 7320.","update":false}

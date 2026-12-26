@@ -98,6 +98,34 @@ describe("memory_append possible_updates", () => {
   });
 });
 
+describe("a value that goes back to an earlier one", () => {
+  const line = `[stated] ${OLD}`;
+  const revert = async () => call("memory_append", { path: "areas/shop.md", lines: [line] });
+  beforeEach(async () => {
+    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
+  });
+
+  it("is saved, names the current line, and closes it", async () => {
+    day = "2026-12-20";
+    const out = await revert();
+    expect(out.data).toMatchObject({ skipped: [], possible_updates: [{ line_id: NEW_ID, grade: "new_value" }] });
+    await call("memory_supersede", (out.data?.possible_updates as { supersede_with: Record<string, unknown> }[])[0]!.supersede_with);
+    const after = await facts();
+    expect(after.filter((f) => !f.until && f.text.startsWith("The pillow ") && f.text.includes("costs") && !f.text.includes("case"))).toMatchObject([{ text: OLD, supersedes: NEW_ID }]);
+    // Now it is current, so it is a duplicate again.
+    expect((await revert()).data?.appended).toEqual([]);
+  });
+
+  it("says which line is current when the same words were saved and closed today", async () => {
+    await store.seed({ "areas/shop.md": SHOP.replace("at:2026-03-01 -->", `at:${TODAY} -->`) });
+    await call("memory_supersede", { path: "areas/shop.md", line_id: computeLineId(OLD, TODAY), new_line: `[stated] ${NEW}` });
+    const out = await revert();
+    expect(out.data).toMatchObject({ appended: [], skipped: [expect.stringContaining(OLD)] });
+    expect(out.text).toContain(`the current line is ${NEW_ID}`);
+    expect(out.text).not.toContain("duplicate");
+  });
+});
+
 describe("closing the old line after the append", () => {
   it("reuses the saved line: one commit, no repeat, chain linked both ways", async () => {
     const appended = await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW}`] });
@@ -208,6 +236,14 @@ describe("memory_search", () => {
     const out = await call("memory_search", { query });
     expect((out.data?.results as { text: string }[]).map((r) => r.text)).toEqual(expect.arrayContaining([a, b]));
     expect(out.text).not.toMatch(/may be outdated|compare with/);
+  });
+
+  it("keeps both lines when only small words differ", async () => {
+    const [a, b] = ["The bus to work takes 20 minutes.", "The bus from work takes 35 minutes."];
+    await store.seed({ "areas/shop.md": `${SHOP}- [stated] ${a} <!-- by:grok at:2026-01-01 -->\n- [stated] ${b} <!-- by:grok at:2026-02-01 -->\n` });
+    const out = await call("memory_search", { query: "how long is the bus to work" });
+    expect((out.data?.results as { text: string }[]).map((r) => r.text)).toEqual(expect.arrayContaining([a, b]));
+    expect(out.text).not.toContain("may be outdated");
   });
 
   it("keeps a line that may still be true in its place, with the newer one to compare", async () => {

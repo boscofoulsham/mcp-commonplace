@@ -2,15 +2,15 @@
 // was written as a plain new line instead of with memory_supersede. Deterministic, no model, no I/O.
 //
 // It gives one of three answers for an ordered pair:
-//   "new_value"  the lines say the same thing in the same words and only one value differs. Search folds the older.
+//   "new_value"  the raw texts are the same, word for word, except for one value (same-words.ts). Search folds the older.
 //   "check"      the newer line may replace the older one, or both may be true. Search leaves both where they are
 //                and names the newer; the calling agent, which understands the words, decides.
 //   undefined    two facts.
-// Earlier versions had one answer and ignored some differences ("for express", "his" and "her"), so every difference
-// they had no rule for became a false alarm on a true line. Now an unexplained difference can never fold a line: a
-// new word list or pattern here may only move a pair away from "new_value", or into "check".
+// This file compares loosely: it stems words and skips small ones, so it can say that two lines are close enough to
+// ask about, never that they say the same. Only same-words.ts can fold a line, and it skips nothing.
 import { tokenise } from "../search.ts";
 import type { FactLine, RetrievalDoc } from "../types.ts";
+import { amount, clock, MONTHS, NUMBER_WORDS, onlyValueChanged } from "./same-words.ts";
 
 /** What the check needs to know about a line. RetrievalDoc and (with a path and file name) FactLine both fit. */
 export type UpdateLine = Pick<FactLine, "text" | "tag" | "at" | "from" | "key" | "section"> & {
@@ -24,14 +24,7 @@ const MAX_CHARS = 400;
 const words = (s: string): string[] => s.split(" ");
 const stems = (s: string): Set<string> => new Set(tokenise(s));
 
-const MONTHS = new Map(
-  words("january february march april may june july august september october november december").flatMap((m, i) => [
-    [m, i + 1] as const,
-    [m.slice(0, 3), i + 1] as const,
-  ]),
-);
 const WEEKDAYS = new Set(words("monday tuesday wednesday thursday friday saturday sunday mondays tuesdays wednesdays thursdays fridays saturdays sundays"));
-const NUMBER_WORDS = new Map(words("zero one two three four five six seven eight nine ten eleven twelve").map((w, i) => [w, i]));
 const DURATIONS = new Set(words("second seconds minute minutes hour hours day days week weeks month months year years"));
 /** "phase 2", "week 3 of the course": the number names the subject, it is not a value of it. */
 const LABELS = new Set(words("phase tier level step stage version release sprint cohort batch chapter section room floor part round class classes ios android"));
@@ -41,7 +34,7 @@ const CUE =
   /\b(?:now|no longer|instead|(?:moved|switched|changed|migrated|raised|increased|cut|reduced|lowered|dropped|pushed|slipped|extended|rose|went up|went down|up|down|back|forward) (?:from .{1,60}? )?to|replaced|replaces|taken over|took over|renamed)\b/i;
 /** The cues that say what happened to one value. "Now" alone does not: "the pillow now costs 35" says nothing of the pillow case. */
 const STRONG_CUE = /\b(?:moved|switched|changed|raised|increased|cut|reduced|lowered|dropped|pushed|slipped|extended|rose|went up|went down) (?:from .{1,60}? )?to\b/i;
-/** Words of change and filler: they say nothing about what the line is about. */
+/** Words of change and filler, skipped when looking for lines on one subject. They do matter for folding: see same-words.ts. */
 const FILLER = stems(
   "now currently current new newly no longer not never instead move moved switch switched change changed migrate migrated raise raised increase increased cut reduce reduced lower lowered drop dropped push pushed slip slipped extend extended rise rose go goes went up down back forward replace replaced take taken took over rename renamed still already about around roughly nearly almost only just per each every least most more than under up been being were will would can could should must may might get gets got make makes set reach reached stand stands long length away hold holds kept keep today pounds pound gbp dollars dollar euros euro pence percent cent if so then also but all any there here they them he she his her us run runs running use uses used using",
 );
@@ -88,19 +81,6 @@ const LIST =
 const SINGLE =
   /\b(?:led|run|owned|managed|hosted|headed|handled|chaired) by\b|\b(?:reports? to|lives? in|based in|located in|hosted on)\b|^(?:(?:[Tt]he|[Oo]ur|[Mm]y|[Hh]is|[Hh]er|[Tt]heir|[Ii]ts|\p{L}+(?: \p{L}+)?'s) (?:[^\s.]+ ){1,8}?)(?:is|was) (?:now )?(?:(?:in|at|called|named|on (?=\p{L}+days?\b)) ?)?(?:the )?\p{Lu}/u;
 
-/**
- * Plain statements of how something is, as opposed to something that happened ("lent", "sold", "order of"). Only
- * these fold: a list of events can never be complete, and an event with another number is another event.
- */
-const STATE =
-  /\b(?:is|are|will be|costs?|(?:has|have)(?= (?:now |up to |about |an? )?(?:[£$€]?\d|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))|holds?|keeps?|takes?|lasts?|expires?|gets?|go(?:es)?|starts?|ends?|opens?|closes?|must|needs?|requires?|includes?|covers?|allows?|offers?|charges?|pays?|earns?|weighs?|measures?|works?|turns? (?:on|off)|reached)\b/i;
-/** "One of the lamps costs 20 pounds": the next line may be about another lamp. */
-const ANY_ONE = /^(?:an?|one|some|another) /i;
-/** Words FILLER or the tokeniser drops that still tell two facts apart: "at least" and "at most", "his" and "her". */
-const NARROWING = /\b(?:least|most|under|over|above|below|more|less|new|all|each|only|his|her|their|your)\b/gi;
-/** The word that ties a name to the sentence: "from Leeds" is not "to Leeds". */
-const NAME_ROLE = /\b(from|to|by|for|with|in|at|on|of) (?:the )?(\p{Lu}[\p{L}\d]*)/gu;
-
 /** Before the verb, after it, or after the first value ("Runway is 16 months | at the current burn rate"). */
 type Place = "subject" | "rest" | "tail";
 
@@ -118,13 +98,6 @@ interface Analysis {
   /** Numbered names: "phase 2", "P1", "v2". They narrow a subject wherever they stand. */
   labels: Set<string>;
   statuses: Set<string>;
-  /** Kinds of value that stand in the subject, where they say which thing is meant: "the 3 June outage". */
-  naming: Set<string>;
-  narrowing: string;
-  /** Names with the preposition before them. */
-  nameRoles: Map<string, string>;
-  state: boolean;
-  anyOne: boolean;
   negated: boolean;
   cue: boolean;
   strongCue: boolean;
@@ -139,21 +112,6 @@ interface Analysis {
 const TOKEN =
   /[£$€]\s?\d[\d,]*(?:\.\d+)?\s?(?:k|m|bn)?\b|\d{4}-\d{2}-\d{2}|\d{1,2}[:.]\d{2}\s?(?:am|pm)?(?![\d%])|\d{1,2}\s?(?:am|pm)\b|\d[\d,]*(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?(?:st|nd|rd|th|k|m|bn)?(?![\p{L}\d])|[\p{L}\d]+(?:'s)?/giu;
 
-function amount(raw: string): string {
-  const m = /([\d,]*\.?\d+)\s?(k|m|bn)?/i.exec(raw);
-  if (!m) return raw;
-  const scale = { k: 1e3, m: 1e6, bn: 1e9 }[(m[2] ?? "").toLowerCase()] ?? 1;
-  return String(Math.round(Number(m[1]!.replace(/,/g, "")) * scale * 100) / 100);
-}
-
-function clock(raw: string): string {
-  const m = /^(\d{1,2})(?:[:.](\d{2}))?\s?(am|pm)?$/i.exec(raw);
-  if (!m) return raw;
-  const half = (m[3] ?? "").toLowerCase();
-  const h = (Number(m[1]) % (half ? 12 : 24)) + (half === "pm" ? 12 : 0);
-  return `${h}:${m[2] ?? "00"}`;
-}
-
 function analyse(text: string): Analysis {
   const out: Analysis = {
     content: new Map(),
@@ -163,11 +121,6 @@ function analyse(text: string): Analysis {
     replaces: new Map(),
     labels: new Set(),
     statuses: new Set(),
-    naming: new Set(),
-    narrowing: [...new Set((text.replace(/\btaken over\b|\btook over\b/gi, "").match(NARROWING) ?? []).map((w) => w.toLowerCase()))].sort().join(" "),
-    nameRoles: new Map([...text.matchAll(NAME_ROLE)].map((m) => [m[2]!.toLowerCase(), m[1]!])),
-    state: STATE.test(text),
-    anyOne: ANY_ONE.test(text),
     negated: NEGATION.test(text),
     cue: CUE.test(text),
     strongCue: STRONG_CUE.test(text),
@@ -198,8 +151,6 @@ function analyse(text: string): Analysis {
       old.push([kind, value]);
       return;
     }
-    // "Works four days a week" in a person's own file has no subject to stand in.
-    if (inSubject && !VERB.test(low[0]!)) out.naming.add(kind);
     const set = out.values.get(kind);
     if (set) set.add(value);
     else out.values.set(kind, new Set([value]));
@@ -311,15 +262,6 @@ function sameContext(a: UpdateLine, b: UpdateLine, sharedWords: number): boolean
 /** How sure the check is that a newer line replaces an older one: see the top of this file. */
 export type UpdateGrade = "new_value" | "check";
 
-/** Whether the words shared by both lines also play the same part in them. */
-function sameParts(a: Analysis, b: Analysis): boolean {
-  if (a.narrowing !== b.narrowing) return false;
-  for (const [name, role] of a.nameRoles) if ((b.nameRoles.get(name) ?? role) !== role) return false;
-  // "Ivo owes Dana 50 pounds" and "Dana owes Ivo 80 pounds" hold the same words.
-  const names = (x: Analysis): string => [...x.content.keys()].filter((w) => a.proper.has(w) || b.proper.has(w)).join(" ");
-  return names(a) === names(b);
-}
-
 /**
  * Whether `newer` reads as a new value for `older`, and how surely. Order matters only for words of change ("now",
  * "moved to"), which count in the newer line. Dates are not checked here: the caller decides which line is newer.
@@ -335,6 +277,10 @@ export function gradeUpdate(older: UpdateLine, newer: UpdateLine): UpdateGrade |
   for (const w of a.content.keys()) if (b.content.has(w)) shared++;
   if (shared === 0) return undefined;
   if (!sameContext(older, newer, shared)) return undefined;
+  // The same words under two headings or in two shared files ("the price is 14 pounds" for two shops) prove nothing.
+  const owned = ownerOf(older.path) !== undefined || ownerOf(newer.path) !== undefined;
+  const oneSubject = older.path === newer.path ? !older.section || !newer.section || older.section === newer.section : owned;
+  const proven = (): boolean => oneSubject && onlyValueChanged(older.text, newer.text, owned);
 
   const restA = [...a.content.keys()].filter((w) => !b.content.has(w));
   const restB = [...b.content.keys()].filter((w) => !a.content.has(w));
@@ -359,18 +305,12 @@ export function gradeUpdate(older: UpdateLine, newer: UpdateLine): UpdateGrade |
   if (changed && ((a.event && b.event) || a.negated !== b.negated)) return undefined;
   // A value only one line has narrows it as a word does: "opens at 9am", "opens at 11am on Sundays".
   const sameKinds = a.values.size === b.values.size && [...a.values.keys()].every((k) => b.values.has(k));
-  const sameWords = extra === 0 && sameKinds && sameParts(a, b);
-  const sameStatus = !differ(a.statuses, b.statuses) && a.statuses.size === b.statuses.size;
 
   if (changed) {
     const from = b.replaces.get(changed);
     if (from !== undefined && !a.values.get(changed)!.has(from)) return undefined;
     if (extra === 0 && sameKinds) {
-      const states = from !== undefined || ((a.state || a.strongCue) && (b.state || b.strongCue));
-      // Another day may be the next fire drill or a moved one, which the words do not say unless the line tells the change.
-      const dayMoved = (changed !== "date" && changed !== "weekday") || b.strongCue;
-      const sure = sameWords && sameStatus && states && dayMoved && !a.anyOne && !b.anyOne && !a.naming.has(changed) && !b.naming.has(changed);
-      return sure ? "new_value" : "check";
+      return proven() ? "new_value" : "check";
     }
     if (extra > 3) return undefined;
     if (restA.length > 0 && restB.length > 0) {
@@ -388,7 +328,7 @@ export function gradeUpdate(older: UpdateLine, newer: UpdateLine): UpdateGrade |
   // Same values, or none: a status, a yes or no, or a name may have changed. Extra words make an exception here too:
   // "the shop is open", "the shop is closed on bank holidays".
   const flipped = (a.statuses.size > 0 && b.statuses.size > 0 && differ(a.statuses, b.statuses)) || (a.negated !== b.negated && shared >= 2);
-  if (extra === 0) return flipped && sameKinds ? (sameWords ? "new_value" : "check") : undefined;
+  if (extra === 0) return flipped && sameKinds ? (proven() ? "new_value" : "check") : undefined;
   if (flipped && b.cue && extra <= 2 && (restA.length === 0 || restB.length === 0)) return "check";
 
   // A name in the same slot. Whether the slot holds one name or several is knowledge of the world, not of the words

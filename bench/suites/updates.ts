@@ -5,7 +5,9 @@
 // judge, never counted as right or wrong. The pairs were written by the author of the check: the first 130 before the
 // code, 28 more ("cue-" ids) after a unit test showed that no lookalike had a word of change in it, 73 ("add-",
 // "add2-") after a review showed that none was about facts that add up, 40 ("exc-", "own-", "fam-", "dif-") after
-// another about exceptions and two holders, and 42 ("new-") once the graded check was written.
+// another about exceptions and two holders, 42 ("new-") once the graded check was written, 36 ("raw-") from a review of
+// differences in small words, and 52 ("last-") once every word was compared. The 12 "last-same-" pairs are two facts in
+// exactly the same words: nothing in the text tells them from an update, so some are folded and count as false alarms.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";

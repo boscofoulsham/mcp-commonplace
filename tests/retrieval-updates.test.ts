@@ -31,8 +31,9 @@ function doc(text: string, at: string | undefined, over: Partial<RetrievalDoc> =
 describe("gradeUpdate", () => {
   it.each([
     ["money", "The pillow costs 29 pounds.", "The pillow now costs £35."],
-    ["percent", "Churn is 6 percent a month.", "Monthly churn is down to 4%."],
-    ["time", "Night mode turns on at 21:00.", "Night mode turns on at 8pm."],
+    ["percent", "Churn is 6 percent a month.", "Churn is 4% a month."],
+    ["time", "Night mode turns on at 21:00.", "Night mode now turns on at 8pm."],
+    ["a day that moved", "The Kids launch is on 5 May 2027.", "The Kids launch was pushed from 5 May 2027 to 9 June 2027."],
     ["count in words", "The mobile team has four engineers.", "The mobile team has 6 engineers."],
     ["from old to new", "The rate limit is 60 requests a minute.", "We raised the rate limit from 60 to 120 requests a minute."],
     ["status", "The referral programme is live.", "The referral programme is paused."],
@@ -65,9 +66,39 @@ describe("gradeUpdate", () => {
     ["another payment", "Farid paid Hanbury 500 pounds.", "Farid paid Hanbury 800 pounds."],
     ["another weekday", "Yoga class on Wednesday.", "Yoga class on Saturday."],
     ["two currencies", "The blanket costs 60 pounds.", "The blanket costs 70 euros."],
+    ["a numbered thing and a change", "Flat 4 rent is 900 pounds.", "Flat 7 rent went up to 950 pounds."],
     ["same text", "The pillow costs 29 pounds.", "The pillow costs 29 pounds."],
   ])("leaves apart: %s", (_kind, older, newer) => {
     expect(grade(older, newer)).toBeUndefined();
+  });
+
+  it("never folds two lines that differ by one more word, wherever it stands", () => {
+    // Small words and words of change on purpose: earlier versions skipped them as saying nothing.
+    const small =
+      "a an and any as at back be by down each for from go her his if in keep less long make more most move my new no not of off on only or our out over own per run set still than that their this to too under up use used was with without yearly - / + ( ?".split(" ");
+    const pairs: [string, string][] = [
+      ["The pillow costs 29 pounds each week.", "The pillow costs 35 pounds each week."],
+      ["The bus to work takes 20 minutes.", "The bus to work takes 35 minutes."],
+      ["The rent is 900 pounds.", "The rent went up to 950 pounds."],
+      ["Pets are allowed in the office.", "Pets are not allowed in the office."],
+      ["The shop is open to visitors.", "The shop is closed to visitors."],
+    ];
+    const folded: string[] = [];
+    const put = (text: string, at: number, word: string): string => text.replace(/\.$/, "").split(" ").toSpliced(at, 0, word).join(" ");
+    for (const [older, newer] of pairs) {
+      expect(grade(older, newer)).toBe("new_value");
+      for (const word of small) {
+        for (let i = 0; i <= older.split(" ").length; i++) if (grade(put(older, i, word), newer) === "new_value") folded.push(put(older, i, word));
+        for (let i = 0; i <= newer.split(" ").length; i++) if (grade(older, put(newer, i, word)) === "new_value") folded.push(put(newer, i, word));
+      }
+    }
+    expect(folded).toEqual([]);
+  });
+
+  it("does not fold the same words in two shared files or under two headings", () => {
+    const [a, b] = ["The delivery box costs 14 pounds.", "The delivery box costs 29 pounds."];
+    expect(grade(a, b, { path: "areas/wholesale.md" }, { path: "areas/retail.md" })).toBe("check");
+    expect(grade(a, b, { section: "Wholesale" }, { section: "Retail" })).toBe("check");
   });
 
   // Both may be true, or only world knowledge can tell, so the calling agent judges: never folded.
@@ -92,6 +123,15 @@ describe("gradeUpdate", () => {
     ["his and her", "His rent is 700 pounds.", "Her rent is 900 pounds."],
     ["there and back", "The train from Leeds to Bristol takes 4 hours.", "The train from Bristol to Leeds takes 5 hours."],
     ["who owes whom", "Harlow owes Orbell 300 pounds.", "Orbell owes Harlow 120 pounds."],
+    ["price and making cost", "The pillow costs 29 pounds.", "The pillow costs 12 pounds to make."],
+    ["price and running cost", "The van costs 9,000 pounds.", "The van costs 40 pounds to run."],
+    ["rent and its rise", "The rent is 900 pounds.", "The rent goes up by 50 pounds."],
+    ["set-up and use", "The machine takes 20 minutes to set up.", "The machine takes 5 minutes to use."],
+    ["to and from", "The bus to work takes 20 minutes.", "The bus from work takes 35 minutes."],
+    ["to and from a place", "The walk to the station takes 10 minutes.", "The walk from the station takes 15 minutes."],
+    ["price and set-up cost", "The stall costs 60 pounds.", "The stall costs 25 pounds to set up."],
+    ["another time of day", "The ferry is at 9:05.", "The ferry is at 11:35."],
+    ["who is meant is unknown", "It costs 20 pounds with delivery.", "It costs 45 pounds with delivery."],
     ["one of several", "One of the lamps costs 20 pounds.", "One of the lamps costs 45 pounds."],
   ])("leaves to the agent: %s", (_kind, older, newer) => {
     expect(grade(older, newer)).toBe("check");

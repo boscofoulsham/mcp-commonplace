@@ -114,7 +114,7 @@ function updatesSection(u: UpdatesResult, splits: Split[]): string {
   return [
     "## Suite 5: unmarked update check",
     "",
-    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, and 42 after the check got its two grades. \"New value\" folds the older line in search; \"to check\" leaves both lines in place and lets the calling agent judge.",
+    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, 42 after the check got its two grades, 36 from a review of small words (\"to work\", \"from work\"), and 52 after the check compared every word, 12 of which are two facts in exactly the same words and cannot be told apart. \"New value\" folds the older line in search; \"to check\" leaves both lines in place and lets the calling agent judge.",
     "",
     table(
       ["Split", "Updates", "New value", "To check", "Missed", "Lookalikes", "Wrongly new value", "To check", "Precision", "Recall"],
