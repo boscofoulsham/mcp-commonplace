@@ -28,9 +28,7 @@ import { authHandler, SCOPE, type Props } from "./auth.ts";
 import { loadConfig, NOT_CONFIGURED_MESSAGE, type WorkerConfig } from "./config.ts";
 import { errorResponse } from "./consent-page.ts";
 import { isApiPath, runsApi } from "./runs-api.ts";
-
-/** Server version reported to MCP clients (serverInfo). Keep in step with package.json. */
-export const VERSION = "2.0.0";
+import { VERSION } from "./version.ts";
 
 function jsonError(status: number, error: string, message: string): Response {
   return Response.json({ error, message }, { status, headers: { "Cache-Control": "no-store" } });
