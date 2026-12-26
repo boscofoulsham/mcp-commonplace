@@ -1,6 +1,6 @@
 # Benchmark
 
-`npm run bench` measures mcp-commonplace v2 against v1 on a fictional company knowledge base (Snoozly Ltd, in `bench/corpus/`). It has four suites. Every benchmark number in the project README is pasted from `bench/results/latest.md`, which this command writes, and a test checks the README retrieval table against it; the stale table and prose figures are checked by hand. Other figures (model sizes, quotas, CPU time) come from the sources named beside them.
+`npm run bench` measures mcp-commonplace v2 against v1 on a fictional company knowledge base (Snoozly Ltd, in `bench/corpus/`). It has five suites. Every benchmark number in the project README is pasted from `bench/results/latest.md`, which this command writes, and a test checks the README retrieval table against it; the stale table and prose figures are checked by hand. Other figures (model sizes, quotas, CPU time) come from the sources named beside them.
 
 ## Run it
 
@@ -12,7 +12,7 @@ npm run bench -- --suite retrieval --systems v1,bm25
 node bench/run.ts --help
 ```
 
-Options: `--suite retrieval|stale|privacy|consolidate|all`, `--split dev|test|all`, `--systems v1,bm25,dense,hybrid,hybrid+rerank`, `--json out`, `--markdown out`, `--thresholds file`, `--no-embed`.
+Options: `--suite retrieval|stale|updates|privacy|consolidate|all`, `--split dev|test|all`, `--systems v1,bm25,dense,hybrid,hybrid+rerank`, `--json out`, `--markdown out`, `--thresholds file`, `--no-embed`.
 
 The first run downloads two models into `.cache/models`: the embedding model (`Xenova/bge-small-en-v1.5`, about 34 MB) and, for the `hybrid+rerank` rows, the reranker (`Xenova/bge-reranker-base`, int8-quantised, about 296 MB). It then embeds the corpus (into `.cache/embeddings`). Later runs reuse both, keyed by a hash of each line's text, so only changed lines are embedded again. `.cache/` is git-ignored and safe to delete. The model needs the optional dependency `@huggingface/transformers`; without it, dense and hybrid fail with a clear message rather than quietly falling back (`--no-embed` marks them unavailable instead).
 
@@ -26,11 +26,13 @@ The run prints the tables, writes `bench/results/latest.json` and `bench/results
 | `bench/queries/retrieval-*.jsonl` | `{id, type, query, gold: [{path, contains}], as_of?}` |
 | `bench/queries/stale-*.jsonl` | `{id, query, current: {path, contains}, stale: [...], marked, as_of?}` |
 | `bench/queries/privacy.jsonl` | `{id, path, text or text_b64, expect: "refuse" or "allow", category}` (base64 keeps secret-shaped test strings out of plain-text scanners) |
+| `bench/queries/also.jsonl` | `{id, also: [...], blind}`: other phrasings of the retrieval queries, as a calling agent would send. `blind: true` means written without seeing the labels. |
+| `bench/queries/update-pairs.jsonl` | `{id, kind, older, newer, update}`: pairs of lines that are, or only look like, a new value for the same fact |
 | `bench/gold/consolidate-*.json` | `{duplicates, conflicts, injections}` |
 
 Gold labels name a file and a substring of the line. `bench/load.ts` resolves each to exactly one retrieval id (`<path>#<lineId>`) and fails loudly, naming the query, when a label matches no line or several. Every file is validated with zod, so a typo in a field name is an error, not a silent skip.
 
-The corpus and query writers never saw the retrieval code.
+The corpus and query writers never saw the retrieval code. The two v3 files (`also.jsonl`, `update-pairs.jsonl`) were written by the author of the v3 retrieval code: see the caveats in [docs/retrieval-v3.md](../docs/retrieval-v3.md).
 
 ## The split
 
@@ -47,6 +49,8 @@ Systems:
 | `dense` | v2 dense only: bge-small-en-v1.5 embeddings, cosine. |
 | `hybrid` | BM25 and dense fused with reciprocal rank fusion, k = 60. |
 | `hybrid+rerank` | `hybrid`, then the top 20 rescored by a cross-encoder: a local int8-quantised copy of `bge-reranker-base` (`src/store/index/local-rerank.ts`). Workers AI runs the same model unquantised; the live check (`scripts/live-check/run.ts`) measured it on the test split at the same recall@5 (0.802) and MRR 0.711. If the reranker cannot load, the row says why and no number is produced. |
+| `v3-lexical`, `v3-hybrid`, `v3-hybrid+rerank` | What `memory_search` runs now: score fusion, the file description in the embedded text, outdated lines folded, rerank blended. The rows above keep the v2 pipeline and the v2 embedded text, so they stay comparable. |
+| `v3-lexical+also`, `v3-hybrid+also` | The same with the phrasings of `also.jsonl`. |
 
 Metrics, per system, overall and per query type: recall@5, MRR and nDCG@10 with binary gains (`src/core/retrieval/metrics.ts`, the same definitions markscheme v2 uses). Each query returns its top 10; temporal queries pass `as_of`. The clock is fixed at 2026-12-01T12:00:00Z, so results do not change with the date.
 
@@ -60,6 +64,12 @@ Results are split by whether the update is **marked** or **unmarked**:
 - An **unmarked** update is v1-style: both lines still look current. No metadata can filter the old one, so the system relies on ranking alone. A good number here means ranking (recency, provenance) did the work, and it is the harder test.
 
 The two groups answer different questions, so thresholds are set on them separately and they are never averaged into one headline.
+
+For the v3 systems the suite also reports how often the stale line was shown under the current one ("stale shown as outdated") and how often the current line was itself folded away, which would be a mistake.
+
+## Suite 5: unmarked update check
+
+Scores the check behind `outdated` and `possible_updates` on the labelled pairs, then runs it on every current line of the corpus. Flagged pairs that no gold file names are listed for a person to judge.
 
 ## Suite 3: privacy and injection
 

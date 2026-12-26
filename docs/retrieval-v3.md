@@ -69,15 +69,23 @@ It misses rewording on purpose. "Farid likes news by phone" and "Farid asked for
 | Rerank only when the channels disagree | 0.708 to 0.722 | 0.619 to 0.637 | 0.685 to 0.697 | 0.583 | no: blending did better |
 | Stronger recency bonus (up to 8 times) | 0.708 to 0.764 | 0.558 to 0.595 | 0.634 to 0.665 | 0.500 to 0.611 | no: no clear gain |
 
-The aliases, text and path rows and the two rescaling rows use score fusion with cosine rescaled from 0.5 or as named; the last six rows use the described text. The final code also stops doubling the description on file-level entries, which is why the shipped dev row is higher (0.792).
+How to read the rows: the recency and three rerank rows, like the bold ones, use the described text; the rest use the v2 text. The rows on embedding text (alone, first, path, aliases) and "no query instruction" also used the rescaled cosine, whose own row is 0.681. These runs came from throwaway scripts that embedded the corpus in their own batches, did not fold, and ran before the last edits, so the shipped code's dev row (0.792 / 0.604 / 0.686) is not the same as the 0.764 here. Other rows tried and dropped: taking the better of two vectors per line (0.639), squashing the reranker's score with a sigmoid before blending (0.708 to 0.750), description after the text (0.736).
 
-Against what I expected: (1) was half right, score fusion alone gave two or three queries. (4) was wrong, and was the most useful experiment: the description was the largest single gain. "The CTO" and "the pharmacy chain" are in descriptions, not in lines. (3) was wrong: blending beat gating. (2) held, with the limits below. (5) and (6) held.
+Against what I expected:
 
-`also`, on dev, was combined three ways: best of the phrasings, plain mean, and a mean in which the user's words count double. The last was best or level (recall@5 0.903, MRR 0.801). **I had seen the dev gold labels before writing the dev phrasings, so dev only chose the formula and says nothing about the gain.**
+1. Half right. Score fusion alone gave two to three queries and brought paraphrases level with dense.
+2. Too low. On test, `also` added more than rerank did.
+3. Gating did beat reranking everything (0.722 against 0.694), but blending beat both, and dev is too small to be sure.
+4. Wrong, and the most useful experiment. The description was the largest single gain. My guess at why: "the CTO" or "the pharmacy chain" is often in the description and not in the line.
+5. and 6. Held.
+
+`also`, on dev, was combined three ways: best of the phrasings, plain mean, and a mean in which the user's words count double. With the described text the last did best (recall@5 0.903, MRR 0.801, against 0.875 and 0.833). With the v2 text, "best of" had done better (0.944). **I had seen the dev gold labels before writing the dev phrasings, so dev only chose the formula and says nothing about the gain.**
 
 ## Results (test split, 81 queries, 26 December 2026)
 
-From `bench/results/latest.md`. The v2 rows are unchanged to the last digit.
+From `bench/results/latest.md`, run from an empty embedding cache. Every v2 row is the same as before.
+
+**These rows move with batching.** The local model is quantised, so a line's vector depends slightly on which lines are embedded with it. The same code gave v3 hybrid 0.858 as the benchmark runs it, and 0.833 (MRR 0.738 and 0.754, paraphrases 0.797) with two other batchings. v2 hybrid stayed at 0.667 in all three, "v3 hybrid + also" at 0.932. Read v3 hybrid as 0.83 to 0.86.
 
 | System | recall@5 | MRR | nDCG@10 | Paraphrase recall@5 (37) |
 |---|---|---|---|---|
@@ -105,7 +113,7 @@ Where v3 hybrid is worse than v2 hybrid on test: alias queries (recall@5 0.875 a
 |---|---|
 | Labelled lookalike pairs, dev | 0 of 31 wrongly flagged, 24 of 25 updates caught |
 | Labelled lookalike pairs, test | 1 of 59 wrongly flagged, 36 of 43 updates caught |
-| All 430 current lines of the corpus | 21 flagged. 19 are in the gold labels. The other 2 are real contradictions (two files give different joining dates for one person), though neither is a later update |
+| All 430 current lines of the corpus | 21 flagged. 11 are labelled updates. 8 are labelled conflicts, which share a `key:` and so are flagged by rule, not by skill. The other 2 are people whose joining date differs between two files: real contradictions, but not later updates. By my reading 1 of the 21 is a false alarm: retention "across all cohorts" (31 percent) against "for the v2 beta cohort" (36 percent), paired because both lines have the same key |
 | Marked updates with their metadata ignored | 44 of 44 pairs recognised |
 | Unmarked update pairs in the corpus | dev 3 of 6, test 8 of 17 |
 | Gold line of a retrieval query folded away | 0 of 117 queries, every v3 system |
@@ -114,24 +122,25 @@ Where v3 hybrid is worse than v2 hybrid on test: alias queries (recall@5 0.875 a
 ## Read these numbers with care
 
 - The test split was looked at in v2, and the README quoted its weak spots, which chose this work. It is not held out.
-- I wrote the labelled pairs and the check. The first 130 pairs came before the code, but I had already thought about the design, so the pair scores flatter it.
+- I wrote the labelled pairs and the check. The first 130 pairs came before the code, but I had already thought about the design, so the pair scores flatter it. The fairest figure is the first run of the first version on the test half: 31 of 39 updates caught, 0 of 45 lookalikes flagged. I ran that half again after each later fix, so it is no longer held out.
 - The corpus run of the check showed me one false alarm ("no more than two people from one team may be away" against "the team is 18 people") in a file outside the tuning slice. I fixed its causes in general terms (a limit against a size, "from" without "to") and measured again, so the corpus counts are not held out either. Before that fix: 22 flagged, 1 unrelated.
-- A unit test then found that "the pillow now costs 35 pounds" outdated "the pillow case costs 9 pounds". No lookalike pair had a word like "now" in it, so I fixed the rule and added 28 pairs that do.
-- The test phrasings for `also` were written from the query text alone, before any corpus file or test label was read. But I knew the file names, what the queries said together and the dev labels, as an agent that had called `memory_list` partly would. Treat the "+also" rows as what a well-informed agent gets.
+- A unit test then found that "the pillow now costs 35 pounds" outdated "the pillow case costs 9 pounds". No lookalike pair had a word like "now" in it, so I fixed the rule and added 28 pairs that do. One of them is still wrongly flagged (`cue-no-06`).
+- The test phrasings for `also` were written from the query text, without the test labels. But I knew the file names, the dev labels and the README, and some phrasings use names learnt there. Treat the "+also" rows as what an agent that already knows the memory gets, not a new one.
 - The description gain needs descriptions that say what a file is about. Files with the "TODO" placeholder get none of it.
 - The reranked rows use the local int8 copy of the model. None of the v3 rows has been run on Cloudflare.
 
 ## CPU
 
-`node scripts/cpu-search.ts 60`, Node 22 on a shared, busy 4-core machine, two runs each, medians in ms of CPU time. "Before" is commit 4155ed9 with the same script. The hybrid rows stub the models and the vector index, which run outside the Worker.
+`node scripts/cpu-search.ts 60`, Node 22 on a shared, busy 4-core machine, medians in ms of CPU time, one figure per run. "Before" is commit 4155ed9 with the same script. The hybrid rows stub the models and the vector index, which run outside the Worker.
 
 | Call | Before | After |
 |---|---|---|
-| Search, first after a write | 46.6, 47.8 | 47.5, 49.3 |
+| Search, first after a write | 46.6, 47.8, 60.2, 47.6, 48.5 | 47.5, 49.3, 54.5, 55.2, 53.6 |
 | Search, cached | 0.5, 0.7 | 0.7, 0.9 |
 | Search, cached, 3 phrasings | not available | 1.2, 1.4 |
 | Hybrid search, cached | 0.6, 0.7 | 1.1, 1.4 |
 | Hybrid search, cached, 3 phrasings | not available | 1.4, 1.6 |
 | `memory_append` of one line | 1.3, 1.4 | 2.1, 2.3 |
+| `memory_write` of 61 KB (not changed) | 17.6, 18.5, 19.1, 20.5, 21.0 | 26.9, 20.6, 19.7, 21.8, 20.6 |
 
-So the new work costs under 1 ms a call here. On Workers the v2 figures were several times higher than on Node for cached searches (4.1 ms lexical, 5.2 ms hybrid), so expect more there; it has not been measured. The first search after a write was over the free plan's 10 ms before and still is. The outdated check looks at the first 60 results only, and reads each line once per snapshot.
+A cached search or an append costs up to about 1 ms more. The first search after a write may cost a few ms more; the unchanged `memory_write` moved as much between runs, so this machine cannot say. That first search was far over the free plan's 10 ms before and still is. None of this was measured on Workers, where v2's cached searches took 4.1 ms (lexical) and 5.2 ms (hybrid), several times the Node figure, so the added cost may be larger there too. The outdated check looks at the first 60 results only and analyses each line once per snapshot.
