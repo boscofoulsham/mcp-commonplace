@@ -379,18 +379,17 @@ export function gradeUpdate(older: UpdateLine, newer: UpdateLine): UpdateGrade |
       const tailOnly = restA.every((w) => a.content.get(w) === "tail") && restB.every((w) => b.content.get(w) === "tail");
       return b.cue && shared >= 2 && tailOnly ? "check" : undefined;
     }
-    // One line says more: "4 pounds" and "9 pounds for express" are a rule and its exception, unless the newer line
-    // tells the change itself.
+    // One line says more: "4 pounds" and "9 pounds for express" are a rule and its exception. A word of change in the
+    // newer line makes that worth asking ("must now be uploaded within 14 days, or the claim may be refused").
     const narrower = restA.some((w) => a.content.get(w) === "subject") || restB.some((w) => b.content.get(w) === "subject");
-    return from !== undefined || (b.strongCue && (shared >= 3 || !narrower)) ? "check" : undefined;
+    return from !== undefined || (b.strongCue && shared >= 3) || (b.cue && !narrower) ? "check" : undefined;
   }
 
   // Same values, or none: a status, a yes or no, or a name may have changed. Extra words make an exception here too:
   // "the shop is open", "the shop is closed on bank holidays".
-  if (extra === 0) {
-    const flipped = (a.statuses.size > 0 && b.statuses.size > 0 && differ(a.statuses, b.statuses)) || (a.negated !== b.negated && shared >= 2);
-    return flipped && sameKinds ? (sameWords ? "new_value" : "check") : undefined;
-  }
+  const flipped = (a.statuses.size > 0 && b.statuses.size > 0 && differ(a.statuses, b.statuses)) || (a.negated !== b.negated && shared >= 2);
+  if (extra === 0) return flipped && sameKinds ? (sameWords ? "new_value" : "check") : undefined;
+  if (flipped && b.cue && extra <= 2 && (restA.length === 0 || restB.length === 0)) return "check";
 
   // A name in the same slot. Whether the slot holds one name or several is knowledge of the world, not of the words
   // ("our accountant is", "her brother is"), so a name is never more than "check". Everything left over on both
