@@ -45,7 +45,12 @@ or `{ notice, run, events, events_truncated }`).
   several agents at once are all kept.
 - Each run belongs to the signed-in GitHub user id. Nobody else can see or change it.
 - Every text field, including every key and value in `data`, goes through the same privacy filter as
-  memory (`PRIVACY_REFUSED`). `chat_url` and `needs.url` must be `https` with no user name or password.
+  memory (`PRIVACY_REFUSED`). A nested value is judged under every key above it, so anything inside a
+  `password` or `token` object counts as one. URLs are also scanned percent-decoded.
+- A long random id on its own looks like a secret and is refused. Put a session link in `chat_url`, or
+  the id in `data` under `id`, `session_id`, `run_id`, `thread_id`, `job_id` or a similar work id key.
+  Known token formats are refused there too.
+- `chat_url` and `needs.url` must be `https` with no user name or password.
 - Extra fields beyond the contract: `events[].id`, `events_truncated`, `truncated`, `notice`.
 
 ## Limits
@@ -113,6 +118,8 @@ D1 store; `tests/runs-contract.test.ts` runs the rules against both.
 
 ## Storage
 
-Two tables, `runs` and `run_events`, with indexes for the list queries. Every statement is prepared with
-bound values and scoped by owner. Each write is one `batch` (a transaction) whose SQL carries the status
-rules, so concurrent writers cannot lose each other's work. Nothing is deleted by the server.
+Two tables, `runs` and `run_events`, with indexes for the list queries. Each isolate runs the `CREATE ...
+IF NOT EXISTS` batch on first use; first calls that arrive together may each run it. Every statement is
+prepared with bound values and scoped by owner. Each write is one `batch` (a transaction) whose SQL
+carries the status rules, so concurrent writers cannot lose each other's work. Nothing is deleted by the
+server.

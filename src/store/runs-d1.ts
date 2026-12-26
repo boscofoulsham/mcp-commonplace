@@ -42,8 +42,13 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS run_events_by_run ON run_events (owner, run_id, at, seq)",
 ];
 
-/** Tables are created once per isolate and database; concurrent first calls share the one attempt. */
-const ready = new WeakMap<D1Like, Promise<unknown>>();
+/**
+ * Databases whose tables are known to exist, for the life of the isolate. Only the finished fact is
+ * kept, never the pending promise: in workerd a promise belongs to the request that made it, and if
+ * that request ends early it never settles, which would block every later request that awaited it.
+ * First calls that arrive together each run the same IF NOT EXISTS batch, which is harmless.
+ */
+const ready = new WeakSet<D1Like>();
 
 interface Sql {
   text: string;
@@ -140,14 +145,10 @@ export class D1RunStore implements RunStore {
   }
 
   private async batch(queries: Sql[]): Promise<D1Result[]> {
-    let tables = ready.get(this.db);
-    if (!tables) {
-      tables = this.db.batch(SCHEMA.map((text) => this.db.prepare(text)));
-      ready.set(this.db, tables);
-      // Forget a failed attempt, so the next call tries again.
-      tables.catch(() => ready.delete(this.db));
+    if (!ready.has(this.db)) {
+      await this.db.batch(SCHEMA.map((text) => this.db.prepare(text)));
+      ready.add(this.db);
     }
-    await tables;
     return this.db.batch(queries.map((q) => this.prepare(q)));
   }
 

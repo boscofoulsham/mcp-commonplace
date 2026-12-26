@@ -373,17 +373,75 @@ describe("validation", () => {
     expect((await withEvents(c, id)).events).toEqual([]);
     expect(await list(c)).toHaveLength(1);
   });
+
+  it("pairs a nested value with every key above it, not only the nearest", async () => {
+    const c = ctx();
+    const { id } = await start(c);
+    const password = ["Tr0ub4", "dor"].join("");
+    for (const data of [
+      { password: { v: password } },
+      { login: { password: [{ now: { v: password } }] } },
+      { password: { session_id: password } },
+    ]) {
+      const event = { kind: "progress", data };
+      await expect(call(c, "run_update", { id, event }), JSON.stringify(data)).rejects.toMatchObject({ code: "PRIVACY_REFUSED" });
+    }
+    const usage = { tokens: { input: 120000, output: 4096 }, login: { user: "alex", ok: true } };
+    expect((await update(c, { id, event: { kind: "progress", data: usage } })).event!.data).toEqual(usage);
+  });
+
+  it("scans URLs percent-decoded too, however many times they were encoded", async () => {
+    const c = ctx();
+    const encode = (s: string) => [...s].map((ch) => `%${ch.charCodeAt(0).toString(16)}`).join("");
+    const once = encode(fakeToken());
+    for (const value of [once, once.replaceAll("%", "%25"), `%zz.${once}`]) {
+      const link = `https://example.com/?t=${value}`;
+      await expect(call(c, "run_start", { title: "t", chat_url: link })).rejects.toMatchObject({ code: "PRIVACY_REFUSED" });
+      await expect(call(c, "run_start", { title: "t", needs: { question: "q", url: link } })).rejects.toMatchObject({ code: "PRIVACY_REFUSED" });
+    }
+    const fine = "https://example.com/a%20b/100%25?q=caf%C3%A9&next=https%3A%2F%2Fexample.com%2F";
+    expect((await start(c, { chat_url: fine })).chat_url).toBe(fine);
+  });
+
+  it("accepts session and run ids under an id key, but no known token format there", async () => {
+    const c = ctx();
+    const { id } = await start(c);
+    const session = ["session", "_01", "Q7wErTy2UiOp5AsDf8GhJk3L"].join("");
+    for (const data of [{ session_id: session }, { sessionId: session }, { agent: { thread_ids: [session] } }, { session: { id: session } }]) {
+      expect((await update(c, { id, event: { kind: "progress", data } })).event!.data).toEqual(data);
+    }
+    for (const data of [{ session_id: fakeToken() }, { secret_id: session }, { note: session }]) {
+      const event = { kind: "progress", data };
+      await expect(call(c, "run_update", { id, event }), JSON.stringify(Object.keys(data))).rejects.toMatchObject({ code: "PRIVACY_REFUSED" });
+    }
+  });
 });
 
 describe("D1 store", () => {
-  it("creates its tables once, safely when the first calls arrive together", async () => {
+  it("creates its tables on first use only, safely when the first calls arrive together", async () => {
     const db = new SqliteD1();
     const contexts = Array.from({ length: 5 }, () => context(new D1RunStore(db)));
     await Promise.all(contexts.map((c) => call(c, "run_start", { title: "t" })));
-    expect(db.seen.filter((sql) => sql.startsWith("CREATE TABLE IF NOT EXISTS runs "))).toHaveLength(1);
+    expect(await list(contexts[0]!)).toHaveLength(5);
     const before = db.seen.length;
     await call(contexts[0]!, "run_list", {});
     expect(db.seen.slice(before).some((sql) => sql.startsWith("CREATE"))).toBe(false);
+  });
+
+  it("is not blocked by an earlier request that ended while creating the tables", async () => {
+    // In workerd a promise made by a request that has gone never settles, so it must not be shared.
+    const db = new SqliteD1();
+    const batch = db.batch.bind(db);
+    let first = true;
+    db.batch = (s) => {
+      if (!first) return batch(s);
+      first = false;
+      return new Promise(() => {});
+    };
+    void call(context(new D1RunStore(db)), "run_start", { title: "dropped" }).catch(() => undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(first).toBe(false);
+    expect((await start(context(new D1RunStore(db)))).status).toBe("running");
   });
 
   it("tries again after a failed table creation", async () => {

@@ -74,11 +74,19 @@ export function checkPrivacy(field: string, value: string): void {
   }
 }
 
-/** Scans a URL as given and as it will be stored. Returns the stored form. */
+/** Printable ASCII escapes decoded until none is left. Spaces stay encoded, so a URL remains one word. */
+function percentDecoded(value: string): string {
+  for (;;) {
+    const next = value.replace(/%(2[1-9a-f]|[3-6][0-9a-f]|7[0-9a-e])/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    if (next === value) return value;
+    value = next;
+  }
+}
+
+/** Scans a URL as given, as it will be stored and percent-decoded. Returns the stored form. */
 export function normaliseUrl(field: string, value: string): string {
   const stored = httpsUrl(value)!.href;
-  checkPrivacy(field, value);
-  if (stored !== value) checkPrivacy(field, stored);
+  for (const form of new Set([value, stored, percentDecoded(stored)])) checkPrivacy(field, form);
   return stored;
 }
 
@@ -89,21 +97,38 @@ export function normaliseNeeds(needs: z.output<typeof fields.needs>): Needs {
   return { question: needs.question, options, url: needs.url ? normaliseUrl("needs.url", needs.url) : null };
 }
 
-/** Every key, every value and every "key: value" pair, one per line, for the privacy filter. */
-function dataLines(value: unknown, key: string | null, depth: number, out: string[]): void {
+/** Keys whose value is an id of a piece of work, not a credential: id, session_id, runIds, thread-id. */
+const WORK_ID_KEY = /^(?:(?:(?:agent|chat|check|conversation|event|job|parent|request|run|session|task|thread|trace)[_-]?)?ids?)$/i;
+const WORK_ID = /^[\w-]{1,100}$/;
+/** Enough of a key to act as a label. The whole key is scanned on its own line. */
+const label = (key: string) => key.slice(-100);
+
+/**
+ * Every key, every value, and every value paired with each key above it, one per line, for the privacy
+ * filter. A work id is only given with an "id:" label, which exempts it from the filter's high-entropy
+ * rule and from no other.
+ */
+function dataLines(value: unknown, keys: string[], depth: number, out: string[]): void {
   if (depth > L.dataDepth) throw invalid(`event.data is nested more than ${L.dataDepth} levels deep`);
-  if (key !== null) {
-    if (!plain(key)) throw invalid("event.data keys must not contain control characters");
-    out.push(key);
-  }
   if (Array.isArray(value)) {
-    for (const item of value) dataLines(item, key, depth + 1, out);
+    for (const item of value) dataLines(item, keys, depth + 1, out);
   } else if (typeof value === "object" && value !== null) {
-    for (const [k, v] of Object.entries(value)) dataLines(v, k, depth + 1, out);
+    for (const [key, v] of Object.entries(value)) {
+      if (!plain(key)) throw invalid("event.data keys must not contain control characters");
+      out.push(key);
+      dataLines(v, [...keys, key], depth + 1, out);
+    }
   } else {
     if (typeof value === "string" && !plain(value)) throw invalid("event.data must not contain control characters");
-    out.push(String(value));
-    if (key !== null) out.push(`${key}: ${String(value)}`);
+    const shown = String(value);
+    if (WORK_ID_KEY.test(keys.at(-1) ?? "") && WORK_ID.test(shown)) {
+      out.push(`id: ${shown}`);
+      // The filter looks 40 characters back for the id label, so these labels are cut shorter.
+      for (const key of keys.slice(0, -1)) out.push(`id: ${key.slice(-30)}: ${shown}`);
+    } else {
+      out.push(shown);
+      for (const key of keys) out.push(`${label(key)}: ${shown}`);
+    }
   }
 }
 
@@ -129,7 +154,7 @@ export function normaliseEvent(event: z.output<typeof fields.event>): NewEvent {
     const json = JSON.stringify(data);
     if (json.length > L.eventData) throw invalid(`event.data is over ${L.eventData} characters of JSON`);
     const lines: string[] = [];
-    dataLines(data, null, 0, lines);
+    dataLines(data, [], 0, lines);
     checkPrivacy("event.data", lines.join("\n"));
   }
   return { kind: event.kind, text: body, data };
