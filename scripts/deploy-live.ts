@@ -328,9 +328,18 @@ export interface Plan {
   added: string[];
   /** Durable Object classes this deploy creates. Cloudflare does not roll back past that. */
   creates: string[];
+  /** The cron triggers in wrangler.toml, sorted; null without [triggers], which leaves the live ones alone. */
+  crons: string[] | null;
   /** Whether this deploy sets the object's switch to off, because it creates the object and the switch was not set. */
   startsOff: boolean;
   notes: string[];
+}
+
+function declaredCrons(toml: Json): string[] | null {
+  const crons = isObject(toml.triggers) ? toml.triggers.crons : undefined;
+  if (crons === undefined) return null;
+  if (!Array.isArray(crons) || !crons.every((c) => typeof c === "string")) throw new Stop("The crons under [triggers] in wrangler.toml must be a list of texts.");
+  return [...crons].sort();
 }
 
 const SWITCH = "USE_MEMORY_ENGINE";
@@ -399,7 +408,7 @@ export function buildPlan(input: { toml: Json; settings: Json; bindings: Binding
     ...(isObject(toml.durable_objects) ? list(toml.durable_objects.bindings).map((b) => String(b.name)) : []),
   ].filter((n) => !names.has(n));
   const notes = declared.length > 0 ? [`In wrangler.toml but not on the live Worker, so left out: ${declared.join(", ")}.`] : [];
-  return { config, expected, added: added.map((b) => b.name), creates: objects.map((b) => String(b.class_name)), startsOff, notes };
+  return { config, expected, added: added.map((b) => b.name), creates: objects.map((b) => String(b.class_name)), startsOff, crons: declaredCrons(toml), notes };
 }
 
 // ---------------------------------------------------------------- Smoke test
@@ -597,6 +606,7 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
   log(`Keeping secrets: ${named((t) => SECRET_TYPES.has(t))}`);
   log(`Bindings: ${named((t) => !isVar(t) && !SECRET_TYPES.has(t))}`);
   if (plan.added.length > 0) log(`New bindings from build variables: ${plan.added.join(", ")}`);
+  if (plan.crons) log(`Cron triggers: ${plan.crons.join(", ") || "none"}`);
   for (const note of plan.notes) log(note);
   const creates = plan.creates.length > 0;
   if (creates) log(`This deploy creates the Durable Object class ${plan.creates.join(", ")}. ${NO_WAY_BACK}`);
@@ -633,6 +643,8 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
   // From here on the live Worker may have changed, so every failure ends in a rollback.
   let failure: string | null = null;
   let deployed: ActiveVersion[] | null = null;
+  // This deploy cannot be rolled back, so a missing trigger next to a Worker that answers is reported as just that.
+  let noTrigger: string | null = null;
   try {
     let now = await api.active();
     for (let i = 0; i < 6 && run.code === 0 && now[0]?.id === current.id; i++) {
@@ -643,15 +655,25 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
     if (now.length === 1 && now[0]?.id === current.id) {
       if (!sameList(await api.crons(), crons)) failure = "the cron triggers changed but the version did not";
       else throw new Stop("No new version went live. The previous version is still active, so there is nothing to roll back.");
-    } else if (run.code !== 0) failure = "Wrangler failed after the new version went live";
+    } else if (run.code !== 0 && !creates) failure = "Wrangler failed after the new version went live";
     else if (now.length !== 1 || !now[0]) failure = "the new version did not take all of the traffic";
     else {
       log(`New version: ${now[0].id}. Checking its settings and the public URL.`);
       const lost = lostBindings(plan.expected, withClass(await api.versionBindings(now[0].id), own), script);
       if (lost.length > 0) failure = `the new version lost or changed: ${lost.join(", ")}`;
       else {
+        // Triggers are not part of a version. Wrangler sets them right after the upload; make sure of it.
+        if (plan.crons && !sameList(await api.crons(), plan.crons)) {
+          try {
+            await api.script("create the cron triggers", "/schedules", { method: "PUT", body: plan.crons.map((cron) => ({ cron })) });
+          } catch (err) {
+            if (!creates || !(err instanceof Stop)) throw err;
+            noTrigger = err.message;
+          }
+        }
         const problems = await smoke(resource, deps);
         if (problems.length > 0) failure = `the public checks failed:\n${problems.map((p) => `  - ${p}`).join("\n")}`;
+        else if (run.code !== 0 && noTrigger === null) failure = "Wrangler failed after the new version went live, although the version answers correctly";
       }
     }
   } catch (err) {
@@ -662,6 +684,12 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
     log(`The deploy is not good: ${failure}`);
     await rollBack(api, deps, current.id, deployed, crons, resource, creates);
     throw new Stop("Deploy failed.");
+  }
+  if (noTrigger !== null) {
+    throw new Stop(
+      `The new version is live, has all its settings and answers correctly. Only the cron trigger is missing: ${noTrigger}\n` +
+        `Without it the nightly tidy does not run; everything else works. Nothing was rolled back. Add ${plan.crons?.map((c) => `"${c}"`).join(", ")} under Settings > Triggers > Cron Triggers of the Worker, or let the build's API token edit Workers Scripts and deploy again.${plan.startsOff ? ` ${SWITCH_ON}` : ""}`,
+    );
   }
   if (creates) log(`Deployed and checked. ${NO_WAY_BACK} Later deploys can be rolled back to this one.${plan.startsOff ? ` ${SWITCH_ON}` : ""}`);
   else log(`Deployed and checked. To undo it: Worker > Deployments in the dashboard, or npm run deploy:live -- --rollback ${current.id}`);

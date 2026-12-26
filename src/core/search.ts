@@ -150,12 +150,14 @@ function firstMatch(text: string, phrases: string[], qTokens: string[]): { index
   let best = { index: -1, length: 0 };
   for (const p of phrases) {
     const q = p.trim().toLowerCase();
-    if (q.length === 0) continue;
+    if (q.length === 0 || !lower.includes(q)) continue;
     const m = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(q)}(?![\\p{L}\\p{N}])`, "u").exec(lower);
     if (m && (best.index < 0 || m.index < best.index)) best = { index: m.index, length: q.length };
   }
   if (best.index >= 0) return best;
   for (const t of qTokens) {
+    // Cheaper than a pattern, and most tokens of a query are not in every line.
+    if (!lower.includes(t)) continue;
     const m = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(t)}[\\p{L}\\p{N}]*`, "u").exec(lower);
     if (m && (best.index < 0 || m.index < best.index)) best = { index: m.index, length: m[0].length };
   }

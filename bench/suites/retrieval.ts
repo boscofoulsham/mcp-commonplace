@@ -19,6 +19,11 @@ export interface RetrievalSplitResult {
   byType: Record<string, RetrievalRow>;
   /** Ids of queries with no gold line in the top 5, for debugging. */
   missed: string[];
+  /**
+   * Ids of queries where a gold line was folded under a newer line with the same key, so it is not a result of its
+   * own. The reader still sees it. Only for systems that fold.
+   */
+  goldFolded?: string[];
 }
 
 export interface RetrievalSystemResult {
@@ -38,6 +43,7 @@ interface Scored {
   recall5: number;
   mrr: number;
   ndcg10: number;
+  goldFolded?: boolean;
 }
 
 function row(scored: Scored[]): RetrievalRow {
@@ -55,6 +61,7 @@ function summarise(scored: Scored[]): RetrievalSplitResult {
     overall: row(scored),
     byType: Object.fromEntries(types.map((t) => [t, row(scored.filter((s) => s.c.type === t))])),
     missed: scored.filter((s) => s.recall5 === 0).map((s) => s.c.id),
+    ...(scored.some((s) => s.goldFolded !== undefined) ? { goldFolded: scored.filter((s) => s.goldFolded).map((s) => s.c.id) } : {}),
   };
 }
 
@@ -71,12 +78,15 @@ export async function runRetrieval(cases: RetrievalCase[], systems: BenchSystem[
     }
     const scored: Scored[] = [];
     for (const c of selected) {
-      const ranked = await system.search({ text: c.query, ...(c.asOf ? { asOf: c.asOf } : {}) }, RESULT_DEPTH);
+      const query = { text: c.query, ...(c.asOf ? { asOf: c.asOf } : {}), ...(c.also ? { also: c.also } : {}) };
+      const ranked = await system.search(query, RESULT_DEPTH);
+      const folded = await system.folded?.(query, RESULT_DEPTH);
       scored.push({
         c,
         recall5: recallAtK(ranked, c.gold, 5),
         mrr: mrr(ranked, c.gold),
         ndcg10: ndcgAtK(ranked, c.gold, 10),
+        ...(folded ? { goldFolded: c.gold.some((g) => folded.has(g)) } : {}),
       });
     }
     const bySplit: Partial<Record<Split, RetrievalSplitResult>> = {};

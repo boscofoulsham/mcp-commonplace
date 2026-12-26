@@ -92,7 +92,7 @@ cp wrangler.toml wrangler.local.toml
 | `[[d1_databases]]` | `binding = "RUNS_DB"`, `database_name = "mcp-commonplace-runs"` and the `database_id` from step 5 (add the block if the template has none) |
 | `ALLOWED_GITHUB_IDS` | your numeric id from step 3 |
 | `MEMORY_REPO` | `owner/name` of the private memory repo |
-| `MEMORY_BRANCH` | `main` unless you use another branch |
+| `MEMORY_BRANCH` | `main` unless you use another branch. If the branch does not exist, every tool says so; only a repository without any commit counts as an empty memory |
 | `MCP_RESOURCE` | leave the placeholder for now; you set it in step 7 |
 | `ALLOWED_REDIRECT_HOSTS` | keep `claude.ai,localhost,127.0.0.1` unless another app needs one more; see [clients.md](clients.md#redirect-hosts) |
 | `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL` | optional, set both or neither |

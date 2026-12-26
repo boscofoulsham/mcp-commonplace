@@ -55,8 +55,11 @@ interface World {
   /** Whether the public URL never answers for a version. */
   hangs: (version: string) => boolean;
   reachable: boolean;
+  /** newCrons: what Cloudflare has after the upload; without it, the triggers in the config, as Wrangler does. */
   wrangler: { code: number; output: string; goesLive: boolean; newBindings?: (sent: Binding[]) => Binding[]; newCrons?: string[] };
   rollbackStatus: number;
+  /** HTTP status of a write to the cron triggers. */
+  cronStatus: number;
 }
 
 /** Turn a generated config back into API bindings, as Cloudflare would after the upload. */
@@ -88,6 +91,7 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     hangs: () => false,
     reachable: true,
     rollbackStatus: 200,
+    cronStatus: 200,
     ...change,
     wrangler: { code: 0, output: "", goesLive: true, ...wrangler },
   };
@@ -116,6 +120,7 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     if (rest === "/settings") return ok({ bindings: versions.get(latest.id), ...w.settings });
     if (rest === "/subdomain") return ok(w.subdomain);
     if (rest === "/schedules") {
+      if (method === "PUT" && w.cronStatus !== 200) return no(w.cronStatus, 10100);
       if (method === "PUT") w.crons = (JSON.parse(String(init?.body)) as { cron: string }[]).map((c) => c.cron);
       return ok({ schedules: w.crons.map((cron) => ({ cron })) });
     }
@@ -175,7 +180,7 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
         versions.set(id, w.wrangler.newBindings?.(sent) ?? sent);
         latest.id = id;
         w.active = [{ version_id: id, percentage: 100 }];
-        if (w.wrangler.newCrons) w.crons = w.wrangler.newCrons;
+        w.crons = w.wrangler.newCrons ?? ((config as Json).triggers as { crons: string[] } | undefined)?.crons ?? w.crons;
       }
       return w.wrangler;
     },
@@ -254,6 +259,24 @@ describe("deploy:live", () => {
       migrations: [{ tag: "v1", new_sqlite_classes: ["MemoryEngine"] }],
       ai: { binding: "AI" },
     });
+  });
+
+  it("creates the nightly cron trigger, also when Wrangler left it out, and changes nothing that is right", async () => {
+    const nightly = (tracked().triggers as { crons: string[] }).crons;
+    expect(nightly).toHaveLength(1);
+    const t = setup();
+    expect((await t.run()).out).toContain(`Cron triggers: ${nightly[0]}`);
+    expect(t.w.crons).toEqual(nightly);
+    expect(t.writes).toEqual([]);
+    const left = setup({}, { newCrons: [] });
+    expect((await left.run()).code).toBe(0);
+    expect(left.w.crons).toEqual(nightly);
+    // No [triggers] in the code: whatever the live Worker has stays.
+    const none = setup({ crons: ["1 1 * * *"] });
+    delete none.w.toml.triggers;
+    expect((await none.run()).code).toBe(0);
+    expect(none.w.crons).toEqual(["1 1 * * *"]);
+    expect(none.writes).toEqual([]);
   });
 
   describe("with the memory object", () => {
@@ -483,7 +506,8 @@ describe("deploy:live rolls back", () => {
     expect(out).toContain("GET /mcp: HTTP 500, expected 401");
     expect(out).toContain(`Version ${OLD} is active again at 100%`);
     expect(out).toContain("previous version answers correctly");
-    expect(t.writes).toEqual([rollbackTo(OLD)]);
+    // The nightly trigger this deploy created goes too, because a version does not hold triggers.
+    expect(t.writes).toEqual([rollbackTo(OLD), { method: "PUT", path: expect.stringContaining("/schedules") as string, body: [] }]);
     expect(t.w.active).toEqual([{ version_id: OLD, percentage: 100 }]);
   });
 
@@ -507,6 +531,29 @@ describe("deploy:live rolls back", () => {
     const t = setup({ crons: ["1 1 * * *"], healthy: (v) => v !== NEW }, { newCrons: ["7 3 * * *"] });
     expect((await t.run()).out).toContain("cron triggers are back");
     expect(t.w.crons).toEqual(["1 1 * * *"]);
+  });
+
+  it("when the nightly cron trigger cannot be created", async () => {
+    const t = setup({ bindings: [...v1(), ENGINE], cronStatus: 403 }, { newCrons: [] });
+    const { code, out } = await t.run();
+    expect(code).toBe(1);
+    expect(out).toContain("could not create the cron triggers");
+    expect(t.w.active[0]?.version_id).toBe(OLD);
+  });
+
+  it("but not when only the trigger is missing and this deploy cannot be undone", async () => {
+    // What Wrangler does without the right to set triggers: it stops after the upload.
+    for (const code of [0, 1]) {
+      const t = setup({ cronStatus: 403, rollbackStatus: 400 }, { code, newCrons: [] });
+      const { code: exit, out } = await t.run();
+      expect(exit).toBe(1);
+      expect(out).toMatch(/is live, has all its settings and answers correctly\. Only the cron trigger is missing/);
+      expect(out).not.toMatch(/ROLLBACK|broken/);
+      expect(t.w.active[0]?.version_id).toBe(NEW);
+      expect(t.rolledBackAt()).toBeUndefined();
+    }
+    const broken = setup({ cronStatus: 403, rollbackStatus: 400, healthy: (v) => v !== NEW }, { code: 1, newCrons: [] });
+    expect((await broken.run()).out).toContain("ROLLBACK FAILED");
   });
 
   it("within five minutes when the new version never answers", async () => {
@@ -536,7 +583,7 @@ describe("deploy:live rolls back", () => {
         if (v === NEW) t.w.active = [{ version_id: OLD, percentage: 100 }];
         return v === OLD && t.w.crons[0] === "1 1 * * *";
       },
-    }, { newCrons: ["7 3 * * *"] });
+    });
     const { code, out } = await t.run();
     expect(code).toBe(1);
     expect(out).toContain("already active again");

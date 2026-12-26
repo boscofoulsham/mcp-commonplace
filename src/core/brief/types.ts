@@ -74,6 +74,8 @@ export interface BriefResult {
   /** The start of the task, at most 160 characters: the caller has the rest. */
   task: string;
   brief: string;
+  /** Names files that could not be read. It stands beside the brief in the data and below it in the text. */
+  warning?: string;
   /** Size of the default answer as JSON (see answerData), in characters / 4: what a client that shows structuredContent gives its model. */
   tokens: number;
   sections: BriefSection[];

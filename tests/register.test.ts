@@ -162,6 +162,13 @@ describe("buildServer", () => {
     expect(seen[0]!.actor.client).toBe("claude-work");
   });
 
+  it("says when to save one fact and when to save a session, so that no client needs a hook for it", () => {
+    const line = (tool: string): string => SERVER_INSTRUCTIONS.split("\n").find((l) => l.includes(tool))!;
+    expect(line("memory_append")).toMatch(/^- One durable fact now /);
+    expect(line("memory_save_session")).toMatch(/^At the end of a session, or when asked to remember several things, call memory_save_session yourself/);
+    expect(line("memory_save_session")).toContain("if both are true, do nothing");
+  });
+
   it("sends instructions under 4,096 characters, in plain punctuation", () => {
     expect(SERVER_INSTRUCTIONS.length).toBeLessThan(4096);
     expect(SERVER_INSTRUCTIONS).not.toContain(String.fromCharCode(0x2014));

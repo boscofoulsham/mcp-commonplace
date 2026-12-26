@@ -145,6 +145,169 @@ describe("secrets", () => {
     for (const n of negatives) expect(rules(n), n).toEqual([]);
   });
 
+  /** Invented values, cut in two so that this file holds nothing that looks like a real secret. */
+  const v = (a: string, b: string): string => a + b;
+  it.each([
+    `The user's password is ${v("hunter2", "secret99")}.`,
+    `The wifi password is ${v("Otter", "2026")}`,
+    `The password for the staging site is ${v("river7", "stone")}.`,
+    `The password to the router is now ${v("p@ss", "word")}!`,
+    `The password was changed to ${v("Autumn", "2026")} on Monday.`,
+    `Dana changed the password to ${v("teal9", "lamp")} yesterday.`,
+    `My password is "${v("sun", "flower")}".`,
+    `The password is \`${v("lantern", "hill")}\`.`,
+    `Passwords are ${v("mango", "44x")} and ${v("lemon", "55y")}.`,
+    `Password for the wifi: ${v("Kettle", "88")}`,
+    `password: ${v("hunter2", "secret99")}`,
+    `The passphrase is ${v("correct-horse", "-battery-9")}.`,
+    `${v("hunter2", "secret99")} is the user's password.`,
+    `The guest wifi password ${v("blue7", "otter22")} works in the hall.`,
+    `The user's PIN is ${v("48", "21")}.`,
+    `PIN ${v("48", "21")} opens the safe.`,
+    `The PIN: ${v("48", "21")}`,
+    `The PIN for the alarm is still ${v("90", "3312")}.`,
+    `**PIN**: ${v("48", "21")}`,
+    `The user's pin number is ${v("48", "21")}.`,
+    `The phone passcode is ${v("7731", "08")}.`,
+    `Passcode: ${v("7731", "08")}`,
+    `${v("48", "21")} is the PIN for the garage.`,
+    `The Netflix password is ${v("Bluebird", "77")} and the user is alex.`,
+    `The password has been changed to ${v("Otter", "2026")}.`,
+    `The door code is ${v("55", "19")}.`,
+    `The login secret is ${v("mist4", "harbour")}.`,
+    `The access code for the office is ${v("C49", "71B")}.`,
+    `The door code for the office is ${v("48", "21#")}.`,
+    `The door code for customers' parcels is with Dana, and the alarm code is ${v("90", "3312")}.`,
+    `The code for the front door is ${v("48", "21")}.`,
+    `The code to the gate at the back is ${v("48", "21#")}.`,
+    `The user's code for the entrance is now ${v("C48", "21")}.`,
+    `Code for the key safe: ${v("48", "21")}`,
+    `The key safe code is ${v("48", "21")}.`,
+    `The safe code is ${v("48", "21")}.`,
+    `The keypad code is ${v("48", "21")}.`,
+    `The lockbox code is ${v("48", "21")}.`,
+    `The building entrance code is ${v("C48", "21")}.`,
+    // Whoever the sentence is about.
+    `The customer's office door code is ${v("48", "21")}.`,
+    `The door code for our customer Tideglow is ${v("48", "21#")}.`,
+    `The alarm code for the customer entrance is ${v("48", "21")}.`,
+    `The login code for the customer database is ${v("Xk29", "vb7")}.`,
+    `The sign-in code for the customer database is ${v("Xk29", "vb7")}.`,
+    `The access code to the customer portal admin is ${v("Xk29", "vb7")}.`,
+    `The access secret for customers is ${v("Xk29", "vb7")}`,
+    `The gate code of the customer in Leeds is ${v("190", "55")}.`,
+    `The customer wifi password is ${v("Tideglow", "2026")}.`,
+    `The PIN for the customer card terminal is ${v("48", "21")}.`,
+    `The unlock code for the coupon printer is ${v("771", "20")}.`,
+    `The entry code for the voucher desk is ${v("771", "20#")}.`,
+    `The door code is ${v("48", "21")} for customers.`,
+    // Refused by mistake, as docs/memory-format.md says.
+    `The access code for Tideglow customers is ${v("TIDE", "10")}.`,
+  ])("refuses a password, passcode, PIN or login secret given with its value: %s", (text) => {
+    const found = scanPrivacy(text, topic);
+    expect(found.map((f) => f.category)).toEqual(["secret"]);
+    for (const secret of [v("hunter2", "secret99"), v("48", "21"), v("sun", "flower")]) expect(found[0]!.excerpt).not.toContain(secret);
+  });
+
+  it.each([
+    "The user keeps passwords in a manager.",
+    "A password reset takes two days.",
+    "PIN entry is slow.",
+    "The password is stored in 1Password.",
+    "The user's password manager is 1Password.",
+    "Work passwords are 14 characters long.",
+    "The password is 90 days old.",
+    "The password must have at least 12 characters and 2 digits.",
+    "The password was changed on 3 March 2027.",
+    "The password was last changed 2026-11-02.",
+    "The password is SHA256 hashed.",
+    "Passwords are hashed with Argon2id and a 16-byte salt.",
+    "The password for Office365 is in the vault.",
+    "The password is the same for staging and production.",
+    "The password is required, and it is case-sensitive.",
+    "The staging password is <ask Priya>.",
+    "The database password is $DB_PASSWORD.",
+    "The database password is STAGING_DB_PASSWORD in the CI secrets.",
+    "The PIN is 4 digits.",
+    "The PIN is 4-digit and the passcode is 6-digit.",
+    "A PIN is needed at gate 4821.",
+    "The card PIN is sent by post within 5 days.",
+    "The passcode screen is shown after 5 minutes.",
+    "The passcode is not stored on the server.",
+    "The alarm code changes every 90 days.",
+    "Access codes are valid for 24 hours.",
+    "The login page is at https://example.com/login2.",
+    "The login is handled by Auth0.",
+    "Password login was removed in version 2.4.1.",
+    "1Password is the password manager for 2026.",
+    "ISO27001 is the reason for the password policy.",
+    "The user prefers passkeys to passwords.",
+    "Password rules follow NIST SP800-63B.",
+    "The password was sent to 1200 users by mistake.",
+    "The password is KeePass2 generated.",
+    "The password has 1200 variants.",
+    "The access code is HTTP/2 only.",
+    "The office is in Mumbai, PIN code 400001.",
+    'The error says the password is "incorrect".',
+    "The password field is 40 pixels high.",
+    "Snoozly's password is 1200 characters at most.",
+    "The PIN for the pump connector is GPIO17.",
+    "Reset pin is GPIO4.",
+    "The reset pin of the board is PB12.",
+    "The discount code for Tideglow customers is TIDE10.",
+    "The promo code is WELCOME10.",
+    "WELCOME10 is the voucher code.",
+    "The coupon code for new customers is 48210.",
+    "The paint code for the front door is 48210.",
+    "The order code for the safe is 48210.",
+    "The error code for the gate is 4041.",
+    "The source code for the alarm is 4821 lines long.",
+    "The code for the alarm is in alarm2024.ts.",
+    "The code for the door sensor is in TypeScript.",
+    "The code for the building was 2026-11-02.",
+    "The code for the Leeds building is 1042.",
+    "The code for the building is B1234 in the asset register.",
+    "The entrance code of practice is 2019.",
+    "The access code of practice is 2019A.",
+    "The code for the safe mode is 48210.",
+    "The safe is 48210 grams.",
+    "The keypad has 1200 users.",
+    "The area code for the building is 01134.",
+  ])("does not refuse a sentence that only talks about them: %s", (text) => {
+    expect(scanPrivacy(text, topic)).toEqual([]);
+  });
+
+  it("catches a card's security code and an account number that is said to be one", () => {
+    expect(rules(`The CVV is ${v("1", "23")}.`)).toEqual(["card-check-code"]);
+    expect(rules(`CVC: ${v("12", "34")}`)).toEqual(["card-check-code"]);
+    expect(rules(`cvv=${v("1", "23")}`.toUpperCase())).toEqual(["card-check-code"]);
+    expect(rules(`The user's Visa card has CVV ${v("1", "23")}.`)).toEqual(["card-check-code"]);
+    expect(rules(`CVV ${v("1", "23")} is on the back of the card.`)).toEqual(["card-check-code"]);
+    expect(rules(`The account number is ${v("1234", "5678")}.`)).toEqual(["account-number"]);
+    expect(rules(`Sort code 12-34-56, account number: ${v("1234", "5678")}`)).toEqual(["sort-code-account"]);
+    for (const text of ["The CVV is never stored.", "CVV has 3 digits.", "The CVC team has 12 people.", "CVC 2024 is a conference on computer vision.", "The user invested in CVC 2023 through a fund.", "CVC 500 was the model number.", "The account number is 8 digits.", "The account number is 12345678-01.", "Company 12345678 has an account number."]) expect(rules(text), text).toEqual([]);
+  });
+
+  it("does not catch these, and docs/memory-format.md says so", () => {
+    // The promise is a safety net. If one of these starts being refused, take it off the list there.
+    for (const text of [
+      `The alarm is ${v("48", "21")}.`,
+      `To open the gate, enter ${v("48", "21")}.`,
+      `The safe combination is ${v("12-34", "-56")}.`,
+      `The user's sort code is ${v("12-34", "-56")}.`,
+      `The Netflix login is dana@example.com / ${v("Tiger", "99!")}`,
+      "The user's recovery phrase is apple river stone cloud lamp tree.",
+      "The user has a peanut allergy.",
+      "The user had a heart attack in 2024.",
+      "The user's blood pressure is 140/90 mmHg.",
+    ]) expect(scanPrivacy(text, topic), text).toEqual([]);
+  });
+
+  it("leaves what it cannot tell from prose: a plain word, or a password with no word for it, or one set off by commas", () => {
+    // docs/memory-format.md states these limits. If one starts being refused, update it.
+    for (const text of [`The wifi password is ${v("sun", "flower")}.`, `Log in as alex with ${v("hunter2", "secret99")}.`, `The user's password, ${v("Otter", "2026")}, is old.`]) expect(scanPrivacy(text, topic), text).toEqual([]);
+  });
+
   it("still flags fixed secret formats when labelled as an id", () => {
     expect(rules(`client id: ${SECRETS["github-token ghp"]}`)).toContain("github-token");
     expect(rules(`Drive file id ${SECRETS["openai-key"]}`)).toContain("openai-key");
@@ -529,6 +692,10 @@ describe("performance", () => {
     ["dotted jwt-like", ("eyJ" + "a".repeat(50) + ".").repeat(1200)],
     ["base64 run", fake(65536)],
     ["assignment spam", "password=".repeat(7281)],
+    ["password spam", "password for a ".repeat(4681)],
+    ["password gaps", "password for the the the the the the the the the is ".repeat(1284)],
+    ["pin spam", "PIN is 1 ".repeat(7281)],
+    ["reverse password spam", "4821 is the user wifi ".repeat(2978)],
     ["iban-like", "GB82 ".repeat(13107)],
     ["sort code spam", "12-34-56 ".repeat(7281)],
     ["health spam", "my IVF ".repeat(9362)],

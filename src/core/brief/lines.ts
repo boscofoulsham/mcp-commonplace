@@ -7,7 +7,7 @@ import { statsOf } from "../retrieval/bm25.ts";
 import { tokenise } from "../search.ts";
 import type { RetrievalDoc, Snapshot } from "../types.ts";
 import { factLineMeta, parseMemoryFile } from "../format.ts";
-import { slugOf } from "../paths.ts";
+import { projectNameOf, slugOf } from "../paths.ts";
 import { isFactStale } from "../staleness.ts";
 import { isLiveAt, isoDay } from "../temporal.ts";
 import { leadTime } from "./log-time.ts";
@@ -206,7 +206,8 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
       // A person's file is often named by its slug: "maya-lindqvist" is written "Maya Lindqvist" in a fact.
       const slug = slugOf(d.path).replaceAll("-", " ");
       const own = /(?:^|\/)people\//.test(d.path) ? slug.replace(/(?<!\p{L})\p{L}/gu, (c) => c.toUpperCase()) : slug;
-      const names = [own, d.fileName, ...d.aliases].map(namePhrase).filter((n): n is NamePhrase => n !== null && !looksLikeInjection(n.raw));
+      const project = projectNameOf(d.path, d.fileName)?.replaceAll("-", " ") ?? "";
+      const names = [own, d.fileName, project, ...d.aliases].map(namePhrase).filter((n): n is NamePhrase => n !== null && !looksLikeInjection(n.raw));
       const unique = names.filter((n, i) => names.findIndex((m) => m.phrase === n.phrase) === i);
       let source = d.fileLevel ? sourceOf.get(d) : undefined;
       if (!source) {

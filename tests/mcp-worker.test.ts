@@ -35,7 +35,7 @@ vi.mock("../src/worker/retrieval.ts", () => ({
 }));
 
 const entry = await import("../src/worker/index.ts");
-const { apiHandler } = entry;
+const { apiHandler, default: worker } = entry;
 const { VERSION } = await import("../src/worker/version.ts");
 
 function env(overrides: Record<string, string> = {}): Env {
@@ -125,5 +125,31 @@ describe("server version", () => {
     const text = await res.text();
     const data = JSON.parse(text.split("\n").find((l) => l.startsWith("data: "))!.slice(6)) as { result: { serverInfo: unknown } };
     expect(data.result.serverInfo).toEqual({ name: "mcp-commonplace", version: "2.0.0" });
+  });
+});
+
+describe("the nightly trigger", () => {
+  const controller = { scheduledTime: Date.parse("2026-12-10T03:17:00Z"), cron: "17 3 * * *", noRetry() {} } as unknown as ScheduledController;
+
+  const local = { MCP_RESOURCE: "http://localhost:8787/mcp" };
+
+  it('does nothing with TIDY = "off", and never throws', async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await worker.scheduled(controller, env({ ...local, TIDY: "off" }));
+    expect(error).not.toHaveBeenCalled();
+    // The store in this file has no methods, so the tidy fails; a missing setting stops it before that.
+    await worker.scheduled(controller, env(local));
+    await worker.scheduled(controller, env({ ...local, MEMORY_REPO: "" }));
+    expect(error.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining("nightly tidy failed"), expect.stringContaining("not configured")]);
+    error.mockRestore();
+  });
+
+  it("is skipped with one log line on a deployed Worker without the memory object", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await worker.scheduled(controller, env());
+    expect(error).not.toHaveBeenCalled();
+    expect(log.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringMatching(/scheduled work skipped.*USE_MEMORY_ENGINE/)]);
+    vi.restoreAllMocks();
   });
 });

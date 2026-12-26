@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { answerData, buildMemoryBrief, BRIEF_LIMITS } from "./brief/index.ts";
 import { MemoryError, type ToolDef } from "./types.ts";
+import { unreadWarning } from "./unread.ts";
 
 const BriefInput = z.object({
   task: z
@@ -48,18 +49,21 @@ const memoryBrief: ToolDef = {
     }
     const input = parsed.data;
     const snapshot = await ctx.store.snapshot();
+    // Files that could not be read are named in both forms, inside max_tokens: a small budget names fewer of them.
+    const most = input.max_tokens ?? BRIEF_LIMITS.defaultTokens;
+    const warning = [5, 4, 3, 2, 1].map((n) => unreadWarning(snapshot.unread, n)).find((w, i) => !w || i === 4 || w.length <= most);
     const result = await buildMemoryBrief(
       snapshot,
       {
         task: input.task,
-        maxTokens: input.max_tokens ?? BRIEF_LIMITS.defaultTokens,
+        maxTokens: most,
         also: input.also ?? [],
         ...(input.repo?.trim() ? { repo: input.repo.trim() } : {}),
         ...(input.project?.trim() ? { project: input.project.trim() } : {}),
       },
-      { now: ctx.now(), ...(ctx.retrieval ? { retrieval: ctx.retrieval } : {}), ...(ctx.runs ? { runs: { store: ctx.runs, owner: ctx.actor.userId } } : {}) },
+      { now: ctx.now(), ...(warning ? { warning } : {}), ...(ctx.retrieval ? { retrieval: ctx.retrieval } : {}), ...(ctx.runs ? { runs: { store: ctx.runs, owner: ctx.actor.userId } } : {}) },
     );
-    return { text: result.brief, data: answerData(result, snapshot.head, input.data ?? false) };
+    return { text: warning ? `${result.brief}\n\n${warning}` : result.brief, data: answerData(result, snapshot.head, input.data ?? false) };
   },
 };
 

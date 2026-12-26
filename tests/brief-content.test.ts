@@ -74,6 +74,18 @@ describe("the newest line of a log that fits the task", () => {
     }
   });
 
+  it.each([500, 520, 550, 600])("names the newest lines of many logs with long lines at %i tokens, rather than count them", async (max_tokens) => {
+    const words = ["kiln", "canoe", "roof", "fence", "piano", "cellar", "attic", "pond", "shed", "gate", "stove"];
+    const path = (w: string): string => `projects/boat-house/topics/progress-of-the-${w}-this-winter.md`;
+    const files = Object.fromEntries(words.map((w) => [path(w), file(w, log(w, 12).map((l) => l.replace("fitted", `${"measured twice, then wrote the number down, ".repeat(w === "kiln" ? 11 : 6)}fitted`)))]));
+    const also = [words.slice(1, 4), words.slice(4, 7), words.slice(7, 9), words.slice(9)].map((w) => w.join(" and "));
+    const a = await answer({ files: { ...others, ...files, "preferences.md": rules }, input: { task: "Plan the week with the kiln", also, project: "boat house", max_tokens } });
+    const wanted = words.filter((w) => a.text.includes(`${path(w)}:17`));
+    const counted = /(\d+) more lines? in/.exec(a.text)?.[1];
+    expect(wanted.length, `${wanted.join(" ")}, counted ${counted}`).toBeGreaterThanOrEqual(8);
+    expect(a.tokens).toBeLessThanOrEqual(max_tokens);
+  });
+
   it("takes the log the task names before one that only another phrasing names", async () => {
     const a = await answer({ files: { ...many, "areas/piano-lid.md": file("Piano lid", log("lid", 12)) }, input: { task: "Continue the kiln", also: ["piano lid", "canoe"], max_tokens: 500 } });
     expect(a.text).toContain("## Latest in areas/kiln.md\n- 2026-12-24 09:00 kiln step 11:");

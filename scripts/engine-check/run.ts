@@ -252,6 +252,14 @@ async function everyTool(s: Server, token: string): Promise<{ reads: Record<stri
   check("commits carry the signed-in user", s.github.commits.length > 0 && s.github.commits.every((c) => c.includes("Memory-User: person-1001")), s.github.commits);
   const back = await call("log_handback", { agent: "check", model: "none", task: "check", claims: ["it runs"], tests_run: [] });
   await call("log_outcome", { handback_id: back.id, kind: "accepted" });
+  const facts = [{ text: "The Hull stand is number 16.", tag: "stated", key: "stand.number", path: "topics/check.md" }];
+  const saved = await call("memory_save_session", { summary: "Stand numbers", facts });
+  check("a saved session closes the old line and adds the new one", /number 16/.test(s.github.files.get("topics/check.md") ?? ""), s.github.files.get("topics/check.md"));
+  const beforeSave = s.github.commits.length;
+  await call("memory_save_session", { summary: "Stand numbers", facts });
+  check("the same save again writes nothing", s.github.commits.length === beforeSave, s.github.commits.slice(beforeSave));
+  await call("memory_undo", { save_id: saved.save_id });
+  check("an undo takes it out again", !/number 16/.test(s.github.files.get("topics/check.md") ?? ""), s.github.files.get("topics/check.md"));
   await call("memory_delete", { path: "topics/check.md", version: version("topics/check.md") });
   const run = ((await call("run_start", { title: "Check run" })).run as { id: string }).id;
   await call("run_update", { id: run, event: { kind: "progress", text: "half way" } });
@@ -281,6 +289,14 @@ async function everyTool(s: Server, token: string): Promise<{ reads: Record<stri
   return { reads, used };
 }
 
+/** What the cron trigger does, through wrangler dev's own address for it. */
+async function cron(s: Server): Promise<{ status: number; reads: number; commits: string[]; ms: number }> {
+  const [reads, commits, from] = [s.github.snapshots, s.github.commits.length, performance.now()];
+  const res = await s.fetch("/cdn-cgi/handler/scheduled?cron=17+3+*+*+*");
+  await res.text();
+  return { status: res.status, reads: s.github.snapshots - reads, commits: s.github.commits.slice(commits), ms: Math.round(performance.now() - from) };
+}
+
 const names = async (s: Server, token: string): Promise<string[]> => ((await s.rpc(token, "tools/list")).tools as { name: string }[]).map((t) => t.name).sort();
 const hello = { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "check", version: "1" } };
 
@@ -294,6 +310,8 @@ async function plain(object: "off" | "missing"): Promise<{ edges: Record<string,
     const everything = JSON.stringify([await s.rpc(token, "initialize", hello), await s.rpc(token, "tools/list"), await s.rpc(token, "prompts/list"), await s.rpc(token, "prompts/get", { name: "session-brief", arguments: {} })]);
     check("nothing it says mentions memory_brief", !everything.includes("memory_brief"));
     const { reads } = await everyTool(s, token);
+    const night = await cron(s);
+    check("the nightly tidy is skipped, and reads nothing", night.status === 200 && night.reads === 0 && night.commits.length === 0, night);
     if (object === "off") check("nothing reached the object", (await s.object("boot")).requests === 0);
     return { edges: refused, reads };
   } finally {
@@ -391,6 +409,9 @@ async function withObject(without: { edges: Record<string, unknown>; reads: Reco
     const at = s.github.snapshots;
     for (const token of [a, b, a, b]) await s.tool(token, "memory_search", { query: "newsletter" });
     check("chats share one snapshot of the memory", s.github.snapshots - at <= 1, s.github.snapshots - at);
+
+    const night = await cron(s);
+    check(`the nightly tidy runs in the object, as one commit (${night.ms} ms, wall time)`, night.status === 200 && night.reads > 0 && night.commits.length === 1 && night.commits[0]?.includes("nightly-tidy") === true, night);
 
     const stop = new AbortController();
     const gone = s.post(a, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "memory_brief", arguments: { task: "a task nobody waits for" } } }, {}, stop.signal).catch(() => "aborted");

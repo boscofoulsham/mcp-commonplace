@@ -35,11 +35,17 @@ MEMORY_BRANCH = "main"
 # Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default: it was within
 # noise on the benchmark's dev split, where the decision was made (see the README).
 # RERANK = "on"
+# The nightly tidy (see [triggers]) folds repeated facts and lists similar ones. "off" turns it off.
+# TIDY = "off"
 # The memory object (see [[durable_objects.bindings]]): "off" does all work in the Worker instead, which then does
-# not offer memory_brief once deployed.
+# not offer memory_brief once deployed, and skips the nightly tidy.
 # USE_MEMORY_ENGINE = "off"
 # Live run state dashboards on other origins (docs/runs.md): exact https origins, comma-separated. Default none.
 # DASHBOARD_ORIGINS = "https://dashboard.example.com"
+
+# Once a night, 03:17 UTC. It runs in the memory object; without it a deployed Worker skips it. Every tidy is one commit that memory_undo can reverse. See docs/session-saving.md.
+[triggers]
+crons = ["17 3 * * *"]
 
 # OAuth state (clients, grants, hashed tokens). Create with: npx wrangler kv namespace create OAUTH_KV
 [[kv_namespaces]]

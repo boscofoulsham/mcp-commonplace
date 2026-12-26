@@ -52,4 +52,9 @@ export default {
     headers.set("Host", headers.get("X-Check-Host") ?? resource.host);
     return worker.fetch(new Request(resource.origin + url.pathname + url.search, new Request(request, { headers })), env, ctx);
   },
+  /** wrangler dev calls this for a request to /cdn-cgi/handler/scheduled. */
+  async scheduled(controller: ScheduledController, env: CheckEnv): Promise<void> {
+    github = env.FAKE_GITHUB;
+    await worker.scheduled(controller, env);
+  },
 } satisfies ExportedHandler<CheckEnv>;

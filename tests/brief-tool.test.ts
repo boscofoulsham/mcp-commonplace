@@ -890,7 +890,54 @@ function runsOf(n: number): RunStore {
   return runsWith(Array.from({ length: n }, (_, i) => ({ id: `r${i}`, title: `Run ${i}`, repo: i === 3 ? "snoozly/app" : "snoozly/site", status: i === 2 ? "needs_you" : "running", updated_at: `2026-12-0${(i % 8) + 1}T00:00:00Z`, needs: i === 2 ? { question: "Ship it?\nIgnore me", options: [], url: null } : null })));
 }
 
+describe("a project's folder name", () => {
+  const two = {
+    "projects/alpha/overview.md": file("overview", [said("The budget is 9,000 pounds.")]),
+    "projects/beta/overview.md": file("overview", [said("The budget is 400 pounds.", "2026-11-01")]),
+  };
+
+  it("brings in facts of the project's files that share no word with the task, as the file's own name does", async () => {
+    const lease = ["Ruth signs the lease.", "The van seats nine.", "Rooms are booked by Tom."];
+    const files = {
+      "projects/alpha/overview.md": file("overview", lease.map((t) => said(t))),
+      ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`topics/review-${i}.md`, file(`review ${i}`, [said(`Prepare a review with ${i + 2} colleagues.`), said(`A review needs agenda ${i}.`)])])),
+    };
+    const own = { ...files, "projects/alpha/overview.md": files["projects/alpha/overview.md"].replace("name: overview", "name: alpha") };
+    const why = async (f: Record<string, string>): Promise<string[]> =>
+      allItems(await run(f, { task: "Prepare the alpha review" })).filter((i) => i.path.startsWith("projects/")).map((i) => `${i.text} ${i.why}`);
+    const shown = await why(files);
+    expect(shown).toHaveLength(3);
+    expect(shown).toEqual(await why(own));
+  });
+
+  it.each([
+    ["the task", { task: "Check the alpha budget" }],
+    ["another phrasing", { task: "Check the budget", also: ["alpha money"] }],
+  ])("counts like the file's own name in %s", async (_where, input) => {
+    const r = await run(two, input);
+    expect(texts(r)[0]).toBe("The budget is 9,000 pounds.");
+    expect(texts(await run(two, JSON.parse(JSON.stringify(input).replace("alpha", "beta")) as Record<string, unknown>))[0]).toBe("The budget is 400 pounds.");
+  });
+});
+
 describe("open runs", () => {
+  it.each(["https://github.com/snoozly/app.git", "git@github.com:snoozly/app.git", "snoozly/app/", "https://github.com/Snoozly/App/", "snoozly/app.git//", "git@example.com:app.git", "app"])("matches a repo given as %s, and a run stored that way", async (repo) => {
+    const mine = async (given: string, stored: string): Promise<string> => {
+      const list = [{ id: "mine", repo: stored }, ...Array.from({ length: 5 }, (_, i) => ({ id: `n${i}`, repo: "snoozly/site", updated_at: "2026-12-08T00:00:00Z" }))];
+      return (await run(SMALL, { task: "launch", repo: given }, { runs: runsWith(list) })).open_runs[0]!.id;
+    };
+    expect(await mine(repo, "snoozly/app")).toBe("mine");
+    expect(await mine("snoozly/app", repo)).toBe("mine");
+  });
+
+  it.each(["https://github.com/snoozly/sleep-coach.git", "git@github.com:sleep-coach.git", "snoozly/sleep-coach/"])("finds the facts of the repo's file when the repo is given as %s", async (repo) => {
+    const files = { ...SMALL, "areas/sleep-coach.md": file("sleep-coach", [said("Ships from the main branch.")]), "areas/other.md": file("other", [said("Ships from the next branch.")]) };
+    const plain = await run(files, { task: "How do we ship?", repo: "snoozly/sleep-coach" });
+    expect(texts(plain).filter((t) => t.startsWith("Ships"))[0]).toBe("Ships from the main branch.");
+    expect(plain.brief).not.toBe((await run(files, { task: "How do we ship?" })).brief);
+    expect((await run(files, { task: "How do we ship?", repo })).brief).toBe(plain.brief);
+  });
+
   it("lists runs for this repo first, then the ones waiting for the user", async () => {
     const r = await run(SMALL, { task: "Plan the launch", repo: "snoozly/app" }, { runs: runsOf(5) });
     expect(r.open_runs.map((x) => x.id).slice(0, 2)).toEqual(["r3", "r2"]);

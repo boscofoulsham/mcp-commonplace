@@ -19,10 +19,11 @@ import {
   type BuiltDocument,
   type DocumentMeta,
 } from "./documents.ts";
-import { checkProject, documentDir, documentFile, isSlug, MAX_DOCUMENT_PARTS, parseDocumentPath, slugify } from "./paths.ts";
+import { checkProject, documentDir, documentFile, entryKind, isSlug, MAX_DOCUMENT_PARTS, parseDocumentPath, slugify } from "./paths.ts";
 import { assertNoPrivateFields } from "./privacy.ts";
 import { commitInfo, defineTool, errorCode, notifyWrite } from "./tool-kit.ts";
 import { DATA_NOTICE, MemoryError, type Snapshot, type StoredFile, type ToolContext, type ToolOutput } from "./types.ts";
+import { assertRead, checkedChanges } from "./unread.ts";
 
 /** Characters of document text per memory_read_document call, below the result limit with room for the header. */
 export const DOC_PAGE_CHARS = 40_000;
@@ -184,7 +185,7 @@ export const memorySaveDocument = defineTool({
     "Saving again with the same source_url replaces the earlier snapshot (Git keeps the old one); identical text is left as it is. " +
     "If the text is too long for you to write in one call, save it in pieces with append_to_version; no shell or upload is needed. " +
     "Use this instead of a link that other accounts cannot open. Live Google Docs are not synced: save a fresh snapshot when you have changed or re-read one. " +
-    "The privacy filter checks every line, as for memory files. A save is one commit; if the memory changes during it, the server retries. " +
+    "The privacy filter checks every line, as for memory files, but it catches common forms only: do not save text with secrets, bank details, ids or health records. A save is one commit; if the memory changes during it, the server retries. " +
     `Errors: PRIVACY_REFUSED, INVALID_FORMAT, TOO_LARGE (over ${MAX_DOCUMENT_BYTES} bytes), ALREADY_EXISTS (slug taken by another source), ` +
     "NOT_FOUND (append_to_version with nothing saved from that source_url), VERSION_CONFLICT (a save ran at the same time: retry; or append_to_version is not the current version: details.current).",
   schema: SaveInput,
@@ -320,11 +321,14 @@ function resolveSlug(snap: Snapshot, req: SaveRequest, existing: DocumentMeta | 
  */
 async function writeDocument(ctx: ToolContext, snap: Snapshot, built: BuiltDocument, leftover: StoredFile[], dir: string): Promise<{ index: StoredFile; cleanupFailed: string[] }> {
   const info = commitInfo("memory_save_document", ctx);
+  const changes = await checkedChanges(snap, [
+    ...[...built.parts, built.index].map((f) => ({ path: f.path, content: f.content })),
+    ...leftover.map((f) => ({ path: f.path, content: null })),
+  ]);
   if (ctx.store.commitMany && snap.head) {
-    const changes = [...built.parts, built.index].map((f) => ({ path: f.path, content: f.content as string | null }));
     let saved: StoredFile[];
     try {
-      saved = await ctx.store.commitMany([...changes, ...leftover.map((f) => ({ path: f.path, content: null }))], snap.head, info, dir);
+      saved = await ctx.store.commitMany(changes, snap.head, info, dir);
     } catch (err) {
       return saveConflict(err, dir);
     }
@@ -384,10 +388,13 @@ async function saveOnce(ctx: ToolContext, req: SaveRequest): Promise<ToolOutput>
   const snap = await ctx.store.snapshot({ fresh: true });
   const docs = listDocuments(snap.files).filter((m) => (m.project ?? undefined) === req.project);
   const existing = docs.find((m) => m.sourceUrl === req.sourceUrl);
+  // It may be one of the documents that could not be read.
+  if (!existing && req.appendTo !== undefined) assertRead(snap, (snap.unread ?? []).filter((u) => entryKind(u.path) === "document").map((u) => u.path));
   const landed = req.appendTo !== undefined && req.attempted !== undefined && existing?.sha256 === req.attempted;
   const text = req.appendTo === undefined ? req.text : landed ? storedText(existing!, snap.files) : appendedText(req, existing, snap.files);
   const slug = resolveSlug(snap, req, existing, docs);
   const dir = documentDir(slug, req.project);
+  assertRead(snap, [dir]);
   const built = await buildDocument(
     dir,
     { slug, title: req.title, description: req.description, sourceUrl: req.sourceUrl, sourceType: req.sourceType, capturedAt: ctx.now().toISOString(), savedBy: ctx.actor.client },
@@ -549,6 +556,7 @@ export const memoryDeleteDocument = defineTool({
     let tried = 0;
     for (let attempt = 1; ; attempt++) {
       const snap = await ctx.store.snapshot({ fresh: true });
+      assertRead(snap, [dir]);
       const index = snap.files.find((f) => f.path === indexPath) ?? (await ctx.store.get(indexPath));
       if (!index) {
         // Gone after an attempt that reported a conflict: its commit landed and only the answer was lost.

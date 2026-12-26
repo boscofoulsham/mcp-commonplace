@@ -12,6 +12,7 @@ import { isLoopbackHost } from "./allowlist.ts";
 import type { Props } from "./auth.ts";
 import { loadConfig, type WorkerConfig } from "./config.ts";
 import { fileDepsFromEnv } from "./files.ts";
+import { nightly } from "./nightly.ts";
 import { retrievalDepsFromEnv } from "./retrieval.ts";
 import { VERSION } from "./version.ts";
 
@@ -65,14 +66,17 @@ export function serveMcp(request: Request, env: Env, ctx: ExecutionContext, cfg:
   return handler(request, env, ctx);
 }
 
-/**
- * Work for cron triggers, in order. None yet: a nightly job goes in this list and nowhere else, for example
- * `(env, cfg, at) => nightly(env, storeFor(cfg), at)`. It then runs in the memory object when there is one.
- */
-export const SCHEDULED_JOBS: ((env: Env, cfg: WorkerConfig, at: Date) => Promise<unknown>)[] = [];
+/** Work for cron triggers, in order. A nightly job goes in this list and nowhere else. */
+export const SCHEDULED_JOBS: ((env: Env, cfg: WorkerConfig, at: Date) => Promise<unknown>)[] = [
+  (env, cfg, at) => nightly(env, storeFor(cfg), at),
+];
 
-export async function serveScheduled(env: Env, at: Date): Promise<void> {
+/** These jobs read the whole memory, so like memory_brief they run on a deployed Worker only through the object. */
+export async function serveScheduled(env: Env, at: Date, where: "engine" | "worker"): Promise<void> {
   const result = loadConfig(env);
   if (!result.ok) return console.error(`scheduled work skipped, server not configured: ${result.problems.join("; ")}`);
+  if (where === "worker" && !isLoopbackHost(new URL(result.config.resource).hostname)) {
+    return console.log('[mcp-commonplace] scheduled work skipped: it needs the memory object (bound, and USE_MEMORY_ENGINE not "off")');
+  }
   for (const job of SCHEDULED_JOBS) await job(env, result.config, at);
 }

@@ -40,6 +40,6 @@ export class MemoryEngine extends DurableObject<Env> {
 
   /** The Worker's cron triggers (SCHEDULED_JOBS in serve.ts). `time` is the scheduled time in milliseconds. */
   async runScheduled(time: number): Promise<void> {
-    await serveScheduled(this.env, new Date(time));
+    await serveScheduled(this.env, new Date(time), "engine");
   }
 }

@@ -29,6 +29,8 @@ declare global {
        * within noise on the benchmark's dev split, where the decision was made.
        */
       RERANK?: string;
+      /** "off" turns off the nightly tidy (src/worker/nightly.ts). On by default. */
+      TIDY?: string;
 
       /** The memory object that does the heavy work (engine.ts). Without it everything runs in the Worker. */
       MEMORY_ENGINE?: DurableObjectNamespace<MemoryEngine>;

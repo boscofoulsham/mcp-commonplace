@@ -97,6 +97,8 @@ describe("tool definitions", () => {
       "memory_get_file",
       "memory_delete_file",
       "memory_clean_up_files",
+      "memory_save_session",
+      "memory_undo",
     ]);
     for (const t of TOOLS) {
       expect(t.inputSchema).toBeInstanceOf(z.ZodObject);

@@ -1,6 +1,6 @@
 // node bench/brief-dev/run.ts [--fresh] [--hybrid] [--max-tokens N] [--show <task id>] [--json] [--problems]
-// Compares memory_brief with the v2 way of starting a task (memory_search on the task, then
-// profile.md, preferences.md and topics/agent-lessons.md read in full) on the eight dev tasks.
+// Compares memory_brief with the way of starting a task that v2 asked for (memory_search on the task, then
+// profile.md, preferences.md and topics/agent-lessons.md read in full; the search is today's, not v2's) on the eight dev tasks.
 // --problems runs the cases of problems.ts instead: does each brief show what it must, on invented memories.
 // --fresh runs six tasks written after the weights were set, and not used to set them.
 import { join } from "node:path";
@@ -73,7 +73,7 @@ async function call(name: string, input: Record<string, unknown>): Promise<strin
 }
 
 /** What an agent following the v2 server instructions has read before it starts. */
-async function v2(task: DevTask): Promise<string> {
+async function searchAndRead(task: DevTask): Promise<string> {
   const parts = [await call("memory_search", { query: task.task })];
   for (const path of ["profile.md", "preferences.md", "topics/agent-lessons.md"]) parts.push(await call("memory_read", { path }));
   return parts.join("\n");
@@ -81,7 +81,7 @@ async function v2(task: DevTask): Promise<string> {
 
 const maxTokens = args["max-tokens"] ? { max_tokens: Number(args["max-tokens"]) } : {};
 const systems: Record<string, (t: DevTask) => Promise<string>> = {
-  "v2 search + 3 files": v2,
+  "search + 3 files": searchAndRead,
   "memory_brief, task only": (t) => call("memory_brief", { task: t.task, ...maxTokens }),
   "memory_brief, with also": (t) => call("memory_brief", { task: t.task, ...(t.also ? { also: t.also } : {}), ...maxTokens }),
 };

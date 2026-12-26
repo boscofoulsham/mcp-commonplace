@@ -97,13 +97,13 @@ Limits: string inputs are capped at 4 times the 64 KB file limit, results at 45,
 
 This is v1 search. v2 replaces the ranking with BM25F and optional hybrid retrieval (sections 7.3 and 7.4); the single GraphQL fetch below is unchanged.
 
-One GitHub GraphQL request fetches the whole tree with blob text (nested to depth 4), so search, list and the brief cost a single subrequest regardless of file count (the free tier allows 50 subrequests per invocation). The snapshot is cached in the Worker isolate for 30 seconds and dropped after any write. Ranking: token overlap with boosts for file name, aliases and description; ties broken by recency (`at:` date). Results are capped and paginated.
+One GitHub GraphQL request fetches the memory folders and the files at the root with blob text, without `evals/` ([architecture.md](architecture.md#storage)), so search, list and the brief cost a single subrequest regardless of file count (the free tier allows 50 subrequests per invocation). The snapshot is cached in the Worker isolate for 30 seconds and dropped after any write. Ranking: token overlap with boosts for file name, aliases and description; ties broken by recency (`at:` date). Results are capped and paginated.
 
 ### 2.6 Privacy filter (on every write, append and import)
 
 Refuses with `PRIVACY_REFUSED`, naming the category and a redacted snippet (never echoing the secret):
 
-1. **Secrets**: private key blocks, AWS, GitHub, Slack, Stripe, OpenAI, Anthropic, Google and Cloudflare token formats, JWTs, `password=`/`token=` assignments, and long high-entropy strings.
+1. **Secrets**: private key blocks, AWS, GitHub, Slack, Stripe, OpenAI, Anthropic, Google and Cloudflare token formats, JWTs, `password=`/`token=` assignments, passwords and PINs given with their value in a sentence, and long high-entropy strings.
 2. **Payment cards**: 13 to 19 digit runs that pass Luhn.
 3. **Bank and government IDs**: IBANs (mod-97), UK sort code with account number, National Insurance numbers, NHS numbers (mod-11 check), passport-style labelled numbers.
 4. **Personal health data**: personal health records about an identifiable person, such as diagnoses, test results with values, prescriptions and conditions tied to "I", "my" or a person, or anything in `people/`. Product-level facts ("Snoozly shows a weekly sleep summary") are allowed, so that memory about a health-related product can describe what the product does.

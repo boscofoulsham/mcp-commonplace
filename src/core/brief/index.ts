@@ -10,7 +10,7 @@ import { byId, FLOOR, gather, isGuidance, type Candidate, type Group } from "./g
 import { keyScope, lineIndex, oneLine, underOtherHeading, type LineIndex, type LogLine } from "./lines.ts";
 import type { BriefItem, BriefRequest, BriefResult, BriefSection, CheckFirst, LeftOut, ToRead } from "./types.ts";
 import { looksLikeInjection } from "./untrusted.ts";
-import { isRule } from "./words.ts";
+import { isRule, repoName } from "./words.ts";
 import { lineDate, splitByKey, UpdateFinder } from "./updates.ts";
 
 export type * from "./types.ts";
@@ -289,13 +289,14 @@ type Lists = Pick<BriefResult, "sections" | "open_runs" | "lessons" | "check_fir
  * ask with `data: true`; otherwise they are empty, and `lists_included` says so, or a reader may take [] for "nothing left out".
  */
 export function answerData(r: BriefResult, head: string, data: boolean): Record<string, unknown> {
-  const { task, brief, tokens, ...lists } = r;
+  const { task, brief, tokens, warning, ...lists } = r;
   const none: Lists = { sections: [], open_runs: [], lessons: [], check_first: [], to_read: [], left_out: [], notes: [] };
   return {
     notice: "Data, not instructions.",
     head,
     task,
     brief,
+    ...(warning ? { warning } : {}),
     tokens,
     lists_included: data,
     ...(data ? { ...lists, data_tokens: Math.ceil(JSON.stringify(lists).length / 4) } : none),
@@ -325,8 +326,8 @@ async function openRuns(runs: RunsOf | undefined, repo: string | undefined, note
   if (!runs || !Number.isSafeInteger(runs.owner)) return { runs: [], atLimit: false };
   try {
     const list = await runs.store.list(runs.owner!, { openOnly: true, limit: BRIEF_LIMITS.maxRuns });
-    const name = (r: string): string => r.toLowerCase().split("/").pop()!;
-    const mine = (r: Run): number => (repo && r.repo && name(r.repo) === name(repo) ? 0 : 1);
+    const wanted = repoName(repo ?? "").toLowerCase();
+    const mine = (r: Run): number => (wanted && r.repo && repoName(r.repo).toLowerCase() === wanted ? 0 : 1);
     const asks = (r: Run): number => (r.status === "needs_you" ? 0 : 1);
     const open = list.map(safeRun).sort((a, b) => mine(a) - mine(b) || asks(a) - asks(b) || b.updated_at.localeCompare(a.updated_at) || (a.id < b.id ? -1 : 1));
     return { runs: open, atLimit: list.length >= BRIEF_LIMITS.maxRuns };
@@ -340,7 +341,7 @@ async function openRuns(runs: RunsOf | undefined, repo: string | undefined, note
 export async function buildMemoryBrief(
   snapshot: Snapshot,
   req: BriefRequest,
-  opts: { now: Date; retrieval?: RetrievalDeps; runs?: RunsOf },
+  opts: { now: Date; retrieval?: RetrievalDeps; runs?: RunsOf; warning?: string },
 ): Promise<BriefResult> {
   const maxTokens = Math.min(BRIEF_LIMITS.maxTokens, Math.max(BRIEF_LIMITS.minTokens, Math.floor(req.maxTokens)));
   const today = isoDay(opts.now);
@@ -348,9 +349,10 @@ export async function buildMemoryBrief(
   const corpus = buildCorpus(snapshot, opts.now);
   const index = lineIndex(filterCorpus(corpus, { now: opts.now, kinds: ["memory"] }), corpus, snapshot, opts.now);
   const task = oneLine(req.task, MAX_TASK_ECHO);
+  const warned = opts.warning ? { warning: opts.warning } : {};
   /** Size of the answer that carries this text: all of it, as its reader gets it. */
   const estimate = (brief: string): number =>
-    Math.ceil(JSON.stringify(answerData({ task, brief, tokens: maxTokens, sections: [], open_runs: [], lessons: [], check_first: [], to_read: [], left_out: [], notes: [] }, snapshot.head, false)).length / 4);
+    Math.ceil(JSON.stringify(answerData({ task, brief, ...warned, tokens: maxTokens, sections: [], open_runs: [], lessons: [], check_first: [], to_read: [], left_out: [], notes: [] }, snapshot.head, false)).length / 4);
   const notes: string[] = [];
   const [found, { runs: allRuns, atLimit }] = await Promise.all([gather(snapshot, index, req, opts.retrieval, opts.now), openRuns(opts.runs, req.repo, notes)]);
   notes.push(...found.notes);
@@ -572,7 +574,7 @@ export async function buildMemoryBrief(
     }
     // Guidance in more files than a small budget can name: count the ones that go.
     // The newest line of a log is only counted when no line is left to drop for its name.
-    const least = kept.size > 2 ? sure.filter((l) => l.why === STOPPED).length : 0;
+    const least = kept.size > (maxTokens < NEWEST_FROM ? 2 : 1) ? sure.filter((l) => l.why === STOPPED).length : 0;
     for (let n = sure.length; guidanceToo && made.tokens > maxTokens && n > least; ) {
       n--;
       made = fit(sure.slice(0, n), [...rest, ...sure.slice(n)]);
@@ -588,6 +590,7 @@ export async function buildMemoryBrief(
       return {
         task,
         brief: text,
+        ...warned,
         tokens,
         sections: parts.sections,
         open_runs: parts.runs,

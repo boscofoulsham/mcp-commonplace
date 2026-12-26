@@ -3,7 +3,7 @@
 // request spends its CPU on scoring rather than on YAML parsing.
 import { currentDocumentPaths } from "../documents.ts";
 import { computeLineId, parseFrontmatterAndBody, parseMemoryFile } from "../format.ts";
-import { entryKind, parseDocumentPath, slugOf } from "../paths.ts";
+import { entryKind, parseDocumentPath, projectNameOf, slugOf } from "../paths.ts";
 import { isFactStale } from "../staleness.ts";
 import { isoDay } from "../temporal.ts";
 import type { RetrievalDoc, Snapshot } from "../types.ts";
@@ -21,7 +21,7 @@ export const FILE_LINE_ID = "file";
  * How many snapshots (per day) keep a built corpus. Small: a server serves one head, and each one costs about 15 MB
  * for a memory of 800 KB, out of the 128 MB a Worker or Durable Object has.
  */
-const CORPUS_CACHE_SIZE = 2;
+const CORPUS_CACHE_SIZE = 1;
 
 interface CacheEntry {
   files: { path: string; version: string; content: string }[];
@@ -83,9 +83,25 @@ export function buildCorpus(snapshot: Snapshot, now: Date): RetrievalDoc[] {
     corpusCache.set(key, hit);
     return hit.docs;
   }
-  const current = currentDocumentPaths(snapshot.files);
-  const docs = Object.freeze(
-    snapshot.files.flatMap((f) => {
+  const docs = docsOf(snapshot.files, now);
+  corpusCache.delete(key);
+  corpusCache.set(key, { files: snapshot.files.map(({ path, version, content }) => ({ path, version, content })), docs });
+  while (corpusCache.size > CORPUS_CACHE_SIZE) {
+    const oldest = corpusCache.keys().next().value as string;
+    corpusCache.delete(oldest);
+  }
+  return docs;
+}
+
+/** The docs of one file on its own, for the index. Not kept as a corpus, so the one that searches use stays. */
+export function fileCorpus(path: string, content: string, version: string): RetrievalDoc[] {
+  return docsOf([{ path, content, version }], new Date());
+}
+
+function docsOf(files: Snapshot["files"], now: Date): RetrievalDoc[] {
+  const current = currentDocumentPaths(files);
+  return Object.freeze(
+    files.flatMap((f) => {
       const kind = entryKind(f.path);
       if (kind === "memory") return cachedDocs(f, now, () => fileDocs(f.path, f.content, f.version, now));
       // A part left over from an older or unfinished save is not searchable (see documents.ts).
@@ -94,13 +110,6 @@ export function buildCorpus(snapshot: Snapshot, now: Date): RetrievalDoc[] {
       return [];
     }),
   ) as RetrievalDoc[];
-  corpusCache.delete(key);
-  corpusCache.set(key, { files: snapshot.files.map(({ path, version, content }) => ({ path, version, content })), docs });
-  while (corpusCache.size > CORPUS_CACHE_SIZE) {
-    const oldest = corpusCache.keys().next().value as string;
-    corpusCache.delete(oldest);
-  }
-  return docs;
 }
 
 function fileDocs(path: string, content: string, version: string, now: Date): RetrievalDoc[] {
@@ -129,7 +138,7 @@ function fileDocs(path: string, content: string, version: string, now: Date): Re
   ];
 
   const factsByLine = new Map(parsed.facts.map((f) => [f.line, f]));
-  const usedIds = new Set(parsed.facts.map((f) => f.id));
+  const usedIds = new UsedIds(parsed.facts.map((f) => f.id));
   const bodyLines = parsed.body.split("\n");
   // Same offset rule as v1, so line numbers agree with memory_read and the parser.
   const offset = content.split("\n").length - bodyLines.length;
@@ -171,7 +180,7 @@ function fileDocs(path: string, content: string, version: string, now: Date): Re
       );
       return;
     }
-    const lineId = uniqueId(computeLineId(trimmed), usedIds);
+    const lineId = usedIds.unique(computeLineId(trimmed));
     out.push(
       Object.freeze({
         ...shared,
@@ -222,14 +231,14 @@ function textDocs(path: string, content: string, version: string, kind: "documen
   const splitIndex = where?.part === 0 && typeof fm.extra.parts === "number" && fm.extra.parts > 0;
   if (splitIndex) return out;
 
-  const used = new Set<string>();
+  const used = new UsedIds([]);
   let section: string | undefined;
   let buf: string[] = [];
   let start = 0;
   const flush = (): void => {
     if (buf.length === 0) return;
     const text = buf.join(" ");
-    const lineId = uniqueId(computeLineId(text), used);
+    const lineId = used.unique(computeLineId(text));
     out.push(Object.freeze({ ...shared, id: `${path}#${lineId}`, line: start, lineId, text, ...(section ? { section } : {}), fileLevel: false }));
     buf = [];
   };
@@ -255,11 +264,21 @@ function textDocs(path: string, content: string, version: string, kind: "documen
   return out;
 }
 
-function uniqueId(id: string, used: Set<string>): string {
-  let out = id;
-  for (let n = 2; used.has(out); n++) out = `${id}-${n}`;
-  used.add(out);
-  return out;
+/** The ids of one file. A repeat gets the first free number, from 2 up; ids only come in, so the search goes on where it stopped. */
+class UsedIds {
+  private readonly used: Set<string>;
+  private readonly next = new Map<string, number>();
+  constructor(ids: string[]) {
+    this.used = new Set(ids);
+  }
+  unique(id: string): string {
+    let out = id;
+    let n = this.next.get(id) ?? 2;
+    for (; this.used.has(out); n++) out = `${id}-${n}`;
+    this.next.set(id, n);
+    this.used.add(out);
+    return out;
+  }
 }
 
 /**
@@ -270,6 +289,34 @@ function uniqueId(id: string, used: Set<string>): string {
 export function passageText(doc: RetrievalDoc): string {
   if (doc.fileLevel) return doc.text === doc.fileName ? doc.text : `${doc.fileName}: ${doc.text}`;
   return `${doc.fileName}${doc.section ? ` (${doc.section})` : ""}: ${doc.text}`;
+}
+
+/** Descriptions are one sentence; a longer one is cut here so it cannot drown the fact it introduces. */
+const MAX_CONTEXT_CHARS = 200;
+
+/**
+ * The file's description as context for one of its lines, or "" when there is none worth using. File-level docs
+ * already are the description.
+ */
+export function contextOf(doc: RetrievalDoc): string {
+  const d = doc.description.trim();
+  return doc.fileLevel || d.length === 0 || d.startsWith("TODO") ? "" : d.slice(0, MAX_CONTEXT_CHARS);
+}
+
+/** The file's name with its project's folder name in front, unless the name already says it: "alpha > overview". */
+export function placeOf(doc: RetrievalDoc): string {
+  const project = projectNameOf(doc.path, doc.fileName);
+  return project ? `${project} > ${doc.fileName}` : doc.fileName;
+}
+
+/**
+ * passageText plus the project's folder name and the file's description, which often holds the everyday word a question uses ("the CTO",
+ * "pharmacy") where the line has only a name. What the reranker reads (docs/retrieval-v3.md).
+ */
+export function describedPassageText(doc: RetrievalDoc): string {
+  const context = contextOf(doc);
+  if (!context) return passageText({ ...doc, fileName: placeOf(doc) });
+  return `${placeOf(doc)}${doc.section ? ` > ${doc.section}` : ""} (${context}): ${doc.text}`;
 }
 
 /** Deterministic order for equal scores: path, then line, then id (plain code-unit comparison, same in every runtime). */

@@ -60,6 +60,20 @@ const SAMPLE_CALLS: Record<string, SampleInput[]> = {
   ],
   memory_str_replace: [async (s) => ({ path: "topics/pricing.md", old: "4 pounds", new: "5 pounds", version: await versionOf(s, "topics/pricing.md") })],
   memory_supersede: [() => ({ path: "areas/snoozly.md", key: "snoozly.launch-date", new_line: "[stated] Snoozly launches on 14 April 2027." })],
+  memory_save_session: [
+    () => ({ summary: "Launch planning", facts: [{ text: "Snoozly has 55 beta testers.", tag: "stated" }], dry_run: true }),
+    () => ({
+      summary: "Launch planning",
+      facts: [
+        { text: "Snoozly launches on 14 April 2027.", tag: "stated" },
+        { text: "The user asked for a summary.", tag: "stated" },
+        { text: "Priya Example leads support at Globex.", tag: "stated", path: "people/priya-example.md" },
+      ],
+    }),
+  ],
+  memory_undo: [
+    async (s) => ({ save_id: (await s.store.snapshot({ includeEvals: true })).files.filter((f) => f.path.startsWith("evals/saves/")).map((f) => f.path.split("/").pop()!.replace(".json", "")).at(-1) }),
+  ],
   memory_delete: [async (s) => ({ path: "topics/pricing.md", version: await versionOf(s, "topics/pricing.md") })],
   log_handback: [
     () => ({

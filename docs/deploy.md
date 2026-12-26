@@ -35,8 +35,9 @@ Workers Builds does not wait for GitHub Actions. If you want the tests to pass f
 3. Writes a temporary config that keeps every live var and binding. Secrets stay where they are; the script checks they exist but cannot read them.
 4. Stops before touching anything if a placeholder, a missing secret, a lost binding or a setting it does not know would result.
 5. Notes the active version, deploys, and checks that the new version still has everything.
-6. Checks the public address in `MCP_RESOURCE`: `/mcp` asks for sign-in (401), both OAuth documents answer, and `/` answers. It needs three clean rounds in a row and gives up after 24 rounds or four minutes, well inside Cloudflare's 20-minute build limit.
-7. If anything after the deploy is wrong, puts the noted version and its cron triggers back, checks again, and fails the build. If somebody else's deployment went live during the checks, it leaves that one alone and says so.
+6. Creates the cron triggers in `wrangler.toml` (the nightly tidy) if Wrangler has not already done so. They replace triggers set in the dashboard. The tidy itself runs only with the memory object switched on.
+7. Checks the public address in `MCP_RESOURCE`: `/mcp` asks for sign-in (401), both OAuth documents answer, and `/` answers. It needs three clean rounds in a row and gives up after 24 rounds or four minutes, well inside Cloudflare's 20-minute build limit.
+8. If anything after the deploy is wrong, puts the noted version and its cron triggers back, checks again, and fails the build. If somebody else's deployment went live during the checks, it leaves that one alone and says so. The deploy that creates the memory object cannot be rolled back: if its version answers correctly and only the cron trigger could not be created, the build fails with exactly that and nothing is put back.
 
 The build log shows setting names and version ids only, never values, addresses, resource ids, tokens or account ids.
 
@@ -61,7 +62,7 @@ Keep the binding and the migration in `wrangler.toml` for good. To stop using th
 
 ## Switch to the memory object
 
-The object does the work when it is bound and `USE_MEMORY_ENGINE` is not `off`. After the deploy that created it, switch it on by hand: open the Worker, then **Settings > Variables and Secrets**, and set `USE_MEMORY_ENGINE` to `on` (deleting it does the same). It takes effect at once, without a merge, and later deploys keep it. Setting it back to `off` undoes it the same way. While it is off, agents do not get `memory_brief`.
+The object does the work when it is bound and `USE_MEMORY_ENGINE` is not `off`. After the deploy that created it, switch it on by hand: open the Worker, then **Settings > Variables and Secrets**, and set `USE_MEMORY_ENGINE` to `on` (deleting it does the same). It takes effect at once, without a merge, and later deploys keep it. Setting it back to `off` undoes it the same way. While it is off, agents do not get `memory_brief` and the nightly tidy is skipped.
 
 A Worker whose object exists but that has no `USE_MEMORY_ENGINE` variable uses the object. An instance made by `scripts/setup.sh` or `scripts/new-instance.ts` starts that way: it is new, so there is nothing to protect.
 

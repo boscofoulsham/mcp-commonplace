@@ -2,12 +2,12 @@
 // searches (whole task, its parts, the caller's other phrasings, associated words), files the task
 // names, all lines of the best files, and one hop to people and projects named in the facts found.
 import { tokenise } from "../search.ts";
-import { entryKind } from "../paths.ts";
+import { entryKind, projectNameOf } from "../paths.ts";
 import type { Embedder, RetrievalDeps, RetrievalDoc, Snapshot } from "../types.ts";
 import { phraseOf, searchMemory } from "../retrieval/index.ts";
 import { documentsToRead } from "./documents.ts";
 import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex, type LogLine } from "./lines.ts";
-import { haystack, isAgentRule, isRule, namedIn, namePhrase, otherWords, properNameIn, subjectOf, taskQueries, UNSPACED, type NameHaystack, type NamePhrase, type TaskQuery } from "./words.ts";
+import { haystack, isAgentRule, isRule, namedIn, namePhrase, otherWords, properNameIn, repoName, subjectOf, taskQueries, UNSPACED, type NameHaystack, type NamePhrase, type TaskQuery } from "./words.ts";
 import type { BriefRequest, ToRead } from "./types.ts";
 
 export type Group = "rule" | "preference" | "user" | "lesson" | "fact";
@@ -140,12 +140,13 @@ async function runQueries(
   before: Matches = { match: new Map(), top: 0, notes: [], alone: new Map() },
   everything = false,
 ): Promise<Matches> {
+  // Every line must come back as itself, so no folding: the brief has its own rules for old and new values.
   // No reranker: it scores one query against 20 lines, while a brief merges many queries and needs whole files.
-  const semantic = deps?.embedder && deps.index ? { embedder: deps.embedder, index: deps.index } : undefined;
+  const semantic = deps?.embedder && deps.index ? { embedder: deps.embedder, index: deps.index, ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}) } : undefined;
   const outcomes = await Promise.all(
     queries.map(async (q) => ({
       q,
-      out: await searchMemory(snapshot, { text: q.text, limit: SEARCH_DEPTH, now, ...(everything ? {} : { kinds: ["memory"] }) }, q.semantic ? semantic : undefined, everything ? { maxPerEntry: 1 } : {}),
+      out: await searchMemory(snapshot, { text: q.text, limit: SEARCH_DEPTH, now, ...(everything ? {} : { kinds: ["memory"] }) }, q.semantic ? semantic : undefined, { relateLines: false, ...(everything ? { maxPerEntry: 1 } : {}) }),
     })),
   );
   const notes = outcomes.some(({ out }) => out.degraded) ? ["Search by meaning failed, so this brief used keywords only."] : [];
@@ -327,6 +328,12 @@ function logsFor(req: BriefRequest, index: LineIndex, fits: { file: FileInfo; fi
     const others = otherWords(text, name);
     return top.has(file) && (others.length === 0 || others.some((w) => file.lines.some((d) => index.prepared.get(d)!.set.has(w))));
   };
+  // A project's folder name is a name of all its files, so it does not tell which of its logs is meant.
+  const ownNames = (f: FileInfo): NamePhrase[] => {
+    const folder = projectNameOf(f.path, f.doc.fileName);
+    const shared = folder && namePhrase(folder.replaceAll("-", " "))?.phrase;
+    return f.names.filter((n) => n.phrase !== shared);
+  };
   const projects = new Set<string>(project ? [project] : []);
   for (const file of files) {
     const p = projectOf(file.path);
@@ -341,13 +348,13 @@ function logsFor(req: BriefRequest, index: LineIndex, fits: { file: FileInfo; fi
   const lastPart = (f: FileInfo): FileInfo => logs.filter((l) => series(l) === series(f)).reduce((a, b) => (newestOf(b).when > newestOf(a).when ? b : a), f);
   /** How many words of the log's own names were said. A word of the task itself counts more than any number of others. */
   const shared = (f: FileInfo): number => {
-    const about = [...new Set(f.names.flatMap((n) => subjectOf(n.phrase)))];
+    const about = [...new Set(ownNames(f).flatMap((n) => subjectOf(n.phrase)))];
     return about.filter((w) => texts[0]!.words.has(w)).length * 100 + about.filter((w) => texts.some((t) => t.words.has(w))).length;
   };
   // "The paint in the boat shop" is the paint log of the boat shop, not its general log, and of a project's logs it is
   // the one whose own name was said. Of equals, a log that was named in full, then the one written last.
   const named = logs
-    .map((file) => ({ file, full: Math.max(0, ...file.names.map((n) => says(n, isAbout(file)))), shared: shared(file) }))
+    .map((file) => ({ file, full: Math.max(0, ...ownNames(file).map((n) => says(n, isAbout(file)))), shared: shared(file) }))
     .filter((f) => f.full > 0 || projects.has(projectOf(f.file.path) ?? ""))
     .sort((a, b) => Math.floor(b.full / 100) - Math.floor(a.full / 100) || b.shared - a.shared || b.full - a.full || (a.full > 0 ? compare(newestOf(b.file).when, newestOf(a.file).when) : 0))
     .map((f) => f.file);
@@ -358,7 +365,7 @@ function logsFor(req: BriefRequest, index: LineIndex, fits: { file: FileInfo; fi
 
 /** The repo and the project as words, in the order taskQueries numbers them. */
 function hintsOf(req: BriefRequest): string[] {
-  return [req.project, req.repo?.split("/").pop()].filter((s) => s !== undefined).map((s) => s.replace(/[-_]+/g, " "));
+  return [req.project ?? "", repoName(req.repo ?? "")].filter((s) => s !== "").map((s) => s.replace(/[-_]+/g, " "));
 }
 
 /** How well a file fits: its name, its three best lines, and its description. */
@@ -388,12 +395,12 @@ export async function gather(
   addMentions(haystack(req.task), index, first.match);
   const asked = new Map(first.match);
   const more = feedbackQueries(index, first.match, new Set(queries.flatMap((q) => tokenise(q.text))));
-  const { match, notes } = more.length > 0 ? await runQueries(snapshot, index, more, deps, now, first) : first;
+  const { match, notes } = more.length > 0 ? await runQueries(snapshot, index, more, first.notes.length > 0 ? undefined : deps, now, first) : first;
   addUnspacedMatches(req.task, index, match);
 
   // Which files is this about?
   const inTask = haystack(req.task);
-  const repo = req.repo?.split("/").pop()?.replace(/[-_]+/g, " ") ?? "";
+  const repo = repoName(req.repo ?? "").replace(/[-_]+/g, " ");
   const inAlso = haystack([...req.also, repo].join(" \n "));
   // The project input names files outside projects too, but never a file inside another project.
   const inProject = haystack((req.project ?? "").replace(/[-_]+/g, " "));

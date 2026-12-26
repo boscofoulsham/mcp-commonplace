@@ -36,7 +36,8 @@ export interface SourceNotes {
   blocks: CodeBlock[];
 }
 
-function withoutMeta(text: string): string {
+/** A line's text without its metadata comment. */
+export function withoutMeta(text: string): string {
   const t = text.trim();
   return Object.keys(factLineMeta(t)).length > 0 ? t.slice(0, t.indexOf("<!--")).trim() : t;
 }

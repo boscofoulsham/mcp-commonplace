@@ -65,7 +65,7 @@ flowchart LR
   O --> D[D1, R2, KV, Vectorize]
 ```
 
-The object does the work whenever it is bound. `USE_MEMORY_ENGINE = "off"`, or no binding, does everything in the Worker. The code that does the work (`serve.ts`) is the same in both places, with one difference: **a deployed Worker without the object does not offer `memory_brief`**, and its instructions tell agents to search and read the rules files instead. `wrangler dev` on localhost, the `stdio` command and the CLI have no such limit and always offer it.
+The object does the work whenever it is bound. `USE_MEMORY_ENGINE = "off"`, or no binding, does everything in the Worker. The code that does the work (`serve.ts`) is the same in both places, with one difference: **a deployed Worker without the object does not offer `memory_brief` and skips the nightly tidy**. Its instructions tell agents to search and read the rules files instead. `wrangler dev` on localhost, the `stdio` command and the CLI have no such limit: they always offer `memory_brief`, and `wrangler dev` runs the tidy when you trigger it.
 
 How it holds together:
 
@@ -111,8 +111,10 @@ Each MCP request builds its own `McpServer` and tool context from that request's
 
 ## Storage
 
-- GitHub is the only store for memory. Reads use the Contents API; the whole-tree snapshot used by list, search and the brief is one GraphQL request, so cost does not grow with file count (the free plan allows 50 subrequests per invocation).
-- The snapshot is cached in memory for 30 seconds and dropped after any write. With the memory object there is one such cache; in plain Workers there is one per isolate.
+- GitHub is the only store for memory. Reads use the Contents API; the snapshot used by list, search, the brief and session saving is one GraphQL request with the text of every file at the root and in `areas/`, `people/`, `topics/`, `projects/`, `docs/` and `files/`. The number of requests does not grow with the number of files (the free plan allows 50 subrequests per invocation), but the download and the CPU time to read it grow with the size of the memory.
+- The snapshot has nothing from `evals/`, which grows with every save and handback, or from folders the server does not know. Save records and tidy logs are read one file at a time, by the tools that need them. Only `memory_clean_up_files` reads the whole repository, because it must see every mention of a stored file.
+- The head commit and the list of the root come from one commit object, and each folder's id is compared with that list. If the branch moved while GitHub answered, the snapshot is read again (up to 3 times, then `UPSTREAM_ERROR`), so a head is never paired with files of another commit.
+- The snapshot is cached in memory for 30 seconds and dropped after any write. With the memory object there is one such cache. In plain Workers there is one per isolate, so list, search and the brief can miss another isolate's write for up to 30 seconds. Documents, files, session saves, undos and the tidy read afresh.
 - Writes are one commit each, with `Memory-Client`, `Memory-User` and `Memory-Tool` trailers. Optionally set `COMMIT_AUTHOR_NAME` and `COMMIT_AUTHOR_EMAIL`.
 - Saved documents are Markdown in the same repo (`docs/<slug>/`), so they are read, searched, versioned and reverted like memory files. A document over 64 KB is several files, and a save writes them all in one commit with GitHub's GraphQL `createCommitOnBranch`, which applies only if the branch still points at the commit the server read: one request, all or nothing. That mutation takes no author, so these commits are authored by the storage token's owner and `COMMIT_AUTHOR_NAME`/`COMMIT_AUTHOR_EMAIL` do not apply; the `Memory-*` trailers are in the message as usual ([memory-format.md](memory-format.md#documents)).
 - File bytes are in R2 when the optional `FILES` bucket is bound; Git holds only `files/<slug>.md` (size, SHA-256, R2 key, extracted text). Git history keeps old metadata but not old bytes: deleting a stored file deletes its bytes for good.

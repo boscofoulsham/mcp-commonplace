@@ -25,7 +25,7 @@ A deployment holds your personal memory (fact files and saved documents) in a pr
 | KV or log disclosure | Tokens are stored hashed and props encrypted by the library. Access tokens last 8 hours, refresh tokens 30 days. The GitHub OAuth token is used once to identify you and is never stored. Errors name settings, never values. |
 | Storage token theft | A fine-grained GitHub token limited to the one memory repo (Contents read and write, Metadata read), held as a Worker secret, never logged and never returned to clients. Rotate it by setting a new secret. |
 | Sensitive data written to memory | Privacy filter on every write, append, edit and import: secrets, payment cards, bank and government ids, personal health records, and injection markers. `memory_str_replace` rescans every line the edit touches, so a secret cannot be assembled from two harmless halves. Findings are reported with redacted snippets. |
-| Resource exhaustion | Inputs are length-capped, files are capped at 64 KB and monthly eval logs at 1 MB, all regexes in the read and privacy paths run in linear time, and a snapshot costs one GitHub request. |
+| Resource exhaustion | Inputs are length-capped, files are capped at 64 KB, and the monthly handback and outcome logs at 1 MB each. Save records and the monthly tidy log have no size cap: a save takes at most 50 facts, a tidy adds at most one entry a night with at most 20 folds and 20 listed groups, and no snapshot downloads them. All regexes in the read and privacy paths run in linear time. A snapshot costs one GitHub request (up to 3 if the branch moves while it is read, plus one for each file GitHub cuts short). |
 | Path traversal and writes outside the layout | Every path is normalised: lowercase slug segments only, `.md` only, at most 4 segments (5 for a project document part), under known roots. Document and file paths are built by the server from slugs, never taken whole from the caller. Rejected: `..`, `.`, empty segments, absolute paths, backslashes, percent-encoding, control and non-ASCII characters, dotfiles. Memory tools cannot write to `evals/`. |
 | Silent tampering | One commit per write, with `Memory-Client`, `Memory-User` and `Memory-Tool` trailers. `git log --grep "Memory-Client: grok"` is the audit trail, and any change can be reverted. |
 | Secrets committed to this repo | `wrangler.toml` holds placeholders only; real values go in the gitignored `wrangler.local.toml` and `wrangler secret put`. A value containing a placeholder marker makes the Worker refuse to serve. CI runs a secret scan. |
@@ -77,9 +77,10 @@ Residual risks for files: a signed URL's claims are signed, not encrypted, so th
 
 ## Residual risks
 
+- The privacy filter refuses a password, passcode or PIN given with its value only when the value looks like one (digits, or letters with digits or signs, or a word in quotes). "The password is sunflower" is stored. [docs/memory-format.md](docs/memory-format.md#privacy-filter) lists the limits.
 - Anyone who controls an allowlisted GitHub account can read and write all memory. Use a strong, two-factor-protected account.
 - The storage token can read and write the whole memory repo. If it leaks, rotate it.
-- The privacy filter is best effort. It will miss things, so do not rely on it as the only control over what you tell an agent to store.
+- The privacy filter catches common forms only. It is a safety net, not a guarantee: it will miss other wordings, so agents are told not to store such data at all, and you should not rely on the filter as the only control over what you tell an agent to store. The known gaps are listed in the same place.
 - Memory content is sent to whichever AI provider hosts the client you connect, under that provider's terms.
 - The Worker trusts Cloudflare and GitHub as infrastructure.
 - The `by:` tag inside a memory line is written by the client and is self-asserted. The commit trailers are the record to trust.

@@ -29,6 +29,12 @@ const notice = z.string().min(1);
 
 const channelScore = z.looseObject({ rank: lineNumber, score: z.number() });
 
+/** A stored fact line quoted by memory_save_session. */
+const storedLine = z.looseObject({ path: z.string(), id: z.string(), line: lineNumber, text: z.string(), text_below: z.string().optional(), tag: provenance, at: z.string().nullable() });
+
+/** A stored line close to a fact of memory_save_session: a candidate to compare, nothing more. */
+const similarLine = z.looseObject({ id: z.string(), path: z.string(), line: lineNumber, text: z.string(), text_below: z.string().optional(), date: z.string().nullable() });
+
 const fileEntry = z.looseObject({
   /**
    * "memory" for fact files; "document" and "file" entries carry their own fields too (title, source_url, mime_type...).
@@ -68,6 +74,16 @@ const readFact = z.looseObject({
   current: z.boolean(),
 });
 
+const lineRef = {
+  path: z.string(),
+  line: lineNumber,
+  text: z.string(),
+  tag: provenance,
+  from: isoDate.optional(),
+  at: z.string().optional(),
+  line_id: z.string(),
+};
+
 const searchResult = z.looseObject({
   type: z.enum(["memory", "document", "file"]),
   /** For a hit in a document part: the document's index.md. */
@@ -76,6 +92,7 @@ const searchResult = z.looseObject({
   line: lineNumber,
   text: z.string(),
   tag: provenance,
+  from: isoDate.optional(),
   at: z.string().optional(),
   stale: z.boolean(),
   score: z.number(),
@@ -86,6 +103,8 @@ const searchResult = z.looseObject({
   until: isoDate.optional(),
   superseded_by: z.string().optional(),
   channels: z.record(z.string(), channelScore),
+  older_same_key: z.array(z.looseObject({ ...lineRef, id: z.string(), version: z.string() })).optional(),
+  compare_with: z.array(z.looseObject({ age: z.enum(["newer", "older"]), ...lineRef })).optional(),
 });
 
 const supersedeHint = z.looseObject({
@@ -94,6 +113,18 @@ const supersedeHint = z.looseObject({
   current_line_id: z.string(),
   current_text: z.string(),
   planned_line_id: z.string().optional(),
+});
+
+const possibleUpdate = z.looseObject({
+  index: count,
+  new_line_id: z.string(),
+  line_id: z.string(),
+  path: z.string(),
+  line: lineNumber,
+  current_text: z.string(),
+  at: z.string().optional(),
+  grade: z.literal("check"),
+  supersede_with: z.looseObject({ path: z.string(), line_id: z.string(), new_line: z.string(), stored_line_id: z.string() }),
 });
 
 const evalLogResult = {
@@ -215,13 +246,14 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     appended: z.array(z.string()),
     skipped: z.array(z.string()),
     needs_supersede: z.array(supersedeHint),
+    possible_updates: z.array(possibleUpdate),
   }),
   memory_supersede: z.looseObject({
     notice,
     path: z.string(),
     version: z.string(),
     superseded: z.looseObject({ line_id: z.string(), text: z.string(), until: isoDate }),
-    new_line: z.looseObject({ line_id: z.string(), text: z.string(), key: z.string().optional() }),
+    new_line: z.looseObject({ line_id: z.string(), text: z.string(), key: z.string().optional(), moved_from: z.string().optional() }),
   }),
   memory_str_replace: z.looseObject({
     path: z.string(),
@@ -294,6 +326,37 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     markers: count,
     more: z.boolean(),
     cursor: z.string().optional(),
+  }),
+  memory_save_session: z.looseObject({
+    notice,
+    dry_run: z.boolean(),
+    save_id: z.string().nullable(),
+    commit: z.string().nullable(),
+    results: z.array(
+      z.looseObject({
+        text: z.string(),
+        action: z.enum(["added", "merged", "superseded", "already_known", "dropped", "needs_decision"]),
+        path: z.string().nullable(),
+        id: z.string().nullable(),
+        reason: z.string(),
+        existing: storedLine.optional(),
+        similar: z.array(similarLine).max(3).optional(),
+        candidates: z.array(storedLine).optional(),
+        paths: z.array(z.string()).optional(),
+        next: z.array(z.looseObject({ when: z.string(), send: z.looseObject({ text: z.string(), tag: provenance }) })).optional(),
+      }),
+    ),
+    /** There when an added fact has similar lines: what to do if one is out of date. */
+    note: z.string().optional(),
+    undo: z.looseObject({ tool: z.literal("memory_undo"), save_id: z.string() }).nullable(),
+    /** Similar lines or shared keys the last nightly tidy listed and nobody has settled. */
+    open_decisions: z.array(z.looseObject({ kind: z.string(), key: z.string().optional(), lines: z.array(storedLine), why: z.string() })).optional(),
+  }),
+  memory_undo: z.looseObject({
+    save_id: z.string(),
+    undid: z.string(),
+    commit: z.string().nullable(),
+    files: z.array(z.string()),
   }),
   log_handback: z.looseObject(evalLogResult),
   log_outcome: z.looseObject({ ...evalLogResult, handback_id: z.string() }),

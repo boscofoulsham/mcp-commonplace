@@ -128,9 +128,9 @@ export default {
     }
     return instance.fetch(request, env, ctx);
   },
-  /** Cron triggers ([triggers] in wrangler.toml): the work is SCHEDULED_JOBS in serve.ts, done in the object when it is on. */
+  /** Cron triggers ([triggers] in wrangler.toml): the work is SCHEDULED_JOBS in serve.ts, done in the object. Skipped without it. */
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     const object = engine(env);
-    await (object ? object.runScheduled(controller.scheduledTime) : serveScheduled(env, new Date(controller.scheduledTime)));
+    await (object ? object.runScheduled(controller.scheduledTime) : serveScheduled(env, new Date(controller.scheduledTime), "worker"));
   },
 } satisfies ExportedHandler<Env>;

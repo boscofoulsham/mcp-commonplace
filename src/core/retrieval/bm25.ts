@@ -1,6 +1,6 @@
 // Lexical channel (DESIGN 7.4): BM25F over the v1 tokeniser and stemmer, with v1's alias synonym
 // groups as a query expansion. The inverted index is built once per corpus array and cached.
-import { slugOf } from "../paths.ts";
+import { projectNameOf, slugOf } from "../paths.ts";
 import { phraseAndTokens, tokenise } from "../search.ts";
 import type { RetrievalDoc, Retriever } from "../types.ts";
 import { compareDocs } from "./corpus.ts";
@@ -17,6 +17,8 @@ export interface Bm25Options {
    * lexical candidate). Default 0.3.
    */
   minRelativeScore?: number;
+  /** Count a project's folder name as a name of its files, as strongly as their own (default false, as v2 did). */
+  projectNames?: boolean;
 }
 
 /**
@@ -74,7 +76,7 @@ interface Bm25Index {
   aliasCandidates: { member: string; group: number }[];
 }
 
-/** Index cache: corpus array, then the options that shape the index (b and weights; k1 is query-time). */
+/** Index cache: corpus array, then the options that shape the index (b, weights and projectNames; k1 is query-time). */
 const indexCache = new WeakMap<RetrievalDoc[], Map<string, Bm25Index>>();
 
 /** Lowercase words separated by single spaces, as v1 compares phrases. */
@@ -182,7 +184,7 @@ function fieldStats(parts: string[], aliases: AliasLookup): FieldStats {
 
 const EMPTY: FieldStats = { tf: new Map(), length: 0 };
 
-function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, number>): Bm25Index {
+function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, number>, projectNames: boolean): Bm25Index {
   const groups = aliasGroups(docs);
   const aliases = aliasLookup(groups);
   const sections = new Map<string, FieldStats>();
@@ -199,6 +201,8 @@ function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, 
       // v1 matched the slug as part of the name ("alex-example" for a file named "Alex").
       const slug = slugOf(d.path);
       const names = phraseOf(d.fileName) === phraseOf(slug) ? [d.fileName] : [d.fileName, slug];
+      const project = projectNames ? projectNameOf(d.path, d.fileName) : undefined;
+      if (project) names.push(project);
       m = {
         name: fieldStats(names, aliases),
         aliases: fieldStats(d.aliases, aliases),
@@ -300,6 +304,7 @@ export class Bm25Retriever implements Retriever {
   private readonly b: number;
   private readonly weights: Record<Bm25Field, number>;
   private readonly minRelativeScore: number;
+  private readonly projectNames: boolean;
   private readonly indexKey: string;
 
   constructor(opts: Bm25Options = {}) {
@@ -312,7 +317,8 @@ export class Bm25Retriever implements Retriever {
       if (w !== undefined) weights[f] = checkNumber(`fieldWeights.${f}`, w, 0);
     }
     this.weights = weights;
-    this.indexKey = `${this.b}|${FIELDS.map((f) => weights[f]).join(",")}`;
+    this.projectNames = opts.projectNames ?? false;
+    this.indexKey = `${this.projectNames}|${this.b}|${FIELDS.map((f) => weights[f]).join(",")}`;
   }
 
   async retrieve(query: string, corpus: RetrievalDoc[], k: number): Promise<{ doc: RetrievalDoc; score: number }[]> {
@@ -321,24 +327,38 @@ export class Bm25Retriever implements Retriever {
 
   /** Synchronous form of retrieve. */
   search(query: string, corpus: RetrievalDoc[], k: number): { doc: RetrievalDoc; score: number }[] {
-    if (k <= 0 || corpus.length === 0) return [];
+    return this.searchScored(query, corpus, k).items;
+  }
+
+  /**
+   * search, plus the most a line could score for this query: the sum of its terms' idf, words the memory does not
+   * hold included. score / maxScore says how much of the question a line covers, on a scale that means the same for
+   * every query, which is what score fusion needs.
+   */
+  searchScored(query: string, corpus: RetrievalDoc[], k: number): { items: { doc: RetrievalDoc; score: number }[]; maxScore: number } {
+    if (k <= 0 || corpus.length === 0) return { items: [], maxScore: 0 };
     const index = this.indexFor(corpus);
     const qPhrase = phraseOf(query);
     const { concepts, rest } = expandQuery(index, qPhrase);
     const terms = [...new Set([...tokenise(rest), ...concepts])];
-    if (terms.length === 0) return [];
+    if (terms.length === 0) return { items: [], maxScore: 0 };
 
     const n = index.docs.length;
     const scores = new Float64Array(n);
     const own = new Uint8Array(n);
     const touched: number[] = [];
     let matchedTerms = 0;
+    let maxScore = 0;
     for (const t of terms) {
       const p = index.postings.get(t);
-      if (!p) continue;
+      if (!p) {
+        maxScore += Math.log(1 + (n + 0.5) / 0.5);
+        continue;
+      }
       matchedTerms++;
       const df = p.docs.length;
       const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
+      maxScore += idf;
       for (let j = 0; j < p.docs.length; j++) {
         const d = p.docs[j]!;
         const tf = p.tfs[j]!;
@@ -357,7 +377,7 @@ export class Bm25Retriever implements Retriever {
       results.push({ doc, score: scores[d]! * boost });
     }
     results.sort((x, y) => y.score - x.score || compareDocs(x.doc, y.doc));
-    return pruneWeak(results, matchedTerms, this.minRelativeScore).slice(0, k);
+    return { items: pruneWeak(results, matchedTerms, this.minRelativeScore).slice(0, k), maxScore };
   }
 
   private indexFor(corpus: RetrievalDoc[]): Bm25Index {
@@ -368,7 +388,7 @@ export class Bm25Retriever implements Retriever {
     }
     let index = byOpts.get(this.indexKey);
     if (!index) {
-      index = buildIndex(corpus, this.b, this.weights);
+      index = buildIndex(corpus, this.b, this.weights, this.projectNames);
       byOpts.set(this.indexKey, index);
     }
     return index;

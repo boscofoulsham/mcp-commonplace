@@ -1,7 +1,8 @@
-// A stand-in for the parts of GitHub the server uses: sign-in, the contents API and the two GraphQL calls. One
+// A stand-in for the parts of GitHub the server uses: sign-in, the contents API and the GraphQL calls. One
 // repository in memory. Request paths start with the host they were meant for.
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { MEMORY_ROOTS } from "../../src/core/paths.ts";
 
 const sha = (text: string): string => createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0${text}`).digest("hex");
 
@@ -20,6 +21,7 @@ interface Entry {
   name: string;
   type: string;
   mode: number;
+  oid: string;
   object: Record<string, unknown>;
 }
 
@@ -29,12 +31,13 @@ function tree(files: Map<string, string>, prefix = ""): Entry[] {
     if (!path.startsWith(prefix)) continue;
     const [name, ...rest] = path.slice(prefix.length).split("/") as [string, ...string[]];
     if (out.has(name)) continue;
-    out.set(
-      name,
-      rest.length > 0
-        ? { name, type: "tree", mode: 0o40000, object: { entries: tree(files, `${prefix}${name}/`) } }
-        : { name, type: "blob", mode: 0o100644, object: { oid: sha(text), text, byteSize: Buffer.byteLength(text), isBinary: false, isTruncated: false } },
-    );
+    if (rest.length === 0) {
+      out.set(name, { name, type: "blob", mode: 0o100644, oid: sha(text), object: { oid: sha(text), text, byteSize: Buffer.byteLength(text), isBinary: false, isTruncated: false } });
+      continue;
+    }
+    const entries = tree(files, `${prefix}${name}/`);
+    const oid = sha(entries.map((e) => `${e.name} ${e.oid}`).join("\n"));
+    out.set(name, { name, type: "tree", mode: 0o40000, oid, object: { oid, entries } });
   }
   return [...out.values()];
 }
@@ -56,9 +59,22 @@ export async function fakeGitHub(seed: Record<string, string>): Promise<FakeGitH
     }
     const body = (raw === "" ? {} : JSON.parse(raw)) as Record<string, unknown>;
     if (path === "/api.github.com/graphql") {
-      if (!String(body.query).startsWith("mutation")) {
+      const query = String(body.query);
+      if (query.startsWith("query MemoryLastCommit")) {
+        // An hour old, whatever happened: the nightly tidy waits for half an hour of quiet.
+        const target = { oid: head(), committedDate: new Date(Date.now() - 3_600_000).toISOString(), messageHeadline: "an earlier change" };
+        return [200, { data: { repository: { ref: { target } } } }];
+      }
+      if (query.startsWith("query MemoryAbsent")) {
+        const asked = Object.entries(body.variables as Record<string, string>).filter(([k]) => /^p\d+$/.test(k));
+        return [200, { data: { repository: Object.fromEntries(asked.map(([k, v]) => [k, files.has(v.slice(v.indexOf(":") + 1)) ? { oid: "there" } : null])) } }];
+      }
+      if (!query.startsWith("mutation")) {
         state.snapshots++;
-        return [200, { data: { repository: { ref: { target: { oid: head() } }, object: { entries: tree(files) } } } }];
+        const entries = tree(files);
+        // The root as a list, and the memory folders with their contents next to it.
+        const folders = Object.fromEntries(MEMORY_ROOTS.map((r) => [r, entries.find((e) => e.name === r)?.object ?? null]));
+        return [200, { data: { repository: { isEmpty: files.size === 0, ref: { target: { oid: head(), tree: { entries: query.startsWith("query MemoryFull") ? entries : entries.map((e) => (e.type === "tree" ? { ...e, object: {} } : e)) } } }, ...folders } } }];
       }
       const input = (body.variables as { input: { expectedHeadOid: string; message: { headline: string }; fileChanges: { additions: { path: string; contents: string }[]; deletions: { path: string }[] } } }).input;
       if (input.expectedHeadOid !== head()) return [200, { errors: [{ type: "STALE_DATA", message: "stale" }] }];

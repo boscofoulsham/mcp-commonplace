@@ -1,0 +1,401 @@
+{"id": "up-001", "kind": "number", "older": "The free plan includes 5 bedtime stories a month.", "newer": "The free plan includes 8 bedtime stories a month.", "update": true}
+{"id": "up-002", "kind": "number", "older": "Our office rent is 3,200 pounds a month.", "newer": "Office rent went up to 3,650 pounds a month.", "update": true}
+{"id": "up-003", "kind": "number", "older": "The mobile team has four engineers.", "newer": "The mobile team now has six engineers.", "update": true}
+{"id": "up-004", "kind": "number", "older": "Support is open 9am to 5pm on weekdays.", "newer": "Support is open 8am to 8pm on weekdays.", "update": true}
+{"id": "up-005", "kind": "number", "older": "Snoozly Kids costs £4.99 a month.", "newer": "The Snoozly Kids price is now £5.99 a month.", "update": true}
+{"id": "up-006", "kind": "number", "older": "The API rate limit is 60 requests a minute.", "newer": "We raised the API rate limit from 60 to 120 requests a minute.", "update": true}
+{"id": "up-007", "kind": "number", "older": "Average app store rating is 4.3 stars.", "newer": "Average app store rating is 4.6 stars.", "update": true}
+{"id": "up-008", "kind": "number", "older": "Staff get 25 days of holiday a year.", "newer": "Staff holiday is now 28 days a year.", "update": true}
+{"id": "up-009", "kind": "number", "older": "The podcast has 1,200 weekly listeners.", "newer": "The podcast is up to 3,100 weekly listeners.", "update": true}
+{"id": "up-010", "kind": "number", "older": "Rina works four days a week.", "newer": "Rina has dropped to three days a week.", "update": true}
+{"id": "up-011", "kind": "number", "older": "Churn is 6 percent a month.", "newer": "Monthly churn is down to 4 percent.", "update": true}
+{"id": "up-012", "kind": "number", "older": "The sleep sounds library has 80 tracks.", "newer": "The sleep sounds library has 140 tracks.", "update": true}
+{"id": "up-013", "kind": "number", "older": "The travel budget for 2027 is £20,000.", "newer": "The travel budget for 2027 was cut to £12,000.", "update": true}
+{"id": "up-014", "kind": "number", "older": "Password length must be at least 10 characters.", "newer": "Passwords must be at least 14 characters long.", "update": true}
+{"id": "up-015", "kind": "number", "older": "We keep call recordings for 90 days.", "newer": "Call recordings are kept for 30 days.", "update": true}
+{"id": "up-016", "kind": "number", "older": "Night mode turns on at 21:00 by default.", "newer": "Night mode turns on at 20:00 by default.", "update": true}
+{"id": "up-017", "kind": "number", "older": "The warehouse holds 400 pillows.", "newer": "The warehouse now holds 650 pillows.", "update": true}
+{"id": "up-018", "kind": "number", "older": "Minimum order for the pillow partner is 50 units.", "newer": "The pillow partner's minimum order is 100 units.", "update": true}
+{"id": "up-019", "kind": "date", "older": "The board meeting is on 12 January 2027.", "newer": "The board meeting moved to 19 January 2027.", "update": true}
+{"id": "up-020", "kind": "date", "older": "The Android beta starts on 2 March.", "newer": "The Android beta starts on 23 March.", "update": true}
+{"id": "up-021", "kind": "date", "older": "The lease on the studio ends in June 2027.", "newer": "The lease on the studio ends in December 2027.", "update": true}
+{"id": "up-022", "kind": "date", "older": "The security audit is booked for 4 May 2027.", "newer": "The security audit has been pushed back to 1 June 2027.", "update": true}
+{"id": "up-023", "kind": "date", "older": "The website relaunch is planned for April.", "newer": "The website relaunch is planned for September.", "update": true}
+{"id": "up-024", "kind": "date", "older": "Applications for the designer role close on 8 February.", "newer": "Applications for the designer role close on 22 February.", "update": true}
+{"id": "up-025", "kind": "date", "older": "Team standup is at 09:30 on Mondays.", "newer": "Team standup is at 10:00 on Mondays.", "update": true}
+{"id": "up-026", "kind": "date", "older": "The weekly design review is on Tuesday.", "newer": "The weekly design review is now on Friday.", "update": true}
+{"id": "up-027", "kind": "date", "older": "The pillow restock is due 3 March.", "newer": "The pillow restock slipped to 17 March.", "update": true}
+{"id": "up-028", "kind": "date", "older": "Stories content freeze is 15 November.", "newer": "The content freeze for stories is 1 December.", "update": true}
+{"id": "up-029", "kind": "name", "older": "Farid Noor leads the design team.", "newer": "Greta Holm leads the design team.", "update": true}
+{"id": "up-030", "kind": "name", "older": "Our payroll provider is Paywell.", "newer": "We switched payroll provider to Brightslip.", "update": true}
+{"id": "up-031", "kind": "name", "older": "The main contact at Nightowl Hotels is Dana Pell.", "newer": "The main contact at Nightowl Hotels is now Ivo Marsh.", "update": true}
+{"id": "up-032", "kind": "name", "older": "Error tracking runs on Trackly.", "newer": "Error tracking moved to Faultline.", "update": true}
+{"id": "up-033", "kind": "name", "older": "The podcast host is Rina Cole.", "newer": "The podcast host is Jude Amari.", "update": true}
+{"id": "up-034", "kind": "name", "older": "The studio is in Bristol.", "newer": "The studio moved to Cardiff.", "update": true}
+{"id": "up-035", "kind": "name", "older": "We host the marketing site on Pagebox.", "newer": "The marketing site is hosted on Sitewell now.", "update": true}
+{"id": "up-036", "kind": "name", "older": "Greta reports to Farid.", "newer": "Greta now reports to Rina.", "update": true}
+{"id": "up-037", "kind": "name", "older": "The app is written in Swift.", "newer": "The app is now written in Kotlin.", "update": true}
+{"id": "up-038", "kind": "name", "older": "Backups go to Coldstore in Dublin.", "newer": "Backups go to Coldstore in Frankfurt.", "update": true}
+{"id": "up-039", "kind": "name", "older": "Farid owns the referral programme.", "newer": "Jude has taken over the referral programme.", "update": true}
+{"id": "up-040", "kind": "name", "older": "The team chat tool is Chatter.", "newer": "The team chat tool is Huddleroom.", "update": true}
+{"id": "up-041", "kind": "status", "older": "The Nightowl Hotels deal is in negotiation.", "newer": "The Nightowl Hotels deal is signed.", "update": true}
+{"id": "up-042", "kind": "status", "older": "The referral programme is live.", "newer": "The referral programme is paused.", "update": true}
+{"id": "up-043", "kind": "status", "older": "The designer role is open.", "newer": "The designer role has been filled.", "update": true}
+{"id": "up-044", "kind": "status", "older": "Dark mode is planned.", "newer": "Dark mode has shipped.", "update": true}
+{"id": "up-045", "kind": "status", "older": "The Android app is in beta.", "newer": "The Android app is generally available.", "update": true}
+{"id": "up-046", "kind": "status", "older": "Personal devices are allowed for work email.", "newer": "Personal devices are no longer allowed for work email.", "update": true}
+{"id": "up-047", "kind": "status", "older": "Rina is available for calls on Fridays.", "newer": "Rina is not available for calls on Fridays.", "update": true}
+{"id": "up-048", "kind": "status", "older": "The refund bug is unresolved.", "newer": "The refund bug is fixed.", "update": true}
+{"id": "up-049", "kind": "status", "older": "The Leeds pop-up is confirmed.", "newer": "The Leeds pop-up is cancelled.", "update": true}
+{"id": "up-050", "kind": "status", "older": "The privacy policy is awaiting legal review.", "newer": "The privacy policy has been approved by legal.", "update": true}
+{"id": "up-051", "kind": "reworded", "older": "Farid likes to get news by phone.", "newer": "Farid asked for everything in writing from now on.", "update": true}
+{"id": "up-052", "kind": "reworded", "older": "New starters get a second-hand laptop.", "newer": "Every new joiner now receives a brand new machine.", "update": true}
+{"id": "up-053", "kind": "reworded", "older": "We ship the app every fortnight.", "newer": "App releases go out weekly now.", "update": true}
+{"id": "up-054", "kind": "reworded", "older": "Runway lasts until the spring of 2028.", "newer": "We have 11 months of cash left.", "update": true}
+{"id": "up-055", "kind": "reworded", "older": "Greta prefers long documents.", "newer": "Greta wants one-page notes only.", "update": true}
+{"id": "up-056", "kind": "reworded", "older": "All meetings have an agenda beforehand.", "newer": "We dropped the agenda rule for short catch-ups.", "update": true}
+{"id": "up-057", "kind": "number", "older": "Trial length for Snoozly Kids is 7 days.", "newer": "Trial length for Snoozly Kids is 14 days.", "update": true}
+{"id": "up-058", "kind": "number", "older": "The newsletter goes to 9,000 subscribers.", "newer": "Newsletter subscribers reached 15,500.", "update": true}
+{"id": "up-059", "kind": "number", "older": "The insurance excess is 250 pounds.", "newer": "The insurance excess is 500 pounds.", "update": true}
+{"id": "up-060", "kind": "number", "older": "Deep links expire after 24 hours.", "newer": "Deep links expire after 72 hours.", "update": true}
+{"id": "no-001", "kind": "qualifier", "older": "The wholesale price of the pillow is 14 pounds.", "newer": "The retail price of the pillow is 29 pounds.", "update": false}
+{"id": "no-002", "kind": "qualifier", "older": "The monthly plan costs £6.99.", "newer": "The annual plan costs £49.99.", "update": false}
+{"id": "no-003", "kind": "qualifier", "older": "The iOS app has 4.6 stars.", "newer": "The Android app has 4.1 stars.", "update": false}
+{"id": "no-004", "kind": "qualifier", "older": "The minimum order is 50 units.", "newer": "The maximum order is 900 units.", "update": false}
+{"id": "no-005", "kind": "qualifier", "older": "Gross margin is 71 percent.", "newer": "Net margin is 12 percent.", "update": false}
+{"id": "no-006", "kind": "qualifier", "older": "Weekday standup starts at 09:30.", "newer": "Weekend cover starts at 11:00.", "update": false}
+{"id": "no-007", "kind": "qualifier", "older": "First response target is 4 hours.", "newer": "Resolution target is 48 hours.", "update": false}
+{"id": "no-008", "kind": "qualifier", "older": "Full-time staff get 25 days of leave.", "newer": "Part-time staff get 15 days of leave.", "update": false}
+{"id": "no-009", "kind": "qualifier", "older": "UK shipping takes 2 days.", "newer": "EU shipping takes 6 days.", "update": false}
+{"id": "no-010", "kind": "qualifier", "older": "P1 incidents are answered in 15 minutes.", "newer": "P2 incidents are answered in 4 hours.", "update": false}
+{"id": "no-011", "kind": "qualifier", "older": "The adult plan is 6 pounds a month.", "newer": "The child plan is 3 pounds a month.", "update": false}
+{"id": "no-012", "kind": "qualifier", "older": "The staging database has 2 GB of memory.", "newer": "The production database has 16 GB of memory.", "update": false}
+{"id": "no-013", "kind": "qualifier", "older": "The junior designer salary band starts at £28,000.", "newer": "The senior designer salary band starts at £46,000.", "update": false}
+{"id": "no-014", "kind": "qualifier", "older": "The pillow costs 29 pounds.", "newer": "The pillow case costs 9 pounds.", "update": false}
+{"id": "no-015", "kind": "qualifier", "older": "Storage costs £120 a month.", "newer": "Email costs £35 a month.", "update": false}
+{"id": "no-016", "kind": "qualifier", "older": "The Bristol studio has 12 desks.", "newer": "The Cardiff studio has 8 desks.", "update": false}
+{"id": "no-017", "kind": "qualifier", "older": "Inbound calls last 6 minutes on average.", "newer": "Outbound calls last 3 minutes on average.", "update": false}
+{"id": "no-018", "kind": "qualifier", "older": "The deposit is 500 pounds.", "newer": "The final payment is 2,500 pounds.", "update": false}
+{"id": "no-019", "kind": "person", "older": "Rina works four days a week.", "newer": "Jude works three days a week.", "update": false}
+{"id": "no-020", "kind": "person", "older": "Farid prefers morning meetings.", "newer": "Greta prefers afternoon meetings.", "update": false}
+{"id": "no-021", "kind": "person", "older": "Greta's birthday is 4 May.", "newer": "Farid's birthday is 19 October.", "update": false}
+{"id": "no-022", "kind": "person", "older": "Rina is based in Cardiff.", "newer": "Jude is based in Leeds.", "update": false}
+{"id": "no-023", "kind": "person", "older": "Farid joined in March 2024.", "newer": "Greta joined in June 2025.", "update": false}
+{"id": "no-024", "kind": "person", "older": "Jude has a laptop budget of 1,500 pounds.", "newer": "Rina has a laptop budget of 2,000 pounds.", "update": false}
+{"id": "no-025", "kind": "person", "older": "Greta leads the design team.", "newer": "Farid leads the podcast team.", "update": false}
+{"id": "no-026", "kind": "person", "older": "Rina is on call this week.", "newer": "Jude is on holiday this week.", "update": false}
+{"id": "no-027", "kind": "person", "older": "Farid is a vegetarian.", "newer": "Greta is a runner.", "update": false}
+{"id": "no-028", "kind": "person", "older": "Jude reports to Rina.", "newer": "Farid reports to Greta.", "update": false}
+{"id": "no-029", "kind": "project", "older": "The podcast project launches on 2 March.", "newer": "The referral project launches on 9 April.", "update": false}
+{"id": "no-030", "kind": "project", "older": "The pillow budget is 12,000 pounds.", "newer": "The podcast budget is 4,000 pounds.", "update": false}
+{"id": "no-031", "kind": "project", "older": "Dark mode is live.", "newer": "Sleep stories are paused.", "update": false}
+{"id": "no-032", "kind": "project", "older": "The Nightowl Hotels contract runs for 12 months.", "newer": "The Paywell contract runs for 24 months.", "update": false}
+{"id": "no-033", "kind": "project", "older": "The Android beta has 300 testers.", "newer": "The podcast beta has 40 testers.", "update": false}
+{"id": "no-034", "kind": "project", "older": "Snoozly Kids has 2,000 subscribers.", "newer": "Snoozly has 31,000 subscribers.", "update": false}
+{"id": "no-035", "kind": "project", "older": "Phase 1 covers 10 clinics.", "newer": "Phase 2 covers 40 clinics.", "update": false}
+{"id": "no-036", "kind": "project", "older": "Snoozly Kids needs a parent account.", "newer": "Snoozly Kids has a parent dashboard.", "update": false}
+{"id": "no-037", "kind": "period", "older": "September churn was 4 percent.", "newer": "October churn was 5 percent.", "update": false}
+{"id": "no-038", "kind": "period", "older": "Revenue in 2025 was £310,000.", "newer": "Revenue in 2026 was £540,000.", "update": false}
+{"id": "no-039", "kind": "period", "older": "Q2 sign-ups were 8,000.", "newer": "Q3 sign-ups were 11,000.", "update": false}
+{"id": "no-040", "kind": "period", "older": "In June 2026 we ran 3 experiments.", "newer": "In August 2026 we ran 5 experiments.", "update": false}
+{"id": "no-041", "kind": "period", "older": "Week 1 of the course covers caffeine.", "newer": "Week 2 of the course covers light.", "update": false}
+{"id": "no-042", "kind": "event", "older": "We met Dana Pell on 3 March.", "newer": "We met Dana Pell on 14 April.", "update": false}
+{"id": "no-043", "kind": "event", "older": "Version 2.1 shipped on 4 May.", "newer": "Version 2.2 shipped on 1 June.", "update": false}
+{"id": "no-044", "kind": "event", "older": "Farid visited the Bristol studio in May.", "newer": "Farid visited the Cardiff studio in July.", "update": false}
+{"id": "no-045", "kind": "event", "older": "The outage on 3 June lasted 40 minutes.", "newer": "The outage on 9 August lasted 12 minutes.", "update": false}
+{"id": "no-046", "kind": "event", "older": "Rina spoke at a sleep conference in March 2026.", "newer": "Rina spoke at a design conference in October 2026.", "update": false}
+{"id": "no-047", "kind": "event", "older": "The press covered the pillow launch on 6 June.", "newer": "The press covered the podcast launch on 8 September.", "update": false}
+{"id": "no-048", "kind": "same", "older": "The free trial is 7 days long.", "newer": "The free trial lasts 7 days.", "update": false}
+{"id": "no-049", "kind": "same", "older": "Greta leads the design team.", "newer": "The design team is led by Greta.", "update": false}
+{"id": "no-050", "kind": "same", "older": "Backups run nightly.", "newer": "Backups run every night at the same time.", "update": false}
+{"id": "no-051", "kind": "detail", "older": "The studio is in Bristol.", "newer": "The studio is near the harbour.", "update": false}
+{"id": "no-052", "kind": "detail", "older": "Support uses Trackly.", "newer": "Support answers in English and Welsh.", "update": false}
+{"id": "no-053", "kind": "detail", "older": "The pillow is made of latex.", "newer": "The pillow ships in a cotton bag.", "update": false}
+{"id": "no-054", "kind": "detail", "older": "The design team has five people.", "newer": "The design team meets on Mondays.", "update": false}
+{"id": "no-055", "kind": "detail", "older": "The app needs iOS 17 or later.", "newer": "The app needs 200 MB of space.", "update": false}
+{"id": "no-056", "kind": "detail", "older": "The office has 14 desks.", "newer": "The office has 2 meeting rooms.", "update": false}
+{"id": "no-057", "kind": "detail", "older": "Podcast episodes are 20 minutes long.", "newer": "Podcast episodes come out on Thursdays.", "update": false}
+{"id": "no-058", "kind": "detail", "older": "The board has 5 members.", "newer": "The board meets 4 times a year.", "update": false}
+{"id": "no-059", "kind": "detail", "older": "The referral reward is 5 pounds.", "newer": "The referral reward is paid within 30 days.", "update": false}
+{"id": "no-060", "kind": "detail", "older": "The newsletter goes out on Tuesdays.", "newer": "The newsletter has 9,000 subscribers.", "update": false}
+{"id": "no-061", "kind": "detail", "older": "Farid approves refunds over 100 pounds.", "newer": "Farid approves discounts over 20 percent.", "update": false}
+{"id": "no-062", "kind": "detail", "older": "Customer data is stored in Dublin.", "newer": "Customer data is deleted after 90 days.", "update": false}
+{"id": "no-063", "kind": "detail", "older": "Stories are recorded in Cardiff.", "newer": "Stories are edited in Leeds.", "update": false}
+{"id": "no-064", "kind": "detail", "older": "Push notifications go out at 20:00.", "newer": "Push notifications have a 12 percent open rate.", "update": false}
+{"id": "no-065", "kind": "detail", "older": "The launch budget is 9,000 pounds.", "newer": "The launch target is 3,000 downloads.", "update": false}
+{"id": "no-066", "kind": "detail", "older": "The course has 6 lessons.", "newer": "The course has 2 teachers.", "update": false}
+{"id": "no-067", "kind": "rule", "older": "Expenses over 50 pounds need a receipt.", "newer": "Expenses over 500 pounds need sign-off.", "update": false}
+{"id": "no-068", "kind": "rule", "older": "Do not call customers before 9am.", "newer": "Do not email customers after 8pm.", "update": false}
+{"id": "no-069", "kind": "rule", "older": "Never use emoji in legal copy.", "newer": "Never use exclamation marks in legal copy.", "update": false}
+{"id": "no-070", "kind": "rule", "older": "Text must be at least 16 pixels.", "newer": "Buttons must be at least 44 pixels.", "update": false}
+{"id": "cue-up-01", "kind": "number", "older": "The gift card limit is 50 pounds.", "newer": "The gift card limit is now 100 pounds.", "update": true}
+{"id": "cue-up-02", "kind": "number", "older": "Our monthly ad budget for the podcast is 900 pounds.", "newer": "The podcast ad budget was raised to 1,500 pounds a month.", "update": true}
+{"id": "cue-up-03", "kind": "number", "older": "The studio has 12 desks.", "newer": "The studio is up to 20 desks.", "update": true}
+{"id": "cue-up-04", "kind": "date", "older": "The Kids app launch is 5 May.", "newer": "The Kids app launch was pushed from 5 May to 9 June.", "update": true}
+{"id": "cue-up-05", "kind": "name", "older": "Invoices are handled by Ivo Marsh.", "newer": "Invoices are now handled by Dana Pell.", "update": true}
+{"id": "cue-up-06", "kind": "number", "older": "The waiting room holds 30 people.", "newer": "The waiting room was extended to 45 people.", "update": true}
+{"id": "cue-up-07", "kind": "status", "older": "Weekend support is planned.", "newer": "Weekend support is now live.", "update": true}
+{"id": "cue-up-08", "kind": "number", "older": "Delivery takes 5 days.", "newer": "Delivery now takes 2 days.", "update": true}
+{"id": "cue-no-01", "kind": "qualifier", "older": "The gift card limit is 50 pounds.", "newer": "The discount limit is now 100 pounds.", "update": false}
+{"id": "cue-no-02", "kind": "qualifier", "older": "The pillow case costs 9 pounds.", "newer": "The pillow now costs 35 pounds.", "update": false}
+{"id": "cue-no-03", "kind": "qualifier", "older": "The pillow costs 29 pounds.", "newer": "The pillow case price was raised to 11 pounds.", "update": false}
+{"id": "cue-no-04", "kind": "qualifier", "older": "The wholesale price of the blanket is 22 pounds.", "newer": "The retail price of the blanket was raised to 60 pounds.", "update": false}
+{"id": "cue-no-05", "kind": "qualifier", "older": "The annual plan costs 50 pounds.", "newer": "The monthly plan was raised to 7 pounds.", "update": false}
+{"id": "cue-no-06", "kind": "qualifier", "older": "The staging server has 2 GB of memory.", "newer": "The server was moved to 16 GB of memory.", "update": false}
+{"id": "cue-no-07", "kind": "person", "older": "Rina works four days a week.", "newer": "Jude now works three days a week.", "update": false}
+{"id": "cue-no-08", "kind": "person", "older": "Rina reports to Farid.", "newer": "Jude now reports to Greta.", "update": false}
+{"id": "cue-no-09", "kind": "person", "older": "Farid's phone allowance is 20 pounds.", "newer": "Greta's phone allowance was raised to 40 pounds.", "update": false}
+{"id": "cue-no-10", "kind": "project", "older": "The podcast budget is 4,000 pounds.", "newer": "The pillow budget was cut to 9,000 pounds.", "update": false}
+{"id": "cue-no-11", "kind": "project", "older": "The podcast launch is 2 March.", "newer": "The referral launch moved to 9 April.", "update": false}
+{"id": "cue-no-12", "kind": "project", "older": "Snoozly Kids has 2,000 subscribers.", "newer": "Snoozly now has 31,000 subscribers.", "update": false}
+{"id": "cue-no-13", "kind": "period", "older": "September churn was 4 percent.", "newer": "October churn went up to 5 percent.", "update": false}
+{"id": "cue-no-14", "kind": "number", "older": "The rate limit for guests is 20 requests a minute.", "newer": "The rate limit was raised from 60 to 120 requests a minute.", "update": false}
+{"id": "cue-no-15", "kind": "detail", "older": "The studio has 12 desks.", "newer": "The studio now has 3 meeting rooms.", "update": false}
+{"id": "cue-no-16", "kind": "detail", "older": "Support uses Trackly.", "newer": "Support is now based in Cardiff.", "update": false}
+{"id": "cue-no-17", "kind": "detail", "older": "Farid owns the referral programme.", "newer": "Farid now owns the podcast.", "update": false}
+{"id": "cue-no-18", "kind": "rule", "older": "Refunds over 50 pounds need approval.", "newer": "Discounts over 20 pounds now need approval.", "update": false}
+{"id": "cue-no-19", "kind": "qualifier", "older": "The Bristol studio opens at 9am.", "newer": "The Cardiff studio now opens at 8am.", "update": false}
+{"id": "cue-no-20", "kind": "qualifier", "older": "Night mode on Android turns on at 21:00.", "newer": "Night mode now turns on at 20:00.", "update": false}
+{"id": "add-up-01", "kind": "name", "older": "The default region is Frankfurt.", "newer": "The default region is Dublin.", "update": true}
+{"id": "add-up-02", "kind": "name", "older": "Our accountant is Ivo Marsh.", "newer": "Our accountant is Dana Pell.", "update": true}
+{"id": "add-up-03", "kind": "name", "older": "Rina lives in Bristol.", "newer": "Rina lives in Cardiff.", "update": true}
+{"id": "add-up-04", "kind": "name", "older": "The referral programme is run by Farid.", "newer": "The referral programme is run by Greta.", "update": true}
+{"id": "add-up-05", "kind": "name", "older": "Our main supplier is Hanbury Mills.", "newer": "Our main supplier is Orbell Foam.", "update": true}
+{"id": "add-up-06", "kind": "name", "older": "Payments go through Paydock.", "newer": "Payments now go through Tillbridge.", "update": true}
+{"id": "add-up-07", "kind": "name", "older": "Our courier partner is Swiftbox.", "newer": "We switched courier partner to Parcelhop.", "update": true}
+{"id": "add-up-08", "kind": "name", "older": "Support uses Trackly.", "newer": "Support now uses Deskbird instead of Trackly.", "update": true}
+{"id": "add-up-09", "kind": "date", "older": "Call with Dana Pell on 6 May.", "newer": "The call with Dana Pell was pushed to 9 May.", "update": true}
+{"id": "add-up-10", "kind": "date", "older": "The design review is on Tuesday.", "newer": "The design review is on Thursday.", "update": true}
+{"id": "add-up-11", "kind": "number", "older": "The minimum order with Hanbury is 50 units.", "newer": "The minimum order with Hanbury is 80 units.", "update": true}
+{"id": "add-up-12", "kind": "number", "older": "The invoice limit is 300 pounds.", "newer": "The invoice limit is 450 pounds.", "update": true}
+{"id": "add-no-01", "kind": "additive", "older": "Our stockists include Harlow Stores.", "newer": "Our stockists include Penrose Chemists.", "update": false}
+{"id": "add-no-02", "kind": "additive", "older": "The app supports Welsh.", "newer": "The app supports Polish.", "update": false}
+{"id": "add-no-03", "kind": "additive", "older": "The pillow is sold at Tillow Homeware.", "newer": "The pillow is sold at Marden Living.", "update": false}
+{"id": "add-no-04", "kind": "additive", "older": "The sleep tracker syncs with Fitloop.", "newer": "The sleep tracker syncs with Pulseband.", "update": false}
+{"id": "add-no-05", "kind": "additive", "older": "Snoozly's investors include Oak Ventures.", "newer": "Snoozly's investors include Elm Capital.", "update": false}
+{"id": "add-no-06", "kind": "additive", "older": "Our main competitors are Dreamwell and Napster.", "newer": "Our competitors are Pillowtalk and Restly.", "update": false}
+{"id": "add-no-07", "kind": "additive", "older": "The course is available in Germany.", "newer": "The course is available in France.", "update": false}
+{"id": "add-no-08", "kind": "additive", "older": "Rina speaks fluent Welsh.", "newer": "Rina speaks fluent Dutch.", "update": false}
+{"id": "add-no-09", "kind": "additive", "older": "The design team uses Boardly.", "newer": "The design team uses Pixelpad.", "update": false}
+{"id": "add-no-10", "kind": "additive", "older": "Snoozly sponsors the Bristol Marathon.", "newer": "Snoozly sponsors the Cardiff Festival.", "update": false}
+{"id": "add-no-11", "kind": "additive", "older": "Farid manages the Harlow account.", "newer": "Farid manages the Penrose account.", "update": false}
+{"id": "add-no-12", "kind": "additive", "older": "Greta leads Design.", "newer": "Greta leads Research.", "update": false}
+{"id": "add-no-13", "kind": "additive", "older": "The podcast is published on Tunewell.", "newer": "The podcast is published on Earshot.", "update": false}
+{"id": "add-no-14", "kind": "additive", "older": "Snoozly ships to Ireland.", "newer": "Snoozly ships to Norway.", "update": false}
+{"id": "add-no-15", "kind": "additive", "older": "The help centre is translated into German.", "newer": "The help centre is translated into Italian.", "update": false}
+{"id": "add-no-16", "kind": "additive", "older": "Snoozly's suppliers are Hanbury Mills.", "newer": "Snoozly's suppliers are Orbell Foam.", "update": false}
+{"id": "add-no-17", "kind": "additive", "older": "A customer of the pillow team is Harlow Stores.", "newer": "A customer of the pillow team is Penrose Chemists.", "update": false}
+{"id": "add-no-18", "kind": "additive-cue", "older": "Snoozly is stocked by Harlow Stores.", "newer": "Snoozly is now stocked by Penrose Chemists.", "update": false}
+{"id": "add-no-19", "kind": "additive-cue", "older": "The app integrates with Chatter.", "newer": "The app now integrates with Huddleroom.", "update": false}
+{"id": "add-no-20", "kind": "additive-cue", "older": "The app supports Android.", "newer": "The app now supports Windows.", "update": false}
+{"id": "add-no-21", "kind": "additive-cue", "older": "The podcast is sponsored by Harlow.", "newer": "The podcast is now also sponsored by Penrose.", "update": false}
+{"id": "add-no-22", "kind": "additive-cue", "older": "The studio is in Bristol.", "newer": "Another studio is now in Cardiff.", "update": false}
+{"id": "add-no-23", "kind": "additive-cue", "older": "The pillow comes in Grey.", "newer": "The pillow now comes in Navy.", "update": false}
+{"id": "add-no-24", "kind": "repeat", "older": "Order for 200 pillow cases sent to Hanbury.", "newer": "Order for 650 pillow cases sent to Hanbury.", "update": false}
+{"id": "add-no-25", "kind": "repeat", "older": "Call with Dana Pell on 6 May.", "newer": "Call with Dana Pell on 20 May.", "update": false}
+{"id": "add-no-26", "kind": "repeat", "older": "Paid Hanbury 1,200 pounds.", "newer": "Paid Hanbury 900 pounds.", "update": false}
+{"id": "add-no-27", "kind": "repeat", "older": "Rina scored 64 in the sleep quiz.", "newer": "Rina scored 81 in the sleep quiz.", "update": false}
+{"id": "add-no-28", "kind": "repeat", "older": "Jude has a dentist appointment on 4 June.", "newer": "Jude has a dentist appointment on 11 December.", "update": false}
+{"id": "add-no-29", "kind": "repeat", "older": "Invoice from Orbell for 340 pounds.", "newer": "Invoice from Orbell for 610 pounds.", "update": false}
+{"id": "add-no-30", "kind": "repeat", "older": "The team sold 40 pillows at the Leeds fair.", "newer": "The team sold 75 pillows at the Leeds fair.", "update": false}
+{"id": "add-no-31", "kind": "repeat", "older": "Greta ordered 30 samples from Orbell.", "newer": "Greta ordered 45 samples from Orbell.", "update": false}
+{"id": "add-no-32", "kind": "schedule", "older": "Yoga class on Wednesday.", "newer": "Yoga class on Saturday.", "update": false}
+{"id": "add-no-33", "kind": "schedule", "older": "Rina works from home on Mondays.", "newer": "Rina works from home on Fridays.", "update": false}
+{"id": "add-no-34", "kind": "schedule", "older": "The newsletter goes out on Tuesdays.", "newer": "The newsletter goes out on Fridays.", "update": false}
+{"id": "add-no-35", "kind": "currency", "older": "The blanket costs 60 pounds.", "newer": "The blanket costs 70 euros.", "update": false}
+{"id": "add2-no-01", "kind": "additive", "older": "Rina owns a flat in Cardiff.", "newer": "Rina owns a flat in Leeds.", "update": false}
+{"id": "add2-no-02", "kind": "additive", "older": "Rina has a cousin in Dublin.", "newer": "Rina has a cousin in Oslo.", "update": false}
+{"id": "add2-no-03", "kind": "additive", "older": "Jude plays the piano on the podcast.", "newer": "Jude plays the violin on the podcast.", "update": false}
+{"id": "add2-no-04", "kind": "additive", "older": "The course was reviewed by Sleepwell Weekly.", "newer": "The course was reviewed by Pillow Post.", "update": false}
+{"id": "add2-no-05", "kind": "additive", "older": "Farid is a trustee of the Harlow Trust.", "newer": "Farid is a trustee of the Orbell Fund.", "update": false}
+{"id": "add2-no-06", "kind": "additive", "older": "The app logs in with Keyring.", "newer": "The app logs in with Passbook.", "update": false}
+{"id": "add2-no-07", "kind": "additive", "older": "Snoozly won the Restful Design Award.", "newer": "Snoozly won the Quiet Tech Award.", "update": false}
+{"id": "add2-no-08", "kind": "additive", "older": "The pillow is recommended by Dr Marsh.", "newer": "The pillow is recommended by Dr Pell.", "update": false}
+{"id": "add2-no-09", "kind": "additive", "older": "Greta mentors Jude.", "newer": "Greta mentors Ivo.", "update": false}
+{"id": "add2-no-10", "kind": "additive", "older": "The team has offices in Bristol.", "newer": "The team has offices in Porto.", "update": false}
+{"id": "add2-no-11", "kind": "additive", "older": "Snoozly's advisor is Dana Pell.", "newer": "Snoozly's advisor is Ivo Marsh.", "update": false}
+{"id": "add2-no-12", "kind": "additive", "older": "Our reseller in Wales is Tillow Homeware.", "newer": "Our reseller in Wales is Marden Living.", "update": false}
+{"id": "add2-no-13", "kind": "additive", "older": "The newsletter is read by staff at Harlow.", "newer": "The newsletter is read by staff at Penrose.", "update": false}
+{"id": "add2-no-14", "kind": "additive-cue", "older": "The pillow is recommended by Dr Marsh.", "newer": "The pillow is now recommended by Dr Pell.", "update": false}
+{"id": "add2-no-15", "kind": "additive-cue", "older": "Rina mentors Jude.", "newer": "Rina now mentors Ivo.", "update": false}
+{"id": "add2-no-16", "kind": "additive-cue", "older": "The podcast can be heard on Tunewell.", "newer": "The podcast can now be heard on Earshot.", "update": false}
+{"id": "add2-no-17", "kind": "additive-cue", "older": "The course is taught in Leeds.", "newer": "The course is now taught in Cardiff too.", "update": false}
+{"id": "add2-no-18", "kind": "additive-cue", "older": "Snoozly has a shop in Bristol.", "newer": "Snoozly now has a shop in Leeds.", "update": false}
+{"id": "add2-no-19", "kind": "repeat", "older": "Refund of 40 pounds to a customer in Leeds.", "newer": "Refund of 65 pounds to a customer in Leeds.", "update": false}
+{"id": "add2-no-20", "kind": "repeat", "older": "Delivery from Hanbury on 3 May.", "newer": "Delivery from Hanbury on 17 May.", "update": false}
+{"id": "add2-no-21", "kind": "repeat", "older": "Bug fixed in the sleep timer on 2 June.", "newer": "Bug fixed in the sleep timer on 9 July.", "update": false}
+{"id": "add2-no-22", "kind": "repeat", "older": "Rina ran 8 kilometres in the park.", "newer": "Rina ran 11 kilometres in the park.", "update": false}
+{"id": "add2-no-23", "kind": "repeat", "older": "Jude took 2 days of leave in the spring.", "newer": "Jude took 4 days of leave in the spring.", "update": false}
+{"id": "add2-no-24", "kind": "repeat", "older": "Donation of 100 pounds to the sleep charity.", "newer": "Donation of 250 pounds to the sleep charity.", "update": false}
+{"id": "add2-no-25", "kind": "schedule", "older": "Greta swims on Tuesdays.", "newer": "Greta swims on Thursdays.", "update": false}
+{"id": "add2-no-26", "kind": "schedule", "older": "The bins are collected on Monday.", "newer": "The bins are collected on Friday.", "update": false}
+{"id":"exc-no-01","kind":"exception","older":"Delivery costs 4 pounds.","newer":"Delivery costs 9 pounds for express.","update":false}
+{"id":"exc-no-02","kind":"exception","older":"The warranty is 2 years.","newer":"The warranty is 5 years for business buyers.","update":false}
+{"id":"exc-no-03","kind":"exception","older":"The shop opens at 9am.","newer":"The shop opens at 11am on Sundays.","update":false}
+{"id":"exc-no-04","kind":"exception","older":"The discount is 10 percent.","newer":"The discount is 20 percent for nurses.","update":false}
+{"id":"exc-no-05","kind":"exception","older":"Refunds take 5 days.","newer":"Refunds take 10 days for card payments.","update":false}
+{"id":"exc-no-06","kind":"exception","older":"Shipping is free over 50 pounds.","newer":"Shipping is free over 80 pounds to Ireland.","update":false}
+{"id":"exc-no-07","kind":"exception","older":"Standup is at 9:30.","newer":"Standup is at 10:30 on Fridays.","update":false}
+{"id":"exc-no-08","kind":"exception","older":"The holiday allowance is 25 days.","newer":"The holiday allowance is 28 days in Ireland.","update":false}
+{"id":"exc-no-09","kind":"exception","older":"Sessions expire after 30 days.","newer":"Sessions expire after 1 day for admins.","update":false}
+{"id":"exc-no-10","kind":"exception","older":"The shop is open.","newer":"The shop is closed on bank holidays.","update":false}
+{"id":"exc-no-11","kind":"exception","older":"Guests are allowed in the studio.","newer":"Guests are not allowed in the studio overnight.","update":false}
+{"id":"exc-no-12","kind":"exception","older":"The pillow costs 29 pounds.","newer":"The pillow now costs 24 pounds for subscribers.","update":false}
+{"id":"exc-no-13","kind":"exception","older":"Delivery takes 2 days in December.","newer":"Delivery takes 5 days.","update":false}
+{"id":"own-no-01","kind":"holder and object","older":"Dana manages the Harlow account.","newer":"Ivo manages the Penrose account.","update":false}
+{"id":"own-no-02","kind":"holder and object","older":"Greta owns the Bristol launch.","newer":"Jude owns the Cardiff launch.","update":false}
+{"id":"own-no-03","kind":"holder and object","older":"Rina runs the Harlow project.","newer":"Farid runs the Orbell project.","update":false}
+{"id":"own-no-04","kind":"holder and object","older":"Jude leads the Leeds team.","newer":"Greta leads the Cardiff team.","update":false}
+{"id":"own-no-05","kind":"holder and object","older":"Rina handles Harlow invoices.","newer":"Farid handles Orbell invoices.","update":false}
+{"id":"own-no-06","kind":"two holders","older":"Rina handles Harlow invoices.","newer":"Farid handles Harlow invoices.","update":false}
+{"id":"fam-no-01","kind":"several of a kind","older":"Rina's brother is Tom.","newer":"Rina's brother is Sam.","update":false}
+{"id":"fam-no-02","kind":"several of a kind","older":"Rina's daughter is Maya.","newer":"Rina's daughter is Iris.","update":false}
+{"id":"fam-no-03","kind":"several of a kind","older":"Rina's dog is Rex.","newer":"Rina's dog is Bella.","update":false}
+{"id":"fam-no-04","kind":"several of a kind","older":"Our side project is Moonlamp.","newer":"Our side project is Nightjar.","update":false}
+{"id":"dif-no-01","kind":"hidden difference","older":"Workshops hold at least 6 people.","newer":"Workshops hold at most 20 people.","update":false}
+{"id":"dif-no-02","kind":"hidden difference","older":"His rent is 700 pounds.","newer":"Her rent is 900 pounds.","update":false}
+{"id":"dif-no-03","kind":"hidden difference","older":"New staff get 20 days of leave.","newer":"Staff get 25 days of leave.","update":false}
+{"id":"dif-no-04","kind":"hidden difference","older":"The train from Leeds to Bristol takes 4 hours.","newer":"The train from Bristol to Leeds takes 5 hours.","update":false}
+{"id":"dif-no-05","kind":"hidden difference","older":"The 3 June outage is fixed.","newer":"The 9 August outage is fixed.","update":false}
+{"id":"dif-no-06","kind":"hidden difference","older":"The 5 pound voucher is for new customers.","newer":"The 10 pound voucher is for new customers.","update":false}
+{"id":"dif-no-07","kind":"hidden difference","older":"Farid lent Jude 50 pounds.","newer":"Farid lent Jude 80 pounds.","update":false}
+{"id":"dif-no-08","kind":"hidden difference","older":"Dinner with Dana on 4 June.","newer":"Dinner with Dana on 11 June.","update":false}
+{"id":"dif-no-09","kind":"hidden difference","older":"We have 40 pending invoices.","newer":"We have 12 approved invoices.","update":false}
+{"id":"exc-up-01","kind":"same scope","older":"Delivery costs 9 pounds for express.","newer":"Delivery costs 11 pounds for express.","update":true}
+{"id":"exc-up-02","kind":"same scope","older":"The shop opens at 11am on Sundays.","newer":"The shop opens at 10am on Sundays.","update":true}
+{"id":"exc-up-03","kind":"same scope","older":"The discount is 20 percent for nurses.","newer":"The discount for nurses is now 25 percent.","update":true}
+{"id":"exc-up-04","kind":"same scope","older":"Refunds take 5 days.","newer":"Refunds take 3 days.","update":true}
+{"id":"exc-up-05","kind":"same holder slot","older":"Dana manages the Harlow account.","newer":"Ivo manages the Harlow account.","update":true}
+{"id":"exc-up-06","kind":"same scope","older":"Her rent is 900 pounds.","newer":"Her rent is 950 pounds.","update":true}
+{"id":"exc-up-07","kind":"same scope","older":"The loft sensor is broken.","newer":"The loft sensor is fixed.","update":true}
+{"id":"exc-up-08","kind":"same scope","older":"Workshops hold at most 20 people.","newer":"Workshops hold at most 24 people.","update":true}
+{"id":"new-no-01","kind":"exception","older":"Parking costs 3 pounds.","newer":"Parking costs 6 pounds at weekends.","update":false}
+{"id":"new-no-02","kind":"exception","older":"The help desk closes at 6pm.","newer":"The help desk closes at 4pm during August.","update":false}
+{"id":"new-no-03","kind":"exception","older":"Payslips are kept for 6 years.","newer":"Payslips are kept for 2 years once someone leaves.","update":false}
+{"id":"new-no-04","kind":"exception","older":"The free trial lasts 14 days.","newer":"The free trial lasts 30 days with a voucher.","update":false}
+{"id":"new-no-05","kind":"exception","older":"The studio holds 40 people.","newer":"The studio holds 25 people seated.","update":false}
+{"id":"new-no-06","kind":"exception","older":"Ivo is available for calls.","newer":"Ivo is not available for calls before noon.","update":false}
+{"id":"new-no-07","kind":"exception","older":"The rate limit was raised to 200 requests.","newer":"The rate limit was raised to 900 requests for partners.","update":false}
+{"id":"new-no-08","kind":"exception","older":"Overtime is paid at 20 pounds an hour.","newer":"On Sundays overtime is paid at 30 pounds an hour.","update":false}
+{"id":"new-no-09","kind":"holder and object","older":"Farid chairs the safety board.","newer":"Dana chairs the grants board.","update":false}
+{"id":"new-no-10","kind":"holder and object","older":"Greta is responsible for payroll.","newer":"Ivo is responsible for hiring.","update":false}
+{"id":"new-no-11","kind":"several of a kind","older":"Ivo's sister is Clara.","newer":"Ivo's sister is Nell.","update":false}
+{"id":"new-no-12","kind":"several of a kind","older":"Our auditor is Marlow Finch.","newer":"Our auditor is Tessel Ray.","update":false}
+{"id":"new-no-13","kind":"several of a kind","older":"The meeting room is called Birch.","newer":"The meeting room is called Alder.","update":false}
+{"id":"new-no-14","kind":"event","older":"Dana lost 3 kilos.","newer":"Dana lost 5 kilos.","update":false}
+{"id":"new-no-15","kind":"event","older":"Snoozly gave 200 pounds to the hospice.","newer":"Snoozly gave 350 pounds to the hospice.","update":false}
+{"id":"new-no-16","kind":"event","older":"Rina is flying to Oslo on 3 May.","newer":"Rina is flying to Oslo on 21 September.","update":false}
+{"id":"new-no-17","kind":"event","older":"Greta has a check-up on 5 March.","newer":"Greta has a check-up on 5 September.","update":false}
+{"id":"new-no-18","kind":"event","older":"The fire drill is on 2 April.","newer":"The fire drill is on 8 October.","update":false}
+{"id":"new-no-19","kind":"event","older":"Jude has bought 2 lamps.","newer":"Jude has bought 6 lamps.","update":false}
+{"id":"new-no-20","kind":"hidden difference","older":"The bus to Leeds takes 50 minutes.","newer":"The bus from Leeds takes 70 minutes.","update":false}
+{"id":"new-no-21","kind":"hidden difference","older":"My phone plan is 12 pounds a month.","newer":"Her phone plan is 18 pounds a month.","update":false}
+{"id":"new-no-22","kind":"hidden difference","older":"The queue is under 10 minutes.","newer":"The queue is over 40 minutes.","update":false}
+{"id":"new-no-23","kind":"hidden difference","older":"The 40 litre bag is sold out.","newer":"The 60 litre bag is sold out.","update":false}
+{"id":"new-no-24","kind":"hidden difference","older":"Harlow owes Orbell 300 pounds.","newer":"Orbell owes Harlow 120 pounds.","update":false}
+{"id":"new-no-25","kind":"hidden difference","older":"The ticket is 9 pounds before June.","newer":"The ticket is 14 pounds after June.","update":false}
+{"id":"new-no-26","kind":"hidden difference","older":"The upstairs flat is 60 square metres.","newer":"The downstairs flat is 45 square metres.","update":false}
+{"id":"new-no-27","kind":"hidden difference","older":"Lunch is 8 pounds.","newer":"Lunch is 6 pounds with a staff card.","update":false}
+{"id":"new-no-28","kind":"hidden difference","older":"One of the lamps costs 20 pounds.","newer":"One of the lamps costs 45 pounds.","update":false}
+{"id":"new-no-29","kind":"hidden difference","older":"A bed frame weighs 30 kilos.","newer":"A bed frame weighs 42 kilos.","update":false}
+{"id":"new-no-30","kind":"hidden difference","older":"The deposit is 10 percent.","newer":"The deposit is 200 pounds.","update":false}
+{"id":"new-up-01","kind":"number","older":"The archive holds 900 recordings.","newer":"The archive holds 1,150 recordings.","update":true}
+{"id":"new-up-02","kind":"number","older":"Parking costs 6 pounds at weekends.","newer":"Parking costs 7 pounds at weekends.","update":true}
+{"id":"new-up-03","kind":"number","older":"The deposit is 10 percent.","newer":"The deposit went up to 15 percent.","update":true}
+{"id":"new-up-04","kind":"date","older":"The grant application is due on 4 April.","newer":"The grant application is due on 18 April.","update":true}
+{"id":"new-up-05","kind":"time","older":"The help desk closes at 6pm.","newer":"The help desk now closes at 7pm.","update":true}
+{"id":"new-up-06","kind":"duration","older":"Payslips are kept for 6 years.","newer":"Payslips are kept for 7 years.","update":true}
+{"id":"new-up-07","kind":"status","older":"The Harlow contract is pending.","newer":"The Harlow contract is signed.","update":true}
+{"id":"new-up-08","kind":"negation","older":"Pets are allowed in the office.","newer":"Pets are not allowed in the office.","update":true}
+{"id":"new-up-09","kind":"name","older":"The head of sales is Dana Pell.","newer":"The head of sales is Ivo Marsh.","update":true}
+{"id":"new-up-10","kind":"name","older":"The archive is stored on Coldstore.","newer":"The archive was moved to Vaultly.","update":true}
+{"id":"new-up-11","kind":"number","older":"Ivo earns 31,000 pounds.","newer":"Ivo earns 34,000 pounds.","update":true}
+{"id":"new-up-12","kind":"number","older":"Fee: 40 pounds.","newer":"Fee: 55 pounds.","update":true}
+{"id":"raw-no-01","kind":"small words","older":"The pillow costs 29 pounds.","newer":"The pillow costs 12 pounds to make.","update":false}
+{"id":"raw-no-02","kind":"small words","older":"The van costs 9,000 pounds.","newer":"The van costs 40 pounds to run.","update":false}
+{"id":"raw-no-03","kind":"small words","older":"The rent is 900 pounds.","newer":"The rent goes up by 50 pounds.","update":false}
+{"id":"raw-no-04","kind":"small words","older":"The machine takes 20 minutes to set up.","newer":"The machine takes 5 minutes to use.","update":false}
+{"id":"raw-no-05","kind":"small words","older":"The bus to work takes 20 minutes.","newer":"The bus from work takes 35 minutes.","update":false}
+{"id":"raw-no-06","kind":"small words","older":"The walk to the station takes 10 minutes.","newer":"The walk from the station takes 15 minutes.","update":false}
+{"id":"raw-no-07","kind":"small words","older":"The stall costs 60 pounds.","newer":"The stall costs 25 pounds to set up.","update":false}
+{"id":"raw-no-08","kind":"small words","older":"The price is 29 pounds.","newer":"The price will drop by 4 pounds.","update":false}
+{"id":"raw-no-09","kind":"small words","older":"The office is open before 9am.","newer":"The office is open after 6pm.","update":false}
+{"id":"raw-no-10","kind":"small words","older":"Refunds take 5 days.","newer":"Refunds can take up to 14 days.","update":false}
+{"id":"raw-no-11","kind":"small words","older":"The pillow is 60 cm long.","newer":"The pillow is 40 cm.","update":false}
+{"id":"raw-no-12","kind":"small words","older":"The website costs 40 pounds to keep up.","newer":"The website costs 3,000 pounds.","update":false}
+{"id":"raw-no-13","kind":"small words","older":"The machine takes 4 hours to set up.","newer":"The machine takes 2 hours.","update":false}
+{"id":"raw-no-14","kind":"small words","older":"Dana is in at 9am.","newer":"Dana is out at 5pm.","update":false}
+{"id":"raw-no-15","kind":"small words","older":"The shop is open from 9am.","newer":"The shop is open until 5pm.","update":false}
+{"id":"raw-no-16","kind":"small words","older":"The shop opens at 9am.","newer":"The shop is open until 5pm.","update":false}
+{"id":"raw-no-17","kind":"small words","older":"The heating is on at 6am.","newer":"The heating is off at 9pm.","update":false}
+{"id":"raw-no-18","kind":"small words","older":"The alarm goes on at 10pm.","newer":"The alarm goes off at 6am.","update":false}
+{"id":"raw-no-19","kind":"small words","older":"The gym costs 30 pounds with a card.","newer":"The gym costs 40 pounds without a card.","update":false}
+{"id":"raw-no-20","kind":"small words","older":"Delivery is 3 days before a holiday.","newer":"Delivery is 5 days after a holiday.","update":false}
+{"id":"raw-no-21","kind":"small words","older":"Dana works 3 days.","newer":"Dana gets 25 days.","update":false}
+{"id":"raw-no-22","kind":"small words","older":"The team has 5 people.","newer":"The team needs 8 people.","update":false}
+{"id":"raw-no-23","kind":"small words","older":"The team is 5 people.","newer":"The team will be 8 people.","update":false}
+{"id":"raw-no-24","kind":"small words","older":"The flat is 10 minutes away.","newer":"The flat is 80 pounds.","update":false}
+{"id":"raw-no-25","kind":"small words","older":"The budget is 40,000 pounds.","newer":"The budget goes over by 5,000 pounds.","update":false}
+{"id":"raw-no-26","kind":"small words","older":"Snoozly has 12 staff.","newer":"Snoozly needs 15 staff.","update":false}
+{"id":"raw-no-27","kind":"small words","older":"The room holds 40 people.","newer":"The room needs 10 people.","update":false}
+{"id":"raw-no-28","kind":"small words","older":"Rina earns 40,000 pounds.","newer":"Rina pays 900 pounds.","update":false}
+{"id":"raw-no-29","kind":"small words","older":"The house costs 300,000 pounds.","newer":"The house needs 20,000 pounds.","update":false}
+{"id":"raw-no-30","kind":"small words","older":"The course costs 200 pounds.","newer":"The course costs 50 pounds if you are a member.","update":false}
+{"id":"raw-no-31","kind":"small words","older":"Rina is 40.","newer":"Rina has 3.","update":false}
+{"id":"raw-no-32","kind":"small words","older":"The bin goes out at 7am.","newer":"The bin comes in at 6pm.","update":false}
+{"id":"raw-no-33","kind":"small words","older":"The app costs 5 pounds.","newer":"The app costs 3 pounds to run.","update":false}
+{"id":"raw-no-34","kind":"small words","older":"The van takes 6 people.","newer":"The van takes 2 people to move.","update":false}
+{"id":"raw-no-35","kind":"small words","older":"The sofa is 900 pounds.","newer":"The sofa is 120 pounds to move.","update":false}
+{"id":"raw-no-36","kind":"small words","older":"The pillow weighs 900 grams.","newer":"The pillow weighs 1200 grams when it is wet.","update":false}
+{"id":"last-no-01","kind":"small words","older":"The gate opens at 7am.","newer":"The gate opens by 9am.","update":false}
+{"id":"last-no-02","kind":"small words","older":"The fee is 30 pounds.","newer":"The fee is 45 pounds too.","update":false}
+{"id":"last-no-03","kind":"small words","older":"The kiln takes 6 hours to heat.","newer":"The kiln takes 9 hours to cool.","update":false}
+{"id":"last-no-04","kind":"small words","older":"The path up takes 40 minutes.","newer":"The path down takes 25 minutes.","update":false}
+{"id":"last-no-05","kind":"small words","older":"The boiler costs 80 pounds to service.","newer":"The boiler costs 1,900 pounds to replace.","update":false}
+{"id":"last-no-06","kind":"small words","older":"Balance is 40 pounds.","newer":"Balance is -40 pounds.","update":false}
+{"id":"last-no-07","kind":"small words","older":"The trip takes 3 hours each way.","newer":"The trip takes 6 hours.","update":false}
+{"id":"last-no-08","kind":"small words","older":"The hall holds 120 people.","newer":"The hall holds 80 people if the stage is up.","update":false}
+{"id":"last-no-09","kind":"small words","older":"The trial is 14 days.","newer":"The trial is not 7 days.","update":false}
+{"id":"last-no-10","kind":"small words","older":"Entry is 5 pounds.","newer":"Entry is 8 pounds on the door.","update":false}
+{"id":"last-no-11","kind":"small words","older":"The oven is 180 degrees.","newer":"The oven is 160 degrees with the fan on.","update":false}
+{"id":"last-no-12","kind":"small words","older":"The phone costs 20 pounds a month.","newer":"The phone costs 400 pounds.","update":false}
+{"id":"last-no-13","kind":"small words","older":"The phone costs 20 pounds a month.","newer":"The phone costs 35 pounds a year.","update":false}
+{"id":"last-no-14","kind":"small words","older":"The loan is 2,000 pounds.","newer":"The loan is 90 pounds a month.","update":false}
+{"id":"last-no-15","kind":"small words","older":"The course takes 10 weeks.","newer":"The course takes 2 hours a week.","update":false}
+{"id":"last-no-16","kind":"small words","older":"The tank holds 50 litres.","newer":"The tank holds 8 fish.","update":false}
+{"id":"last-no-17","kind":"small words","older":"The bag weighs 2 kilos.","newer":"The bag weighs 11 kilos full.","update":false}
+{"id":"last-no-18","kind":"small words","older":"The bag weighs 2 kilos empty.","newer":"The bag weighs 11 kilos.","update":false}
+{"id":"last-no-19","kind":"small words","older":"The house has 3 bedrooms.","newer":"The house has 2 bathrooms.","update":false}
+{"id":"last-no-20","kind":"small words","older":"Greta has 2 dogs.","newer":"Greta has 4 hens.","update":false}
+{"id":"last-no-21","kind":"small words","older":"Notice is 4 weeks.","newer":"Notice is 12 weeks for us.","update":false}
+{"id":"last-no-22","kind":"small words","older":"The ferry costs 12 pounds there.","newer":"The ferry costs 9 pounds back.","update":false}
+{"id":"last-no-23","kind":"small words","older":"The jar is 3 pounds.","newer":"The jar is 2 pounds without the lid.","update":false}
+{"id":"last-no-24","kind":"small words","older":"The room is open to staff.","newer":"The room is closed to visitors.","update":false}
+{"id":"last-no-25","kind":"small words","older":"The report is open to all.","newer":"The report is not open to them.","update":false}
+{"id":"last-no-26","kind":"small words","older":"Ivo can drive the van.","newer":"Ivo can not drive the van alone.","update":false}
+{"id":"last-no-27","kind":"small words","older":"The lamp is on.","newer":"The lamp is not on at night.","update":false}
+{"id":"last-no-28","kind":"small words","older":"The top shelf holds 10 kilos.","newer":"The low shelf holds 25 kilos.","update":false}
+{"id":"last-no-29","kind":"small words","older":"The desk is 120 cm wide.","newer":"The desk is 70 cm deep.","update":false}
+{"id":"last-no-30","kind":"small words","older":"The desk is 120 cm.","newer":"The desk is 70 cm high.","update":false}
+{"id":"last-no-31","kind":"small words","older":"The rate limit is 60 requests a minute.","newer":"The rate limit is 900 requests an hour.","update":false}
+{"id":"last-no-32","kind":"small words","older":"Milk keeps for 7 days.","newer":"Milk keeps for 3 days once open.","update":false}
+{"id":"last-no-33","kind":"small words","older":"The plan is 9 pounds.","newer":"The plan is 7 pounds paid yearly.","update":false}
+{"id":"last-no-34","kind":"small words","older":"Rina is 34.","newer":"Rina is 170 cm.","update":false}
+{"id":"last-no-35","kind":"small words","older":"The flat costs 700 pounds.","newer":"The flat costs 950 pounds with bills.","update":false}
+{"id":"last-no-36","kind":"small words","older":"The rent went up to 900 pounds.","newer":"The rent went up by 60 pounds.","update":false}
+{"id":"last-no-37","kind":"small words","older":"The first lamp costs 20 pounds.","newer":"The second lamp costs 35 pounds.","update":false}
+{"id":"last-no-38","kind":"small words","older":"The queue is 5 minutes before 9.","newer":"The queue is 30 minutes after 9.","update":false}
+{"id":"last-no-39","kind":"small words","older":"The app is live.","newer":"The app is not live there.","update":false}
+{"id":"last-no-40","kind":"small words","older":"The score is 4 to 2.","newer":"The score is 4 to 3 to us.","update":false}
+{"id":"last-same-01","kind":"same words, two facts","older":"The lamp costs 20 pounds.","newer":"The lamp costs 45 pounds.","update":false}
+{"id":"last-same-02","kind":"same words, two facts","older":"The bus takes 20 minutes.","newer":"The bus takes 35 minutes.","update":false}
+{"id":"last-same-03","kind":"same words, two facts","older":"Dana takes 2 tablets.","newer":"Dana takes 1 tablet.","update":false}
+{"id":"last-same-04","kind":"same words, two facts","older":"The shelf is 120 cm.","newer":"The shelf is 40 cm.","update":false}
+{"id":"last-same-05","kind":"same words, two facts","older":"The ferry is at 9:05.","newer":"The ferry is at 11:35.","update":false}
+{"id":"last-same-06","kind":"same words, two facts","older":"Farid pays 900 pounds.","newer":"Farid pays 40 pounds.","update":false}
+{"id":"last-same-07","kind":"same words, two facts","older":"The course starts on 4 May.","newer":"The course starts on 7 September.","update":false}
+{"id":"last-same-08","kind":"same words, two facts","older":"Bus 12 is late.","newer":"Bus 14 is late.","update":false}
+{"id":"last-same-09","kind":"same words, two facts","older":"Rina is in room 5.","newer":"Rina is in room 8.","update":false}
+{"id":"last-same-10","kind":"same words, two facts","older":"The parcel weighs 2 kilos.","newer":"The parcel weighs 6 kilos.","update":false}
+{"id":"last-same-11","kind":"same words, two facts","older":"The ticket costs 9 pounds.","newer":"The ticket costs 14 pounds.","update":false}
+{"id":"last-same-12","kind":"same words, two facts","older":"The door code is 4411.","newer":"The door code is 7320.","update":false}

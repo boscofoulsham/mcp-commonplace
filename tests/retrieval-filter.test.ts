@@ -91,6 +91,14 @@ describe("filterCorpus prefix and caching", () => {
     expect(filterCorpus(corpus, { now, prefix: "areas/", asOf: "2026-12-08" })).not.toBe(a);
   });
 
+  it("remembers a few filters, not every date asked about", () => {
+    const first = filterCorpus(corpus, { now, asOf: "2026-01-01" });
+    for (const day of ["02", "03", "04"]) filterCorpus(corpus, { now, asOf: `2026-01-${day}` });
+    expect(filterCorpus(corpus, { now, asOf: "2026-01-01" })).toBe(first);
+    for (const day of ["05", "06", "07", "08"]) filterCorpus(corpus, { now, asOf: `2026-01-${day}` });
+    expect(filterCorpus(corpus, { now, asOf: "2026-01-01" })).not.toBe(first);
+  });
+
   it("rejects an as_of that is not a real date", () => {
     expect(() => filterCorpus(corpus, { now, asOf: "2026-02-30" })).toThrow(MemoryError);
     let err: unknown;

@@ -66,7 +66,7 @@ function toFrontmatter(data: unknown): Frontmatter {
 function splitFrontmatter(text: string): { yaml: string | null; body: string; bodyStartLine: number } {
   const src = text.startsWith("\ufeff") ? text.slice(1) : text;
   const lines = src.split("\n");
-  if ((lines[0] ?? "").replace(/\r$/, "") !== "---") return { yaml: null, body: src, bodyStartLine: 1 };
+  if ((lines[0] ?? "").replace(/^\uFEFF|\r$/g, "") !== "---") return { yaml: null, body: src, bodyStartLine: 1 };
   for (let i = 1; i < lines.length; i++) {
     const l = (lines[i] ?? "").replace(/\r$/, "");
     if (l === "---" || l === "...") {
@@ -358,6 +358,8 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
   const reserved = new Set(facts.map((f) => f.id));
   const first = new Set<string>();
   const used = new Set<string>();
+  // Per base id, where the last repeat stopped: ids only come in, so what was taken before still is.
+  const next = new Map<string, number>();
   for (const f of facts) {
     if (!first.has(f.id)) {
       first.add(f.id);
@@ -366,9 +368,10 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
     }
     // Suffix the base id, so a repeated "L...-2" becomes "L...-3", never the out-of-grammar "L...-2-2".
     const base = f.id.replace(/-\d{1,4}$/, "");
-    let n = 2;
+    let n = next.get(base) ?? 2;
     while (reserved.has(`${base}-${n}`) || used.has(`${base}-${n}`)) n++;
     f.id = `${base}-${n}`;
+    next.set(base, n);
     used.add(f.id);
   }
   return { frontmatter, body, facts };
@@ -717,10 +720,12 @@ export function wrappedLines(lines: readonly string[], index: number): number[] 
 
 /**
  * Index after everything that belongs to the item at `index`: its wrapped lines, and the sub-items and closed code
- * blocks indented below it. A line put or left anywhere before that would take them over.
+ * blocks indented below it. A line put or left anywhere before that would take them over. Below a blank line, text no
+ * deeper than a sub-item itself belongs to the item above that one.
  */
 export function itemEnd(lines: readonly string[], index: number): number {
-  const deeper = indentOf(lines[index]!) + 2;
+  const own = indentOf(lines[index]!);
+  const deeper = own + 2;
   let end = index + 1;
   let inFence = false;
   for (let i = end; i < lines.length; i++) {
@@ -732,6 +737,7 @@ export function itemEnd(lines: readonly string[], index: number): number {
       if (!line.trim()) continue;
       if (HEADING.test(line)) break;
       if (indentOf(line) < deeper && (startsItem(line) || !INDENTED.test(line))) break;
+      if (indentOf(line) <= own && !lines[i - 1]!.trim()) break;
     }
     if (!inFence) end = i + 1;
   }
@@ -756,4 +762,52 @@ export function bodyStartLine(text: string): number {
 /** Comparison key for duplicate facts: text only, ignoring tag, metadata, case and spacing. */
 export function factKey(text: string): string {
   return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Where a list item stands. Two items stand in the same place when their `id` is equal, for one state of the file. */
+export interface Place {
+  id: string;
+  /** The heading or label above it, in words; "" when there is none. */
+  label: string;
+}
+
+/**
+ * The place of a list item at `index` (or of one put there, with that indent): the nearest heading or unindented label
+ * above it, and the item it is indented under. The same words in two places can be about two things: "The launch is on
+ * 9 May 2027." under Germany and under France. `start` is the first line after the frontmatter.
+ */
+export function placeOf(lines: readonly string[], index: number, start = 0, indent = indentOf(lines[index]!)): Place {
+  let inFence = false;
+  let at = -1;
+  let above: Array<{ index: number; indent: number }> = [];
+  for (let i = start; i < index; i++) {
+    const line = lines[i]!;
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || !line.trim()) continue;
+    if (startsItem(line)) {
+      const own = indentOf(line);
+      above = above.filter((p) => own >= p.indent + 2);
+      above.push({ index: i, indent: own });
+    } else if (HEADING.test(line) || !INDENTED.test(line)) {
+      at = i;
+      above = [];
+    }
+  }
+  const parent = above.filter((p) => indent >= p.indent + 2).at(-1);
+  const label = at < 0 ? "" : (HEADING.exec(lines[at]!)?.[2] ?? lines[at]!.trim());
+  return { id: `${at}/${parent?.index ?? ""}`, label: label.slice(0, 100) };
+}
+
+/** The place in words: under "France", or at the top of the file. */
+export function placeText(p: Place): string {
+  return p.label ? `under "${p.label}"` : "at the top of the file";
+}
+
+/** Every line but those with these ids still has its id and text. */
+export function othersKept(before: readonly FactLine[], after: readonly FactLine[], ids: readonly string[]): boolean {
+  const now = new Map(after.map((f) => [f.id, f.raw]));
+  return before.every((f) => ids.includes(f.id) || now.get(f.id) === f.raw);
 }

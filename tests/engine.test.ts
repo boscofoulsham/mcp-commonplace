@@ -291,11 +291,13 @@ describe("where the work runs", () => {
     });
   });
 
-  it("runs scheduled work in the object when it is on, and in the Worker otherwise", async () => {
+  it("runs scheduled work in the object when it is on, and without it only on localhost", async () => {
     const { SCHEDULED_JOBS } = await import("../src/worker/serve.ts");
     const ran: string[] = [];
-    SCHEDULED_JOBS.push(async (_env, cfg, at) => ran.push(`${cfg.memoryRepo.repo} ${at.toISOString()}`));
+    const jobs = SCHEDULED_JOBS.splice(0, Infinity, async (_env, cfg, at) => ran.push(`${cfg.memoryRepo.repo} ${at.toISOString()}`));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
+      expect(jobs).toHaveLength(1);
       const time = Date.parse("2026-12-26T03:17:00Z");
       const { env } = withEngine();
       const object = new MemoryEngine({} as DurableObjectState, env);
@@ -303,10 +305,15 @@ describe("where the work runs", () => {
       Object.assign(env, { MEMORY_ENGINE: { idFromName: () => "x", get: () => ({ runScheduled: async (t: number) => { asked.push(t); await object.runScheduled(t); } }) } });
       await worker.scheduled({ scheduledTime: time } as ScheduledController, env);
       expect(asked).toEqual([time]);
-      await worker.scheduled({ scheduledTime: time } as ScheduledController, withEngine({ USE_MEMORY_ENGINE: "off" }).env);
+      const plain = { USE_MEMORY_ENGINE: "off" };
+      await worker.scheduled({ scheduledTime: time } as ScheduledController, withEngine(plain).env);
+      expect(ran).toHaveLength(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      await worker.scheduled({ scheduledTime: time } as ScheduledController, withEngine({ ...plain, MCP_RESOURCE: "http://localhost:8787/mcp" }).env);
       expect(ran).toEqual(Array(2).fill("memory 2026-12-26T03:17:00.000Z"));
     } finally {
-      SCHEDULED_JOBS.length = 0;
+      log.mockRestore();
+      SCHEDULED_JOBS.splice(0, Infinity, ...jobs);
     }
   });
 

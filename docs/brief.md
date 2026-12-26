@@ -11,7 +11,7 @@ On Cloudflare the tool is offered only when the memory object does the work, bec
 - `task`: what the user asked for, in their words, up to 10,000 characters.
 - `also`: up to 5 other ways to say it, written by the calling agent. This is where a language model helps, and the server never needs one. It is the input that makes the most difference on a vague task (see the numbers).
 - `max_tokens`: 300 to 12,000, default 2,000. `tokens` in the result never exceeds it: see [what a model receives](#what-a-model-receives).
-- `repo`: puts the open runs for that repository first.
+- `repo`: puts the open runs for that repository first, and helps to find its facts. `x/app`, `x/app/`, `https://github.com/x/app.git` and `git@github.com:x/app.git` are the same repository: only the last part counts.
 - `project`: brings in that project's files and rules. It matches the project's folder, or the name or an alias in its `profile.md`, `index.md` or `overview.md`. A name that only contains one of these ("Linden website") also works, and a note says which project was used. When it fits no project, or several, a note says so and no project's rules are taken from it.
 - `data`: for programs. `true` also returns every line as data.
 
@@ -19,16 +19,16 @@ Every fact ends with `[path:line "heading", line id, how it is known and when]`,
 
 ## What a model receives
 
-Apps differ. Some give their model only the text block of a tool result, some only `structuredContent`, some both. So each form is complete and holds everything once: the text block is the brief, and `structuredContent` is the same brief in `brief` with a few short fields around it. The lists (`sections`, `left_out` and the others) are there, but empty unless the caller passes `data: true`. `lists_included` says which: when it is `false`, `[]` means the list was not sent.
+Apps differ. Some give their model only the text block of a tool result, some only `structuredContent`, some both. So each form is complete and holds everything once: the text block is the brief, and `structuredContent` is the same brief in `brief` with a few short fields around it. The lists (`sections`, `left_out` and the others) are there, but empty unless the caller passes `data: true`. `lists_included` says which: when it is `false`, `[]` means the list was not sent. When a file in the memory could not be read, both forms say so: `warning` in `structuredContent`, and the same sentence below the brief in the text block. `max_tokens` covers it, so a small budget names fewer of those files.
 
 `tokens` is the size of the default `structuredContent` as JSON, characters / 4, rounded up. That is the larger of the two forms, so `max_tokens` bounds either. An app that shows both forms uses about two copies, and the server cannot know that it does. Mean sizes over the 37 cases of `bench/brief-dev/problems.ts` that use the default budget of 2,000:
 
 | The app shows its model | Before | Now |
 |---|---|---|
-| Reported in `tokens` | 1,790 | 1,888 |
-| Only the text block | 1,790 | 1,800 |
-| Only `structuredContent` | 4,471 | 1,887 |
-| Both | 6,261 | 3,687 |
+| Reported in `tokens` | 1,790 | 1,886 |
+| Only the text block | 1,790 | 1,798 |
+| Only `structuredContent` | 4,471 | 1,886 |
+| Both | 6,261 | 3,684 |
 
 Leaving out `structuredContent` would make it one copy everywhere. It was not done because apps that read only `structuredContent` would get nothing, and apps that check it against the published output schema would report an error.
 
@@ -81,7 +81,7 @@ Everything is deterministic: the same memory, input and day give the same brief.
 
 1. **Searches.** The task's meaningful words, the whole task, each `also`, its separate parts, and a short list of everyday associations ("trip" also looks for hotel and expenses). They use the normal search engine. When the server has an embedder and an index, the whole task and each `also` are searched by meaning too, which costs one embedding and one index query each (6 at most). With fewer than 8 hits a fixed score stands in for the usual one, because the middle of a few hits says little. The reranker is not used. If that search fails, the brief falls back to keywords and says so.
 2. **Second round.** The words of the four best lines are searched as well: "updates lead with ARR and burn" leads to both numbers.
-3. **Files.** A file scores for being named in the task (file name, alias, project; a name many files mention counts for less), for its best lines and for its description. The best two that fit well are given whole when there is room.
+3. **Files.** A file scores for being named in the task (file name, alias, its project's folder name; a name many files mention counts for less), for its best lines and for its description. The best two that fit well are given whole when there is room.
 4. **One hop.** People, projects and areas named in the best facts bring in their three most useful lines.
 5. **Packing.** Each part has a share of the budget, and lines are taken by value until it is full. A fact is shown whole or not at all. The order is:
    1. Values that disagree, up to 22%.
@@ -165,23 +165,40 @@ node bench/brief-dev/run.ts --problems       # what a brief must show, and how i
 | One copy of the content, counted in full | 0 of 5 | 5 of 5 |
 | Contact lines do not push out useful ones, and no text is altered | 8 of 8 | 8 of 8 |
 
-Measured on 1 December 2026 bench time, budget 2,000 tokens. "Needed" is the mean share of needed facts found; "stale" counts outdated facts shown with nothing to say so, and after the plus sign those shown with a mark (`may be replaced by`, or `older` under Check first).
+Measured on 26 December 2026 with the v3 retrieval ([retrieval-v3.md](retrieval-v3.md)), budget 2,000 tokens. The v2 rows are the starting point: the same three files, with v2's search. "Needed" is the mean share of needed facts found; "stale" counts outdated facts shown with nothing to say so, and after the plus sign those shown with a mark (`may be replaced by`, `older` under Check first, or a `similar line` note in search).
 
 | Tasks | Start of task | Needed, keywords | Needed, hybrid | Stale (keywords / hybrid) | Mean tokens, keywords |
 |---|---|---|---|---|---|
 | 8 dev | v2: search + 3 files | 45.4% | 52.2% | 2 + 0 / 2 + 0 | 2,622 |
-| 8 dev | `memory_brief`, task only | 72.8% | 72.8% | 1 + 5 / 1 + 4 | 1,903 |
-| 8 dev | `memory_brief` with `also` | 86.0% | 84.0% | 2 + 5 / 1 + 6 | 1,906 |
+| 8 dev | v3 search + 3 files | 45.4% | 55.0% | 2 + 0 / 2 + 1 | 2,634 |
+| 8 dev | `memory_brief`, task only | 72.8% | 74.6% | 1 + 5 / 1 + 4 | 1,904 |
+| 8 dev | `memory_brief` with `also` | 86.0% | 83.4% | 2 + 5 / 2 + 6 | 1,906 |
 | 6 fresh | v2: search + 3 files | 57.5% | 65.8% | 5 + 0 / 5 + 0 | 2,653 |
-| 6 fresh | `memory_brief`, task only | 85.0% | 88.3% | 3 + 3 / 3 + 3 | 1,902 |
-| 6 fresh | `memory_brief` with `also` | 89.2% | 85.0% | 3 + 3 / 3 + 3 | 1,900 |
+| 6 fresh | v3 search + 3 files | 57.5% | 71.7% | 4 + 2 / 4 + 2 | 2,691 |
+| 6 fresh | `memory_brief`, task only | 85.0% | 88.3% | 3 + 3 / 3 + 3 | 1,899 |
+| 6 fresh | `memory_brief` with `also` | 89.2% | 88.3% | 3 + 3 / 3 + 3 | 1,901 |
+
+**What the v3 retrieval changed.** With v2's embedded text and search, the first release of the brief scored 71.5% and 84.0% (hybrid) on the dev tasks and 85.0% and 92.5% on the fresh ones; with the v3 retrieval and nothing else changed, 74.6%, 85.5%, 88.3% and 92.5%. The brief of today has the v3 retrieval too, and its hybrid scores with `also` are 2.1 points (dev) and 4.2 points (fresh) below that. The brief reads raw keyword scores, in which v3 changed only that a project's folder name counts as a name of its files. It reads each line as itself, so it switches off the one fold that search has and keeps its own rules for old and new values.
+
+Needed facts by budget, first release (v2 retrieval) and now. Each pair is task only / with `also`:
+
+| Tasks | Search | | 800 | 1,000 | 1,500 | 2,000 |
+|---|---|---|---|---|---|---|
+| 8 dev | keywords | first release | 38.2 / 41.2 | 49.6 / 51.8 | 68.2 / 75.5 | 72.8 / 80.3 |
+| | | now | 41.1 / 41.5 | 47.5 / 54.2 | 61.5 / 66.4 | 72.8 / 86.0 |
+| 8 dev | hybrid | first release | 36.6 / 49.3 | 49.3 / 59.1 | 65.1 / 73.9 | 71.5 / 84.0 |
+| | | now | 41.3 / 50.9 | 49.3 / 59.7 | 61.7 / 68.4 | 74.6 / 83.4 |
+| 6 fresh | keywords | first release | 46.7 / 56.7 | 56.7 / 67.5 | 85.0 / 77.5 | 85.0 / 92.5 |
+| | | now | 50.0 / 64.2 | 60.8 / 67.5 | 78.3 / 74.2 | 85.0 / 89.2 |
+| 6 fresh | hybrid | first release | 43.3 / 60.8 | 56.7 / 67.5 | 85.0 / 77.5 | 85.0 / 92.5 |
+| | | now | 53.3 / 64.2 | 64.2 / 70.8 | 88.3 / 77.5 | 88.3 / 88.3 |
 
 Read these with care:
 
 - The weights and the guess about newer values were tuned on the 8 dev tasks and this corpus. The 6 fresh tasks were written afterwards, by the same author, for the same corpus. They were unseen at first; the shares of the budget were later lowered until they stayed above their floor. Both sets are small: one fact is about 2 points on the dev set and 3 to 4 on the fresh set. Printing headings takes 2 to 4% of a brief on this corpus. Together with showing repeated facts from other files, it cost one needed fact in a few tasks. It was kept because a line without its subject can mislead.
 - The `also` phrasings were written by hand to stand in for a calling agent. The baseline had one search, as v2 asked for; an agent that searches several times would do better than that row, at more tokens.
-- The user's own rules and the newest log lines take room from facts, and `max_tokens` now covers about 90 tokens of JSON around the text. Against the version before, `also` gives 5.7 points more on the dev tasks with keywords, and 3.3 (keywords) to 7.5 points (hybrid) less on the fresh ones.
-- A small budget costs recall: at 1,000 tokens the dev tasks fall to 47.5% (54.2% with `also`; 49.6% and 51.8% before), and at 1,500 to 61.5% (66.4%; 68.2% and 75.5% before). That is the price of the user's own lines and of naming what is left out.
+- The user's own rules and the newest log lines take room from facts, and `max_tokens` now covers about 90 tokens of JSON around the text. The table by budget below shows what that costs.
+- **1,500 tokens is the weak spot**: there the brief finds 3 to 9 points fewer needed facts than the first release on the dev tasks, and up to 7 fewer on the fresh ones with keywords. The default is 2,000, so give it that where you can.
 - The stale lines shown without a mark are mostly updates in quite different words, such as "Nodlo charges £5.49 per month" against "Nodlo raised its Plus plan to £6.99".
 
 Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 4-core machine, keywords only: about 0.55 s for the first brief on a new snapshot, then about 0.1 s, including for a 10,000-character task. It has not been measured on Cloudflare.
