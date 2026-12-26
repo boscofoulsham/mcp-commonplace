@@ -5,7 +5,7 @@
 // It lets through `wrangler dev`, any `--dry-run`, and a deploy of another config file (`-c wrangler.local.toml`,
 // which scripts/setup.sh and docs/setup.md use; copies of wrangler.toml carry this command with them).
 // Wrangler tells a build command only which command is running (WRANGLER_COMMAND), so the flags are read from the
-// parent processes' command lines: /proc on Linux, `ps` elsewhere.
+// parent processes' command lines: /proc on Linux, `ps` elsewhere. Where neither works (Windows), it refuses.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
@@ -18,10 +18,6 @@ export interface GuardInput {
   argv: readonly string[] | null;
   /** Text of the tracked wrangler.toml. */
   toml: string;
-  /** Running in Cloudflare Workers Builds. */
-  workersCi: boolean;
-  /** Whether wrangler.local.toml exists. */
-  hasLocalConfig: boolean;
 }
 
 /** The value of -c or --config in any of the forms yargs accepts. */
@@ -46,7 +42,9 @@ export function refusal(input: GuardInput): string | null {
     "Stopped: wrangler.toml in this repo holds placeholders only, so deploying it would overwrite the live Worker's settings.\n" +
     "From Workers Builds, set the deploy command to: npm run deploy:live (docs/deploy.md).\n" +
     "From your own machine, deploy your own config: npx wrangler deploy -c wrangler.local.toml (docs/setup.md).";
-  if (input.argv === null) return input.workersCi || !input.hasLocalConfig ? stop : null;
+  if (input.argv === null) {
+    return `${stop}\nThis system does not let the guard read Wrangler's flags. If you did use your own config, delete the [build] block from your copy and run it again.`;
+  }
   if (input.argv.some((a) => a === "--dry-run" || a === "--dry-run=true" || a === "--dryRun")) return null;
   const config = configFlag(input.argv);
   return config !== undefined && resolve(config) !== resolve("wrangler.toml") ? null : stop;
@@ -83,8 +81,6 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     command: process.env.WRANGLER_COMMAND,
     argv: wranglerArgv(),
     toml: readFileSync("wrangler.toml", "utf8"),
-    workersCi: process.env.WORKERS_CI === "1",
-    hasLocalConfig: existsSync("wrangler.local.toml"),
   });
   if (reason !== null) {
     console.error(reason);

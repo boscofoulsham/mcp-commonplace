@@ -14,6 +14,7 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 # Stops a bare `npx wrangler deploy` of this placeholder file; `wrangler dev`, `--dry-run` and `-c <your copy>` still work.
+# On Windows the guard cannot read Wrangler's flags and refuses all of these but dev: delete this block from your copy.
 [build]
 command = "node scripts/guard-deploy.ts"
 

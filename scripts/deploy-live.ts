@@ -34,6 +34,8 @@ export interface Deps {
   writeConfig: (text: string) => void;
   removeConfig: () => void;
   sleep: (ms: number) => Promise<void>;
+  /** Milliseconds on a clock that `sleep` moves. */
+  now: () => number;
   log: (line: string) => void;
 }
 
@@ -64,6 +66,11 @@ const list = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isObject) : []
 const isPlaceholder = (v: unknown): boolean => typeof v === "string" && /<[^<>]+>/.test(v);
 
 // ---------------------------------------------------------------- Cloudflare API
+
+interface ActiveVersion {
+  id: string;
+  percentage: number;
+}
 
 class Api {
   readonly #deps: Deps;
@@ -126,7 +133,7 @@ class Api {
   }
 
   /** Versions in the active deployment (the first in the list) with their share of traffic. */
-  async active(): Promise<{ id: string; percentage: number }[]> {
+  async active(): Promise<ActiveVersion[]> {
     const result = await this.script("read the active deployment", "/deployments");
     const [latest] = list(isObject(result) ? result.deployments : undefined);
     return list(latest?.versions).flatMap((v) => (typeof v.version_id === "string" ? [{ id: v.version_id, percentage: Number(v.percentage) }] : []));
@@ -361,16 +368,15 @@ export function buildPlan(input: { toml: Json; settings: Json; bindings: Binding
 /** One pass over the public endpoints. Returns what is wrong, without the URL or any body text. */
 export async function smokeOnce(resource: string, fetchFn: Deps["fetch"]): Promise<{ problems: string[]; answered: boolean }> {
   const origin = new URL(resource).origin;
-  const problems: string[] = [];
   let answered = false;
-  const check = async (path: string, label: string, judge: (res: Response) => Promise<string | null>): Promise<void> => {
+  const check = async (path: string, label: string, judge: (res: Response) => Promise<string | null>): Promise<string[]> => {
     try {
       const res = await fetchFn(origin + path, { redirect: "manual", headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10_000) });
       answered = true;
       const problem = await judge(res);
-      if (problem) problems.push(`${label}: ${problem}`);
+      return problem ? [`${label}: ${problem}`] : [];
     } catch {
-      problems.push(`${label}: no usable answer`);
+      return [`${label}: no usable answer`];
     }
   };
   const metadata = (fields: string[], matches: (doc: Json) => boolean) => async (res: Response) => {
@@ -379,25 +385,30 @@ export async function smokeOnce(resource: string, fetchFn: Deps["fetch"]): Promi
     if (!isObject(doc) || fields.some((f) => typeof doc[f] !== "string")) return "the document is missing required fields";
     return matches(doc) ? null : "the document does not match MCP_RESOURCE";
   };
-  await check("/mcp", "GET /mcp", async (res) => {
-    if (res.status !== 401) return `HTTP ${res.status}, expected 401`;
-    return /^Bearer\b/i.test(res.headers.get("WWW-Authenticate") ?? "") ? null : "401 without a Bearer WWW-Authenticate header";
-  });
-  await check("/.well-known/oauth-authorization-server", "OAuth server metadata", metadata(["issuer", "authorization_endpoint", "token_endpoint"], () => true));
-  await check("/.well-known/oauth-protected-resource/mcp", "OAuth resource metadata", metadata(["resource"], (doc) => doc.resource === resource));
-  await check("/", "GET /", async (res) => (res.status === 200 ? null : `HTTP ${res.status}, expected 200`));
-  return { problems, answered };
+  const problems = await Promise.all([
+    check("/mcp", "GET /mcp", async (res) => {
+      if (res.status !== 401) return `HTTP ${res.status}, expected 401`;
+      return /^Bearer\b/i.test(res.headers.get("WWW-Authenticate") ?? "") ? null : "401 without a Bearer WWW-Authenticate header";
+    }),
+    check("/.well-known/oauth-authorization-server", "OAuth server metadata", metadata(["issuer", "authorization_endpoint", "token_endpoint"], () => true)),
+    check("/.well-known/oauth-protected-resource/mcp", "OAuth resource metadata", metadata(["resource"], (doc) => doc.resource === resource)),
+    check("/", "GET /", async (res) => (res.status === 200 ? null : `HTTP ${res.status}, expected 200`)),
+  ]);
+  return { problems: problems.flat(), answered };
 }
 
 const SMOKE_ROUNDS = 24;
 const SMOKE_PASSES = 3;
+/** Workers Builds kills a build after 20 minutes, so a version that never answers must leave time for the rollback. */
+const SMOKE_LIMIT_MS = 4 * 60_000;
 
 /** Wait for a run of clean passes: a new version takes a while to reach every location, and one pass may be the old one. */
 async function smoke(resource: string, deps: Deps): Promise<string[]> {
   let passes = 0;
   let problems: string[] = [];
+  const end = deps.now() + SMOKE_LIMIT_MS;
   await deps.sleep(10_000);
-  for (let round = 0; round < SMOKE_ROUNDS; round++) {
+  for (let round = 0; round < SMOKE_ROUNDS && deps.now() < end; round++) {
     if (round > 0) await deps.sleep(5_000);
     const result = await smokeOnce(resource, deps.fetch);
     problems = result.problems;
@@ -453,17 +464,28 @@ async function activate(api: Api, deps: Deps, version: string, message: string, 
 
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
-async function rollBack(api: Api, deps: Deps, previous: string, crons: string[], resource: string): Promise<void> {
-  deps.log(`Rolling back to version ${previous}.`);
+/** `deployed` is what was active after this run's upload, or null if that could not be read. */
+async function rollBack(api: Api, deps: Deps, previous: string, deployed: ActiveVersion[] | null, crons: string[], resource: string): Promise<void> {
+  // If the active version cannot be read, still try: the version this run put live is known to be bad.
+  const now = await api.active().catch(() => null);
+  const restored = now?.length === 1 && now[0]?.id === previous;
+  if (!restored && now && deployed && JSON.stringify(now) !== JSON.stringify(deployed)) {
+    deps.log(`Another deployment went live during the checks (active now: ${now.map((v) => v.id).join(", ") || "none"}), so nothing was rolled back. Check the live Worker now. The version before this run was ${previous}: to go back to it, open the Worker > Deployments in the dashboard and choose Rollback.`);
+    return;
+  }
   try {
-    // force: this version was live minutes ago, so a change Cloudflare would normally warn about is the lesser risk.
-    await activate(api, deps, previous, "deploy:live automatic rollback", true);
+    if (restored) deps.log(`Version ${previous} is already active again, so there is nothing to roll back.`);
+    else {
+      deps.log(`Rolling back to version ${previous}.`);
+      // force: this version was live minutes ago, so a change Cloudflare would normally warn about is the lesser risk.
+      await activate(api, deps, previous, "deploy:live automatic rollback", true);
+      deps.log(`Version ${previous} is active again at 100%.`);
+    }
   } catch (err) {
     deps.log(err instanceof Stop ? err.message : "The rollback failed for an unexpected reason.");
     deps.log(`ROLLBACK FAILED. The live Worker may be broken. In the Cloudflare dashboard open the Worker > Deployments, find version ${previous} and choose Rollback.`);
     return;
   }
-  deps.log(`Version ${previous} is active again at 100%.`);
   // Cron triggers are not part of a version, so a rollback does not undo a change to them.
   try {
     if (!sameList(await api.crons(), crons)) {
@@ -501,11 +523,22 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
   if (!current) throw new Stop(`Worker ${script} has no active version to fall back to. ${SETUP_HINT}`);
   if (active.length > 1) throw new Stop("Traffic is split between versions. Finish or undo that deployment in the dashboard first, so there is one version to go back to.");
 
-  // Settings describe the latest upload, and Wrangler carries secrets over from it, so it must be the active version.
-  const bindings = readBindings(settings.bindings);
-  const running = await api.versionBindings(current.id);
-  const drift = [...new Set([...lostBindings(running, bindings, script), ...lostBindings(bindings, running, script)])];
-  if (drift.length > 0) throw new Stop(`The latest uploaded version is not the active one: these settings differ: ${drift.join(", ")}. Deploy or remove that version in the dashboard first.`);
+  // Keep what is live. The settings call describes the newest upload, which after a rollback is the version that was
+  // rolled back. It matters only for secrets: Wrangler inherits those from the newest upload, not the active version.
+  const bindings = await api.versionBindings(current.id);
+  const newest = readBindings(settings.bindings);
+  const isSecret = (b: Binding): boolean => SECRET_TYPES.has(b.type);
+  const names = (all: Binding[]): string => all.map((b) => b.name).join(", ");
+  const lost = bindings.filter((b) => isSecret(b) && !newest.some((n) => n.name === b.name && isSecret(n)));
+  if (lost.length > 0) {
+    throw new Stop(`The newest upload is not the live version and lacks secrets the live one has. Wrangler copies secrets from the newest upload, so a deploy would lose: ${names(lost)}. Set each one again with "npx wrangler versions secret put <NAME>" (it does not go live by itself), then retry.`);
+  }
+  const clash = bindings.filter((b) => !isSecret(b) && newest.some((n) => n.name === b.name && isSecret(n)));
+  if (clash.length > 0) {
+    throw new Stop(`The newest upload is not the live version and has secrets that would clash with live settings of the same name: ${names(clash)}. Remove each one with "npx wrangler versions secret delete <NAME>" (it does not go live by itself), then retry.`);
+  }
+  const drift = [...new Set([...lostBindings(bindings, newest, script), ...lostBindings(newest, bindings, script)])];
+  if (drift.length > 0) log(`The newest upload is not the live version (different: ${drift.join(", ")}). Building on the live version.`);
 
   const subdomain = await api.script("read the workers.dev setting", "/subdomain");
   const plan = buildPlan({ toml, settings, bindings, subdomain: isObject(subdomain) ? subdomain : {}, env: deps.env });
@@ -550,12 +583,14 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
 
   // From here on the live Worker may have changed, so every failure ends in a rollback.
   let failure: string | null = null;
+  let deployed: ActiveVersion[] | null = null;
   try {
     let now = await api.active();
     for (let i = 0; i < 6 && run.code === 0 && now[0]?.id === current.id; i++) {
       await deps.sleep(5_000);
       now = await api.active();
     }
+    deployed = now;
     if (now.length === 1 && now[0]?.id === current.id) {
       if (!sameList(await api.crons(), crons)) failure = "the cron triggers changed but the version did not";
       else throw new Stop("No new version went live. The previous version is still active, so there is nothing to roll back.");
@@ -576,7 +611,7 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
   }
   if (failure !== null) {
     log(`The deploy is not good: ${failure}`);
-    await rollBack(api, deps, current.id, crons, resource);
+    await rollBack(api, deps, current.id, deployed, crons, resource);
     throw new Stop("Deploy failed.");
   }
   log(`Deployed and checked. To undo it: Worker > Deployments in the dashboard, or npm run deploy:live -- --rollback ${current.id}`);
@@ -651,6 +686,7 @@ function realDeps(): Deps {
         child.on("close", (code) => done({ code: code ?? 1, output }));
       }),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    now: () => performance.now(),
     log: (line) => console.log(line),
   };
 }

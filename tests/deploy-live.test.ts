@@ -10,6 +10,7 @@ type Json = Record<string, unknown>;
 
 const OLD = "11111111-1111-4111-8111-111111111111";
 const NEW = "22222222-2222-4222-8222-222222222222";
+const NEXT = "55555555-5555-4555-8555-555555555555";
 const OLDER = "33333333-3333-4333-8333-333333333333";
 const DB = "44444444-4444-4444-8444-444444444444";
 const ACCOUNT = "ac".repeat(16);
@@ -47,6 +48,8 @@ interface World {
   active: { version_id: string; percentage: number }[];
   /** What the public URL does for a version. */
   healthy: (version: string) => boolean;
+  /** Whether the public URL never answers for a version. */
+  hangs: (version: string) => boolean;
   reachable: boolean;
   wrangler: { code: number; output: string; goesLive: boolean; newBindings?: (sent: Binding[]) => Binding[]; newCrons?: string[] };
   rollbackStatus: number;
@@ -78,12 +81,17 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     exists: true,
     active: [{ version_id: OLD, percentage: 100 }],
     healthy: () => true,
+    hangs: () => false,
     reachable: true,
     rollbackStatus: 200,
     ...change,
     wrangler: { code: 0, output: "", goesLive: true, ...wrangler },
   };
   const versions = new Map<string, Binding[]>([[OLD, w.bindings], [OLDER, w.bindings]]);
+  // Cloudflare's settings call and Wrangler's inherited secrets both follow the newest upload, live or not.
+  const latest = { id: OLD };
+  const clock = { now: 0 };
+  let rolledBackAt: number | undefined;
   const logs: string[] = [];
   const runs: string[][] = [];
   const writes: { method: string; path: string; body: unknown }[] = [];
@@ -101,7 +109,7 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     const script = `/accounts/${ACCOUNT}/workers/scripts/mcp-commonplace`;
     if (!w.exists || !path.startsWith(script)) return no(404, 10007);
     const rest = path.slice(script.length);
-    if (rest === "/settings") return ok({ bindings: w.bindings, ...w.settings });
+    if (rest === "/settings") return ok({ bindings: versions.get(latest.id), ...w.settings });
     if (rest === "/subdomain") return ok(w.subdomain);
     if (rest === "/schedules") {
       if (method === "PUT") w.crons = (JSON.parse(String(init?.body)) as { cron: string }[]).map((c) => c.cron);
@@ -109,6 +117,7 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     }
     if (rest.startsWith("/deployments")) {
       if (method === "POST") {
+        rolledBackAt = clock.now;
         if (w.rollbackStatus !== 200) return no(w.rollbackStatus, 10220);
         w.active = (JSON.parse(String(init?.body)) as { versions: World["active"] }).versions;
       }
@@ -118,8 +127,14 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     return version ? ok({ resources: { bindings: version } }) : no(404, 10007);
   };
 
-  const site = (url: URL): Response => {
+  const site = async (url: URL): Promise<Response> => {
     if (!w.reachable) throw new TypeError(`getaddrinfo ENOTFOUND ${HOST}`);
+    if (w.hangs(w.active[0]?.version_id ?? "")) {
+      const until = clock.now + 10_000;
+      await Promise.resolve();
+      clock.now = Math.max(clock.now, until);
+      throw new DOMException("timed out", "TimeoutError");
+    }
     if (!w.healthy(w.active[0]?.version_id ?? "")) return new Response("broken", { status: 500 });
     switch (url.pathname) {
       case "/mcp":
@@ -151,14 +166,19 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
       expect(onDisk).toBe(true);
       runs.push(args);
       if (!args.includes("--dry-run") && w.wrangler.goesLive) {
-        const sent = applied(config as Json, w.bindings);
-        versions.set(NEW, w.wrangler.newBindings?.(sent) ?? sent);
-        w.active = [{ version_id: NEW, percentage: 100 }];
+        const id = versions.has(NEW) ? NEXT : NEW;
+        const sent = applied(config as Json, versions.get(latest.id) as Binding[]);
+        versions.set(id, w.wrangler.newBindings?.(sent) ?? sent);
+        latest.id = id;
+        w.active = [{ version_id: id, percentage: 100 }];
         if (w.wrangler.newCrons) w.crons = w.wrangler.newCrons;
       }
       return w.wrangler;
     },
-    sleep: async () => {},
+    sleep: async (ms) => {
+      clock.now += ms;
+    },
+    now: () => clock.now,
     log: (line) => logs.push(line),
   };
 
@@ -167,7 +187,9 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     runs,
     writes,
     config: () => config,
+    rolledBackAt: () => rolledBackAt,
     async run(...args: string[]) {
+      logs.length = 0;
       const code = await main(args, deps);
       const out = logs.join("\n");
       expect(onDisk).toBe(false);
@@ -247,6 +269,37 @@ describe("deploy:live", () => {
     expect(t.config()).toMatchObject({ d1_databases: [{ binding: "RUNS_DB", database_id: DB }], ai: { binding: "AI" } });
   });
 
+  it("deploys again after an automatic rollback, with or without the build variable", async () => {
+    for (const again of [true, false]) {
+      const t = setup({ healthy: (v) => v !== NEW });
+      t.w.env.INDEX_KV_ID = KV2;
+      expect((await t.run()).code).toBe(1);
+      expect(t.w.active[0]?.version_id).toBe(OLD);
+      if (!again) delete t.w.env.INDEX_KV_ID;
+      const { code, out } = await t.run();
+      expect(out).toContain("newest upload is not the live version (different: INDEX_KV)");
+      expect(code).toBe(0);
+      expect(t.w.active[0]?.version_id).toBe(NEXT);
+      expect(JSON.stringify(t.config()).includes(KV2)).toBe(again);
+    }
+  });
+
+  it("deploys again after --rollback, from the settings of the version now live", async () => {
+    const t = setup();
+    t.w.env.INDEX_KV_ID = KV2;
+    expect((await t.run()).code).toBe(0);
+    delete t.w.env.INDEX_KV_ID;
+    expect((await t.run("--rollback", OLD)).code).toBe(0);
+    expect((await t.run()).code).toBe(0);
+    expect(t.config()).toMatchObject({ kv_namespaces: [{ binding: "OAUTH_KV", id: KV }] });
+  });
+
+  it("ignores vars of an upload that never went live", async () => {
+    const t = setup({ settings: { bindings: [...v1(), variable("EXTRA", "1")] } });
+    expect((await t.run()).code).toBe(0);
+    expect(t.config()?.vars).not.toHaveProperty("EXTRA");
+  });
+
   it("finds the account itself when the build does not name one", async () => {
     const t = setup();
     delete t.w.env.CLOUDFLARE_ACCOUNT_ID;
@@ -286,7 +339,8 @@ describe("deploy:live refuses, before running Wrangler,", () => {
     ["a binding type it cannot keep", { bindings: [...v1(), { name: "MAIL", type: "send_email" }] }, /MAIL has type send_email/],
     ["a binding without its id", { bindings: [...v1(), { name: "RUNS_DB", type: "d1" }] }, /RUNS_DB \(d1\) came back without its database_id/],
     ["a placement it cannot keep", { settings: { placement: { mode: "targeted", target: [] } } }, /placement setting/],
-    ["an upload that is not live", { settings: { bindings: [...v1(), variable("EXTRA", "1")] } }, /not the active one[^]*EXTRA/],
+    ["a newest upload without a live secret", { settings: { bindings: without("MEMORY_GITHUB_TOKEN") } }, /would lose: MEMORY_GITHUB_TOKEN[^]*versions secret put/],
+    ["a newest upload with a secret named like a live var", { settings: { bindings: [...without("MEMORY_BRANCH"), secret("MEMORY_BRANCH")] } }, /would clash[^]*MEMORY_BRANCH[^]*versions secret delete/],
     ["a wrangler.toml setting it does not know", { toml: { ...tracked(), queues: {} } }, /does not know how to deploy: queues/],
     ["an unreachable public URL", { reachable: false }, /cannot be reached from here/],
   ];
@@ -367,6 +421,40 @@ describe("deploy:live rolls back", () => {
     expect(t.w.crons).toEqual(["1 1 * * *"]);
   });
 
+  it("within five minutes when the new version never answers", async () => {
+    const t = setup({ hangs: (v) => v === NEW });
+    expect((await t.run()).code).toBe(1);
+    expect(t.w.active[0]?.version_id).toBe(OLD);
+    expect(t.rolledBackAt()).toBeLessThan(5 * 60_000);
+  });
+
+  it("not over a version that someone else put live during the checks", async () => {
+    const t = setup({
+      healthy: (v) => {
+        if (v === NEW) t.w.active = [{ version_id: OLDER, percentage: 100 }];
+        return v === OLD;
+      },
+    });
+    const { code, out } = await t.run();
+    expect(code).toBe(1);
+    expect(out).toMatch(new RegExp(`${OLDER}[^]*nothing was rolled back[^]*${OLD}`));
+    expect(t.writes).toEqual([]);
+  });
+
+  it("only as far as needed when someone already put the previous version back", async () => {
+    const t = setup({
+      crons: ["1 1 * * *"],
+      healthy: (v) => {
+        if (v === NEW) t.w.active = [{ version_id: OLD, percentage: 100 }];
+        return v === OLD && t.w.crons[0] === "1 1 * * *";
+      },
+    }, { newCrons: ["7 3 * * *"] });
+    const { code, out } = await t.run();
+    expect(code).toBe(1);
+    expect(out).toContain("already active again");
+    expect(t.writes.map((x) => x.method)).toEqual(["PUT"]);
+  });
+
   it("not when Wrangler failed before anything went live", async () => {
     const output = `\u001b[31mX [ERROR]\u001b[0m KV namespace ${KV} for ${HOST} not found by owner@snoozly.example at /accounts/${ACCOUNT}/x [code: 10041]\nenv.MEMORY_REPO ("snoozly-ltd/pillow-notes")`;
     const t = setup({}, { code: 1, goesLive: false, output });
@@ -431,7 +519,7 @@ describe("safeErrors", () => {
 describe("guard on a bare wrangler deploy", () => {
   const toml = readFileSync("wrangler.toml", "utf8");
   const guard = (over: Partial<GuardInput>): string | null =>
-    refusal({ command: "deploy", argv: ["deploy"], toml, workersCi: false, hasLocalConfig: true, ...over });
+    refusal({ command: "deploy", argv: ["deploy"], toml, ...over });
 
   it("is wired into the tracked wrangler.toml", () => {
     expect(tracked().build).toEqual({ command: "node scripts/guard-deploy.ts" });
@@ -452,9 +540,8 @@ describe("guard on a bare wrangler deploy", () => {
     expect(guard({ toml: toml.replace(/<[^<>]+>/g, "x") })).toBeNull();
   });
 
-  it("without readable arguments, stops in Workers Builds or when there is no local config", () => {
-    expect(guard({ argv: null, workersCi: true })).not.toBeNull();
-    expect(guard({ argv: null, hasLocalConfig: false })).not.toBeNull();
-    expect(guard({ argv: null })).toBeNull();
+  it("stops when the arguments cannot be read, and says how to deploy your own copy", () => {
+    expect(guard({ argv: null })).toContain("delete the [build] block from your copy");
+    expect(guard({ argv: null, command: "dev" })).toBeNull();
   });
 });

@@ -24,7 +24,7 @@ Do this only when `package.json` on `main` has the `deploy:live` script.
 
 5. Save. The next merge to `main` deploys. To deploy without a merge, push any commit to `main`.
 
-The deploy command matters most. The default, `npx wrangler deploy`, would send this repo's placeholder settings to your live Worker. A guard in `wrangler.toml` stops that command, but set the right one anyway.
+The deploy command matters most. The default, `npx wrangler deploy`, would send this repo's placeholder settings to your live Worker. A guard in `wrangler.toml` is there to stop that command, but it has been seen to work only with Wrangler on a developer machine, never in a real Cloudflare build. Do not rely on it: check the deploy command before you save.
 
 Workers Builds does not wait for GitHub Actions. If you want the tests to pass first, protect `main` on GitHub so that a pull request needs the CI checks before it can merge.
 
@@ -35,8 +35,8 @@ Workers Builds does not wait for GitHub Actions. If you want the tests to pass f
 3. Writes a temporary config that keeps every live var and binding. Secrets stay where they are; the script checks they exist but cannot read them.
 4. Stops before touching anything if a placeholder, a missing secret, a lost binding or a setting it does not know would result.
 5. Notes the active version, deploys, and checks that the new version still has everything.
-6. Checks the public address in `MCP_RESOURCE`: `/mcp` asks for sign-in (401), both OAuth documents answer, and `/` answers. It needs three clean rounds in a row and gives up after 24 rounds.
-7. If anything after the deploy is wrong, puts the noted version and its cron triggers back, checks again, and fails the build.
+6. Checks the public address in `MCP_RESOURCE`: `/mcp` asks for sign-in (401), both OAuth documents answer, and `/` answers. It needs three clean rounds in a row and gives up after 24 rounds or four minutes, well inside Cloudflare's 20-minute build limit.
+7. If anything after the deploy is wrong, puts the noted version and its cron triggers back, checks again, and fails the build. If somebody else's deployment went live during the checks, it leaves that one alone and says so.
 
 The build log shows setting names and version ids only, never values, addresses, resource ids, tokens or account ids.
 
@@ -65,7 +65,12 @@ A failed check rolls back by itself. If a deploy passes its checks but you do no
 - **In the dashboard:** open the Worker, then **Deployments**, find the version, open its three-dot menu and select **Rollback**. The build log prints the id of the version that was active before.
 - **With the script:** `npm run deploy:live -- --rollback <version id>`. This needs Cloudflare credentials in the environment, so it suits a build (set it as the deploy command, retry the build, then set the command back).
 
-The next merge deploys `main` again, so revert the change there too.
+The next merge deploys `main` again, so revert the change there too, and remove the build variable if you were adding an optional feature. That deploy starts from the vars and bindings of the version that is live, not from the one you rolled back.
+
+Secrets are the exception. Wrangler copies them from the newest upload, even if that version was rolled back:
+
+- If you rolled back because a secret had a wrong value, set the right value before the next merge.
+- If the newest upload lacks a secret the live version has, or has a secret with the name of a live var, the deploy stops before touching anything and names the command that fixes it.
 
 A rollback restores code, vars and bindings. It does not undo changes to stored data (KV, D1, R2, Vectorize) or cron triggers; the automatic rollback restores the cron triggers separately, the other two do not. Cloudflare refuses a rollback to a version whose KV namespace or R2 bucket has been deleted.
 
@@ -79,7 +84,7 @@ If the log says `ROLLBACK FAILED`, the Worker may be broken: use the dashboard s
 
 `npm run deploy:live -- --dry-run` reads the live settings, builds the config and bundles the code, and changes nothing. It also needs credentials, so set it as the deploy command for one build if you want to see it work first.
 
-`npx wrangler dev`, `npx wrangler deploy --dry-run` and `npx wrangler deploy -c wrangler.local.toml` work as before. Run them from the top folder of the repo.
+`npx wrangler dev`, `npx wrangler deploy --dry-run` and `npx wrangler deploy -c wrangler.local.toml` work as before on Linux and macOS. Run them from the top folder of the repo. On Windows the guard cannot see which flags you used, so it refuses the last two: delete the `[build]` block from your `wrangler.local.toml` and use `-c wrangler.local.toml` for both. (Windows behaviour is from reading the code; it has not been run there.)
 
 ## What Cloudflare's docs do not say
 
@@ -87,5 +92,7 @@ Checked on 26 December 2026 against the Workers Builds [configuration](https://d
 
 - **How the token reaches the command.** The docs say a token is created and used, but not under which name. Wrangler reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, so the script does too. With no token it stops. With no account id it looks through the accounts the token can see.
 - **Whether a token without D1, Vectorize or AI permission may keep or add such a binding.** If not, the upload is refused and the live version stays.
+- **Whether the guard on `npx wrangler deploy` runs in a build.** The configuration page says two things. One paragraph: "The deploy command can still trigger a build: `wrangler deploy` runs `build.command` if configured." A note further down: "Currently, Workers Builds does not honor the configurations set in Custom Builds within your Wrangler configuration file." The first describes exactly what the guard needs, and the second may mean only Cloudflare's own build step, but no real build has settled it.
+- **What the settings call returns after a rollback.** The script takes it to be the newest upload, and uses it only to check secret names and for script-level settings such as limits and placement.
 - **How long a new version takes to reach every location.** That is why the check wants three clean rounds. A location that still serves the old version could, in theory, hide a fault in the new one.
 - Two of the API calls used (Worker settings and the workers.dev setting) are marked deprecated. If Cloudflare removes them, the script stops before deploying.
