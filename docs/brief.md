@@ -95,7 +95,7 @@ They come from the run store that `run_start` and `run_update` write to ([runs.m
 
 ## Documents and files
 
-A saved document or stored file is named, never quoted: a call transcript is long, and what somebody said in it is not a fact the user recorded. The entry reads `"Thornley Mill call": Transcript of the pricing call. [docs/thornley-mill-call/part-002.md:265, memory_read_document]`, and the line is the passage that matched best.
+A saved document or stored file is named, never quoted: a call transcript is long, and what somebody said in it is not a fact the user recorded. The entry reads `"Thornley Mill call": Transcript of the pricing call. [docs/thornley-mill-call/part-002.md:265, memory_read_document]`, and the line is the passage that matched best. In a title, double quotes become single ones and square brackets become round.
 
 One is listed when a passage matches about half as well as the best match in all of memory, or when its title and description share telling words with the task. Facts are searched apart from them, so a long transcript does not push facts out of the keyword search. When memory holds any, each search by meaning costs one more index query, and no more embeddings.
 
@@ -135,6 +135,7 @@ Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 
 - The association list, the filler words and most rule words are English. Other languages work through plain word matching, file names and the embedding model. For text without spaces between words (Japanese, Chinese, Thai) it compares pairs of characters.
 - The vector index answers with 100 passages at most, documents included. With a very long transcript on the same subject, facts may be found by keywords only.
 - A line with a future date that no current line points to is not mentioned.
+- Text without an indent under a bullet is shown as a line of its own, away from the bullet: it may be the end of that sentence, or a label for what follows. Directly under a closed bullet it carries "(may belong to the closed line areas/office.md:8)" (`may_belong_to_closed_line` in the data). Only the first such line does. Indent what belongs to a bullet.
 - A sub-bullet is its own line and does not show the bullet above it. A heading with nothing under it is not mentioned.
 - Code blocks are only named in guidance files. In other files they are left out without a mention.
 - A plan whose date has passed looks like any other fact. The brief leaves it to the agent to compare dates, and an agent that does not will take it as current.

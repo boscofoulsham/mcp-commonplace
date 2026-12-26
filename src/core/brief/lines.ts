@@ -41,6 +41,8 @@ export interface LineIndex {
   planned: Map<RetrievalDoc, RetrievalDoc[]>;
   /** The replaced line that a line's wrapped text may belong to instead (see source.ts). */
   mayBelongTo: Map<RetrievalDoc, number>;
+  /** The closed line that text without an indent stands directly under. It is shown, since it may be a fact of its own. */
+  underClosed: Map<RetrievalDoc, number>;
   /** Lines per stemmed word. */
   postings: Map<string, RetrievalDoc[]>;
   /** Lines that read as orders to an agent, never quoted in a brief. */
@@ -85,6 +87,7 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
   const contents = new Map(snapshot.files.map((f) => [f.path, f.content]));
   const planned: LineIndex["planned"] = new Map();
   const mayBelongTo: LineIndex["mayBelongTo"] = new Map();
+  const underClosed: LineIndex["underClosed"] = new Map();
   const sources = new Map<string, SourceNotes & { inTail: Set<number> }>();
   const starts = (d: RetrievalDoc): string => d.from ?? d.at ?? "";
   /** The line as a reader needs it: its whole sentence on one line, under its headings. Null when it is part of another. */
@@ -113,6 +116,7 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
     return d;
   };
   const later = new Map<string, RetrievalDoc>();
+  const closed = new Set<string>();
   for (const raw of visible) {
     let d = raw;
     let f = files.get(d.path);
@@ -154,6 +158,10 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
     if (raw.fileLevel || shownAs.has(raw) || !files.has(raw.path)) continue;
     const d = whole(raw);
     if (d && starts(d) > today) later.set(`${d.path}#${d.lineId}`, d);
+    else if (d) closed.add(`${d.path}:${d.line}`);
+  }
+  for (const d of prepared.keys()) {
+    if (sources.get(d.path)!.under.has(d.line) && closed.has(`${d.path}:${d.line - 1}`)) underClosed.set(d, d.line - 1);
   }
   if (later.size > 0) {
     for (const d of [...prepared.keys()]) {
@@ -191,6 +199,7 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
     wrapped,
     planned,
     mayBelongTo,
+    underClosed,
     postings,
     held,
     idf: (t) => weights.get(t) ?? (known.has(t) ? 1 : 0),
