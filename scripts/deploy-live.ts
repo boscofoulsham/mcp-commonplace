@@ -330,6 +330,8 @@ export interface Plan {
   creates: string[];
   /** The cron triggers in wrangler.toml, sorted; null without [triggers], which leaves the live ones alone. */
   crons: string[] | null;
+  /** Whether this deploy sets the object's switch to off, because it creates the object and the switch was not set. */
+  startsOff: boolean;
   notes: string[];
 }
 
@@ -339,6 +341,8 @@ function declaredCrons(toml: Json): string[] | null {
   if (!Array.isArray(crons) || !crons.every((c) => typeof c === "string")) throw new Stop("The crons under [triggers] in wrangler.toml must be a list of texts.");
   return [...crons].sort();
 }
+
+const SWITCH = "USE_MEMORY_ENGINE";
 
 export function buildPlan(input: { toml: Json; settings: Json; bindings: Binding[]; subdomain: Json; env: Deps["env"] }): Plan {
   const { toml, settings, subdomain, env } = input;
@@ -364,7 +368,9 @@ export function buildPlan(input: { toml: Json; settings: Json; bindings: Binding
     if (!live) objects.push(object);
     else if (lostBindings([object], [live], script).length > 0) throw new Stop(`The live binding ${object.name} is not the Durable Object wrangler.toml declares under that name.`);
   }
-  const expected = [...bindings, ...added, ...objects];
+  // No rollback goes past a deploy that creates an object, so that one deploy must not also move the work to it.
+  const startsOff = objects.some((o) => o.name === "MEMORY_ENGINE") && !bindings.some((b) => b.name === SWITCH);
+  const expected = [...bindings, ...(startsOff ? [{ name: SWITCH, type: "plain_text", text: "off" }] : []), ...added, ...objects];
 
   // The Worker's own checks: placeholders, missing vars and missing secrets, reported by name only.
   const settingsByName: Record<string, string> = {};
@@ -402,7 +408,7 @@ export function buildPlan(input: { toml: Json; settings: Json; bindings: Binding
     ...(isObject(toml.durable_objects) ? list(toml.durable_objects.bindings).map((b) => String(b.name)) : []),
   ].filter((n) => !names.has(n));
   const notes = declared.length > 0 ? [`In wrangler.toml but not on the live Worker, so left out: ${declared.join(", ")}.`] : [];
-  return { config, expected, added: added.map((b) => b.name), creates: objects.map((b) => String(b.class_name)), crons: declaredCrons(toml), notes };
+  return { config, expected, added: added.map((b) => b.name), creates: objects.map((b) => String(b.class_name)), startsOff, crons: declaredCrons(toml), notes };
 }
 
 // ---------------------------------------------------------------- Smoke test
@@ -491,6 +497,8 @@ export function safeErrors(output: string, secret: readonly unknown[]): string[]
 }
 
 const NO_WAY_BACK = 'Cloudflare does not roll a Worker back to a version from before that, so the way back is a new deploy (docs/deploy.md, "The deploy that creates the memory object").';
+
+const SWITCH_ON = `To switch it on, open the Worker's Settings > Variables and Secrets and set ${SWITCH} to on (docs/deploy.md, "Switch to the memory object").`;
 
 /** Put a version back to 100% and check that Cloudflare reports it active. */
 async function activate(api: Api, deps: Deps, version: string, message: string, force: boolean): Promise<void> {
@@ -592,7 +600,7 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
   const crons = await api.crons();
   const resource = resourceOf(plan.expected);
 
-  const named = (types: (t: string) => boolean): string => plan.expected.filter((b) => types(b.type)).map((b) => b.name).join(", ") || "none";
+  const named = (types: (t: string) => boolean): string => plan.expected.filter((b) => types(b.type) && !(plan.startsOff && b.name === SWITCH)).map((b) => b.name).join(", ") || "none";
   const isVar = (t: string): boolean => t === "plain_text" || t === "json";
   log(`Keeping vars: ${named(isVar)}`);
   log(`Keeping secrets: ${named((t) => SECRET_TYPES.has(t))}`);
@@ -602,6 +610,7 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
   for (const note of plan.notes) log(note);
   const creates = plan.creates.length > 0;
   if (creates) log(`This deploy creates the Durable Object class ${plan.creates.join(", ")}. ${NO_WAY_BACK}`);
+  if (plan.startsOff) log(`The object starts switched off, so this deploy sends it no work: ${SWITCH} is set to off. ${SWITCH_ON}`);
 
   const before = await smokeOnce(resource, deps.fetch);
   if (!before.answered) throw new Stop("The public URL cannot be reached from here, so a deploy could not be checked. Nothing was deployed.");
@@ -668,7 +677,7 @@ async function deploy(api: Api, deps: Deps, toml: Json, settings: Json, token: s
     await rollBack(api, deps, current.id, deployed, crons, resource, creates);
     throw new Stop("Deploy failed.");
   }
-  if (creates) log(`Deployed and checked. ${NO_WAY_BACK} Later deploys can be rolled back to this one.`);
+  if (creates) log(`Deployed and checked. ${NO_WAY_BACK} Later deploys can be rolled back to this one.${plan.startsOff ? ` ${SWITCH_ON}` : ""}`);
   else log(`Deployed and checked. To undo it: Worker > Deployments in the dashboard, or npm run deploy:live -- --rollback ${current.id}`);
 }
 
@@ -678,8 +687,16 @@ async function manualRollback(api: Api, deps: Deps, version: string): Promise<vo
     deps.log(`Version ${version} is already active at 100%.`);
     return;
   }
-  const resource = resourceOf(await api.versionBindings(version));
-  await activate(api, deps, version, "deploy:live --rollback", false);
+  const target = await api.versionBindings(version);
+  const resource = resourceOf(target);
+  try {
+    await activate(api, deps, version, "deploy:live --rollback", false);
+  } catch (err) {
+    const has = (all: readonly Binding[]): boolean => all.some((b) => b.name === "MEMORY_ENGINE");
+    const live = active[0] ? await api.versionBindings(active[0].id).catch(() => []) : [];
+    if (err instanceof Stop && has(live) && !has(target)) throw new Stop(`${err.message}\nVersion ${version} is from before the memory object was created. ${NO_WAY_BACK}`);
+    throw err;
+  }
   deps.log(`Version ${version} is active at 100%. Cron triggers are not part of a version: check them under Settings > Triggers.`);
   const problems = await smoke(resource, deps);
   if (problems.length > 0) throw new Stop(`The rollback worked but the public checks fail:\n${problems.map((p) => `  - ${p}`).join("\n")}`);

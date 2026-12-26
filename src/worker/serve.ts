@@ -76,7 +76,7 @@ export async function serveScheduled(env: Env, at: Date, where: "engine" | "work
   const result = loadConfig(env);
   if (!result.ok) return console.error(`scheduled work skipped, server not configured: ${result.problems.join("; ")}`);
   if (where === "worker" && !isLoopbackHost(new URL(result.config.resource).hostname)) {
-    return console.log('[mcp-commonplace] scheduled work skipped: it needs the memory object (USE_MEMORY_ENGINE = "on")');
+    return console.log('[mcp-commonplace] scheduled work skipped: it needs the memory object (bound, and USE_MEMORY_ENGINE not "off")');
   }
   for (const job of SCHEDULED_JOBS) await job(env, result.config, at);
 }

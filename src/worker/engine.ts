@@ -8,7 +8,7 @@ import { DurableObject } from "cloudflare:workers";
 import { isAllowed } from "./allowlist.ts";
 import { readProps } from "./auth.ts";
 import { loadConfig } from "./config.ts";
-import { readJob } from "./engine-client.ts";
+import { readJob, withIds } from "./engine-client.ts";
 import { fileRouteDepsFromEnv, handleFileRequest } from "./files.ts";
 import { serveRuns } from "./runs-api.ts";
 import { serveMcp, serveScheduled } from "./serve.ts";
@@ -34,7 +34,8 @@ export class MemoryEngine extends DurableObject<Env> {
     if (!props || !isAllowed(cfg.allowedGithubIds, props.githubId)) return refuse(403, "forbidden");
     if (job.kind === "runs") return serveRuns(new URL(request.url), Number(props.githubId), this.env.RUNS_DB);
     const ctx = { props, waitUntil: (p: Promise<unknown>) => this.ctx.waitUntil(p), passThroughOnException: () => undefined } as unknown as ExecutionContext;
-    return serveMcp(request, this.env, ctx, cfg, props, "engine");
+    const copy = request.clone();
+    return withIds(copy, await serveMcp(request, this.env, ctx, cfg, props, "engine"));
   }
 
   /** The Worker's cron triggers (SCHEDULED_JOBS in serve.ts). `time` is the scheduled time in milliseconds. */

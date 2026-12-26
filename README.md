@@ -187,7 +187,7 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 | `memory_delete` | Delete a file; needs `version` |
 | `log_handback` | Append a `markscheme.handback/v1` record at the end of a task |
 | `log_outcome` | Append a `markscheme.outcome/v1` record when the result of earlier work is known |
-| `memory_brief` | v3: one call that starts a task. The rules, preferences, facts, lessons and open runs that matter for it, each with its source, within a token budget ([docs/brief.md](docs/brief.md)) |
+| `memory_brief` | v3: one call that starts a task. The rules, preferences, facts, lessons and open runs that matter for it, each with its source, within a token budget ([docs/brief.md](docs/brief.md)). On Cloudflare it is offered only while the memory object is bound and switched on ([docs/architecture.md](docs/architecture.md#where-the-work-runs)); local servers always offer it |
 | `memory_save_session` | v3: save the facts of a session in one commit. Skips what is stored, closes a line only when the fact names it or shares its key, and shows the closest stored lines ([docs/session-saving.md](docs/session-saving.md)) |
 | `memory_undo` | v3: reverse one session save, nightly tidy or earlier undo by its `save_id`, as a new commit |
 | `memory_save_document` | Save long text (`source_type` `gdoc`, `pdf`, `transcript`, `web` or `other`) under `docs/<slug>/`, split into parts over 64 KB; saving the same `source_url` again replaces the snapshot |

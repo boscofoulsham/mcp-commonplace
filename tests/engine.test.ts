@@ -51,7 +51,7 @@ const SETTINGS = {
 /** An environment with the object bound; `seen` holds what reached it. */
 function withEngine(over: Record<string, unknown> = {}) {
   const seen: Request[] = [];
-  const env = { ...SETTINGS, USE_MEMORY_ENGINE: "on", RUNS_DB: {}, ...over } as unknown as Env;
+  const env = { ...SETTINGS, RUNS_DB: {}, ...over } as unknown as Env;
   const object = new MemoryEngine({ waitUntil() {} } as unknown as DurableObjectState, env);
   const ns = {
     idFromName: (name: string) => name,
@@ -148,7 +148,7 @@ describe("who the object believes", () => {
   });
 
   it("is not reached by a file URL that is not signed", async () => {
-    const { env, seen } = withEngine({ FILES: {}, FILE_URL_SECRET: "k3Jv9xQm2Lr8Tz5Wb7Yc1Nd4Pf6Gh0Sa" });
+    const { env, seen } = withEngine({ FILES: {}, FILE_URL_SECRET: "not-a-secret-just-some-test-words-in-a-row" });
     const res = await worker.fetch(new Request(`${ORIGIN}/files/upload/abc.def`, { method: "PUT", body: "x" }), env, ctxFor("1001", "alex"));
     expect(res.status).toBeGreaterThanOrEqual(403);
     expect(seen).toEqual([]);
@@ -194,6 +194,101 @@ describe("where the work runs", () => {
     expect(res.headers.get("Retry-After")).toBe("5");
     expect(await res.text()).not.toContain("private detail");
     expect(calls).toEqual([]);
+  });
+
+  describe("when the object ends in the middle of an answer", () => {
+    /** The real object behind a stub that passes `bytes` of the answer's body on, then breaks or closes it. */
+    const breaking = (bytes: number, how: "error" | "close" = "error") => {
+      const { env } = withEngine();
+      const object = new MemoryEngine({ waitUntil() {} } as unknown as DurableObjectState, env);
+      const fetch = async (r: Request): Promise<Response> => {
+        const res = await object.fetch(r);
+        const whole = new Uint8Array(await res.clone().arrayBuffer());
+        let sent = false;
+        const body = new ReadableStream<Uint8Array>({
+          pull(c) {
+            if (!sent && bytes > 0) c.enqueue(whole.slice(0, bytes));
+            else if (how === "error") c.error(new Error("private detail"));
+            else c.close();
+            sent = true;
+          },
+        });
+        return new Response(body, res);
+      };
+      return Object.assign(env, { MEMORY_ENGINE: { idFromName: () => "x", get: () => ({ fetch }) } });
+    };
+    const ask = async (env: Env, body: unknown): Promise<Response> => apiHandler.fetch(new Request(rpc("tools/list"), { body: JSON.stringify(body) }), env, ctxFor("1001", "alex"));
+    const messages = (text: string) => text.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)) as { id: unknown; result?: unknown; error?: { message: string } });
+    const call = (id: unknown) => ({ jsonrpc: "2.0", id, method: "tools/call", params: probe() });
+
+    it.each([
+      ["before anything was sent", 0, "error"],
+      ["inside the result", 40, "error"],
+      ["by closing before anything was sent", 0, "close"],
+      ["by closing inside the result", 40, "close"],
+    ] as const)("sends an error with the request's id, %s", async (_name, bytes, how) => {
+      for (const id of [7, "seven\u00e9"]) {
+        const res = await ask(breaking(bytes, how), call(id));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toContain("text/event-stream");
+        expect([...res.headers.keys()].filter((k) => k.startsWith("x-commonplace"))).toEqual([]);
+        const text = await res.text();
+        expect(messages(text)).toEqual([{ jsonrpc: "2.0", id, error: { code: -32603, message: expect.stringContaining("check first whether a write went through") } }]);
+        expect(text).not.toContain("private detail");
+      }
+    });
+
+    it("adds nothing to an answer that was already complete", async () => {
+      const text = await (await ask(breaking(1e6), call(7))).text();
+      expect(messages(text)).toEqual([{ jsonrpc: "2.0", id: 7, result: expect.anything() }]);
+    });
+
+    it("answers what is still open of several requests sent together", async () => {
+      const batch = [call(1), { jsonrpc: "2.0", method: "notifications/initialized" }, call("b"), call(3)];
+      const all = await (await ask(withEngine().env, batch)).text();
+      const first = all.indexOf("\n\n") + 2;
+      const got = messages(await (await ask(breaking(new TextEncoder().encode(all.slice(0, first)).length + 5), batch)).text());
+      expect(got.map((m) => m.id).sort()).toEqual([1, 3, "b"]);
+      expect(got.filter((m) => m.error)).toHaveLength(2);
+    });
+
+    it("passes a whole answer through unchanged, and a hang-up on to the object", async () => {
+      const { env } = withEngine();
+      const viaObject = await ask(env, call(7));
+      expect([...viaObject.headers.keys()].filter((k) => k.startsWith("x-commonplace"))).toEqual([]);
+      expect(await viaObject.text()).toBe(await (await ask(withEngine({ USE_MEMORY_ENGINE: "off" }).env, call(7))).text());
+      let hungUp = false;
+      const open = new Response(new ReadableStream({ cancel: () => void (hungUp = true) }), { headers: { "content-type": "text/event-stream" } });
+      Object.assign(env, { MEMORY_ENGINE: { idFromName: () => "x", get: () => ({ fetch: async () => open }) } });
+      await (await ask(env, call(7))).body?.cancel();
+      expect(hungUp).toBe(true);
+    });
+
+    /** An answer to request 7 whose stream is `body`. */
+    const streaming = (body: ReadableStream<Uint8Array>) =>
+      Object.assign(withEngine().env, {
+        MEMORY_ENGINE: { idFromName: () => "x", get: () => ({ fetch: async () => new Response(body, { headers: { "content-type": "text/event-stream", "x-commonplace-ids": encodeURIComponent("[7]") } }) }) },
+      });
+
+    it("does not report a client that hangs up as a failure", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const reader = (await ask(streaming(new ReadableStream()), call(7))).body!.getReader();
+        const waiting = reader.read();
+        await reader.cancel();
+        await waiting;
+        await new Promise((r) => setTimeout(r, 5));
+        expect(logged).not.toHaveBeenCalled();
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it("keeps an answer whose last two newlines have an empty chunk between them", async () => {
+      const parts = ['event: message\ndata: {"jsonrpc":"2.0","id":7,"result":{}}\n', "", "\n"].map((t) => new TextEncoder().encode(t));
+      const env = streaming(new ReadableStream({ pull: (c) => (parts.length > 0 ? c.enqueue(parts.shift()!) : c.close()) }));
+      expect(messages(await (await ask(env, call(7))).text())).toEqual([{ jsonrpc: "2.0", id: 7, result: {} }]);
+    });
   });
 
   it("runs scheduled work in the object when it is on, and without it only on localhost", async () => {

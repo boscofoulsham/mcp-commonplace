@@ -47,13 +47,13 @@ To change a var or secret, use **Settings > Variables and Secrets** in the dashb
 
 The memory object is a Durable Object that does the heavy work ([architecture.md](architecture.md#where-the-work-runs)). The class is part of the code, so nothing needs creating first: the first deploy with it in `wrangler.toml` creates it. The script adds the binding, keeps it from then on, and fails if a deploy loses it.
 
-**That one deploy cannot be undone with a rollback.** Cloudflare: "Once a lifecycle change is deployed, rollbacks cannot take place to any version prior to the one that included the change" ([gradual deployments with Durable Objects](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/with-durable-objects/)). The script says so before it deploys. It still tries its automatic rollback if the checks fail, and expects a refusal. That is why the object arrives in two steps: this deploy creates it and sends it nothing, and a later one switches over, which can be rolled back to this one.
+**That one deploy cannot be undone with a rollback.** Cloudflare: "Once a lifecycle change is deployed, rollbacks cannot take place to any version prior to the one that included the change" ([gradual deployments with Durable Objects](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/with-durable-objects/)). The script says so before it deploys. It still tries its automatic rollback if the checks fail, and expects a refusal. That is why this deploy sends the object nothing: the script sets the variable `USE_MEMORY_ENGINE` to `off`, unless you set that variable yourself, and the build log says so. You switch the object on afterwards ([below](#switch-to-the-memory-object)), and that step can be undone.
 
 If this deploy is bad, go forward to the old code:
 
 1. Make a branch from the commit that worked.
 2. In its `src/worker/index.ts` add `import { DurableObject } from "cloudflare:workers";` and `export class MemoryEngine extends DurableObject {}`.
-3. Take `wrangler.toml` and `scripts/deploy-live.ts` from the bad commit.
+3. Take `wrangler.toml`, `scripts/deploy-live.ts`, `scripts/guard-deploy.ts` and `tests/deploy-live.test.ts` from the bad commit.
 4. Merge it. The class stays, empty and unused.
 
 You can also do these four steps first, before the new code. Then even the new code can be rolled back to the old.
@@ -62,12 +62,14 @@ Keep the binding and the migration in `wrangler.toml` for good. To stop using th
 
 ## Switch to the memory object
 
-Set the variable `USE_MEMORY_ENGINE` to `on` under **Settings > Variables and Secrets** to send work to the object, and to `off` to stop. Later deploys keep it. While it is off, agents do not get `memory_brief` and the nightly tidy is skipped.
+The object does the work when it is bound and `USE_MEMORY_ENGINE` is not `off`. After the deploy that created it, switch it on by hand: open the Worker, then **Settings > Variables and Secrets**, and set `USE_MEMORY_ENGINE` to `on` (deleting it does the same). It takes effect at once, without a merge, and later deploys keep it. Setting it back to `off` undoes it the same way. While it is off, agents do not get `memory_brief` and the nightly tidy is skipped.
 
-The deploy's own checks cannot see the object, because nothing reaches it without signing in. So after switching, check by hand:
+A Worker whose object exists but that has no `USE_MEMORY_ENGINE` variable uses the object. An instance made by `scripts/setup.sh` or `scripts/new-instance.ts` starts that way: it is new, so there is nothing to protect.
+
+The deploy's own checks cannot see the object, because nothing reaches it without signing in. So after switching on, check by hand:
 
 1. In a connected app, call `memory_brief` for a real task, then `memory_search`. Apps that were connected before may need to reconnect to see the new tool.
-2. In the dashboard open the Worker, then **Observability**, and look at the CPU time of the `MemoryEngine` entries. If `memory_brief` ends with `exceededCpu` or `exceededResources`, the Free plan does not give objects the 30 seconds: set `USE_MEMORY_ENGINE` to `off`, which takes effect at once.
+2. In the dashboard open the Worker, then **Observability**, and look at the CPU time of the `MemoryEngine` entries. Up to about 5 seconds is known to work on the Free plan ([measured](architecture.md#where-the-work-runs)). If `memory_brief` ends with `exceededCpu` or `exceededResources`, set `USE_MEMORY_ENGINE` to `off`.
 
 ## Add an optional feature
 
@@ -99,7 +101,7 @@ Secrets are the exception. Wrangler copies them from the newest upload, even if 
 - If you rolled back because a secret had a wrong value, set the right value before the next merge.
 - If the newest upload lacks a secret the live version has, or has a secret with the name of a live var, the deploy stops before touching anything and names the command that fixes it.
 
-Cloudflare refuses a rollback past the deploy that created the memory object (above). A rollback restores code, vars and bindings. It does not undo changes to stored data (KV, D1, R2, Vectorize) or cron triggers; the automatic rollback restores the cron triggers separately, the other two do not. Cloudflare refuses a rollback to a version whose KV namespace or R2 bucket has been deleted.
+Cloudflare refuses a rollback past the deploy that created the memory object (above); `--rollback` then says so and points there. A rollback restores code, vars and bindings. It does not undo changes to stored data (KV, D1, R2, Vectorize) or cron triggers; the automatic rollback restores the cron triggers separately, the other two do not. Cloudflare refuses a rollback to a version whose KV namespace or R2 bucket has been deleted.
 
 If the log says `ROLLBACK FAILED`, the Worker may be broken: use the dashboard steps with the version id printed there.
 

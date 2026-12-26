@@ -34,7 +34,7 @@ declare global {
 
       /** The memory object that does the heavy work (engine.ts). Without it everything runs in the Worker. */
       MEMORY_ENGINE?: DurableObjectNamespace<MemoryEngine>;
-      /** "on" sends requests to the memory object. */
+      /** "off" keeps requests away from the memory object. */
       USE_MEMORY_ENGINE?: string;
 
       // v2 optional bindings: hybrid search needs all three; with any missing memory_search is lexical (BM25) only.

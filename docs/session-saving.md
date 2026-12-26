@@ -123,7 +123,7 @@ If the text result would be over the limit, quoted lines are shortened first, th
 
 ## The nightly tidy
 
-`[triggers]` in `wrangler.toml` runs it at 03:17 UTC, in the memory object. A deployed Worker without the object (`USE_MEMORY_ENGINE` not `on`) skips it and logs one line. It works on the whole memory.
+`[triggers]` in `wrangler.toml` runs it at 03:17 UTC, in the memory object. A deployed Worker without the object (none bound, or `USE_MEMORY_ENGINE = "off"`) skips it and logs one line. It works on the whole memory.
 
 - **Folds** lines with the same text, by the rule above. It keeps the one with the stronger tag, then with a key, then the newer. The other stays in its file, closed and pointing at the kept line. The same text under another heading or in another file is only listed. At most 20 a night.
 - **Lists** current lines that share a key (one without a dot only within one file), and then the most similar pairs of lines, the most alike first, at most 20 in all and each line in at most 3 pairs. These are only candidates, and the log says so: the tidy cannot tell an update from two true facts, and it settles nothing. The next `memory_save_session` returns up to five as `open_decisions`, also in a new month, until the first tidy that writes to that month's log. If both are true, sending one of them with its `path`, `replaces: "none"` and its id in `stored_line_id` takes the group off the list. That is a commit with no `save_id`, because no line changed.

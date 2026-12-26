@@ -37,9 +37,9 @@ MEMORY_BRANCH = "main"
 # RERANK = "on"
 # The nightly tidy (see [triggers]) folds repeated facts and lists similar ones. "off" turns it off.
 # TIDY = "off"
-# The memory object (see [[durable_objects.bindings]]): "on" sends requests to it. Off by default. Without it a deployed
-# Worker does the work itself and does not offer memory_brief.
-# USE_MEMORY_ENGINE = "on"
+# The memory object (see [[durable_objects.bindings]]): "off" does all work in the Worker instead, which then does
+# not offer memory_brief once deployed, and skips the nightly tidy.
+# USE_MEMORY_ENGINE = "off"
 # Live run state dashboards on other origins (docs/runs.md): exact https origins, comma-separated. Default none.
 # DASHBOARD_ORIGINS = "https://dashboard.example.com"
 

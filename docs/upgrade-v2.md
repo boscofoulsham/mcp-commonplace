@@ -11,7 +11,7 @@ The short version: the upgrade is a pull and a deploy. Your memory files do not 
 
 - **Your data.** Memory stays as plain Markdown in your private repo. Every v1 file parses as before and nothing is rewritten by the upgrade; two behaviours differ, for lines dated in the future and for comments that already use v2 field names (see **Dated lines** under Changes). v2 only adds optional fields to the comment at the end of a fact line; see [memory-format.md](memory-format.md#v2-metadata).
 - **Your auth and secrets.** The GitHub OAuth app, the storage token, the allowlist and the KV namespace are untouched. You do not re-sign-in any client.
-- **Your setup.** Same `wrangler.local.toml`, same `npx wrangler deploy -c wrangler.local.toml`.
+- **Your setup.** Same `wrangler.local.toml`, same deploy command. Code from v3 on also wants two new blocks in that file, for `memory_brief` (step 4).
 - **Tool names and inputs.** Every v1 tool keeps its name, its input fields and its output fields.
 
 **Changes**
@@ -84,6 +84,8 @@ All three bindings are needed. With any one missing the Worker stays lexical.
 `INDEX_KV` records which lines of each file are indexed (keys starting `idx:`), the last repo commit that was fully indexed (`retrieval:head`) and, for a file that keeps failing to index, a short failure record (`idx-failed:<path>`, expires after 7 days). That is about one KV write per file changed. Rerank stays off unless you also add `RERANK = "on"` under `[vars]`. The benchmark measured a local int8 copy of the same model (see the README); Workers AI's unquantised model is not measured, so it is your call.
 
 ### 4. Deploy
+
+If you pulled the latest `main` (v3) rather than the v2 tag, your `wrangler.local.toml` also needs the memory object, or the server will not offer `memory_brief`. Run `scripts/setup.sh`, which adds it, keeps your settings and deploys. Or copy the `[[durable_objects.bindings]]` and `[[migrations]]` blocks from `wrangler.toml` into your file and deploy as below. The object is in use from that deploy on. To create it first and switch over later, put `USE_MEMORY_ENGINE = "off"` under `[vars]` in your file before you deploy.
 
 ```sh
 npx wrangler deploy -c wrangler.local.toml
@@ -162,6 +164,8 @@ npx wrangler deploy -c wrangler.local.toml
 git checkout main      # back to the latest code once you are ready to try again
 ```
 
+If you have deployed the memory object, Cloudflare does not accept code without its class. Before that deploy, add the two lines from step 2 of [the recipe](deploy.md#the-deploy-that-creates-the-memory-object) to `src/worker/index.ts`, and keep the two blocks in `wrangler.local.toml`.
+
 
 Notes:
 
@@ -177,8 +181,9 @@ Paste this into the pull request description.
 - [ ] Note the current deployed commit (`git rev-parse HEAD` in the server clone) so you can roll back.
 - [ ] `git pull` (or check out the v2 release), then `npm ci` and `npm run check`; all three finish without errors.
 - [ ] Optional hybrid search: `npx wrangler vectorize create mcp-commonplace-memory --dimensions=384 --metric=cosine` and `npx wrangler kv namespace create INDEX_KV`, then add the `[ai]`, `[[vectorize]]` and `INDEX_KV` blocks to `wrangler.local.toml`.
+- [ ] With v3 code: the `[[durable_objects.bindings]]` and `[[migrations]]` blocks are in `wrangler.local.toml` (`scripts/setup.sh` adds them and deploys).
 - [ ] `npx wrangler deploy -c wrangler.local.toml`, then `curl -i https://<worker>/mcp` returns `401` with a `WWW-Authenticate` header.
 - [ ] From a connected client, run `memory_search` on a known fact: it returns the right line, and with hybrid search on, `mode` is `hybrid`.
 - [ ] Wait about 10 minutes of normal use, then `npx wrangler vectorize info mcp-commonplace-memory` shows vectors stored, and `npx wrangler tail -c wrangler.local.toml` shows no `index reconcile failed`.
 - [ ] Try one change: ask a client to record a changed fact with `memory_supersede` on a scratch file, and confirm the memory repo shows one commit with the old line closed and the new line after it.
-- [ ] If anything is wrong, roll back: check out the noted commit, `npm ci`, redeploy. No data migration is needed.
+- [ ] If anything is wrong, roll back: check out the noted commit, `npm ci`, redeploy (with the extra lines under Rollback if you deployed the memory object). No data migration is needed.

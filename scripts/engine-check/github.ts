@@ -12,6 +12,8 @@ export interface FakeGitHub {
   /** Commit messages, oldest first. */
   commits: string[];
   snapshots: number;
+  /** Milliseconds to keep back the answer to a file write, after the write has happened. */
+  holdWrites: number;
   close: () => Promise<void>;
 }
 
@@ -45,7 +47,7 @@ export async function fakeGitHub(seed: Record<string, string>): Promise<FakeGitH
   const files = new Map(Object.entries(seed));
   const commits: string[] = [];
   const head = (): string => createHash("sha1").update(`head ${commits.length}`).digest("hex");
-  const state = { snapshots: 0 };
+  const state = { snapshots: 0, holdWrites: 0 };
   const answer = (method: string, path: string, auth: string, raw: string): [number, unknown] => {
     if (path === "/github.com/login/oauth/access_token") {
       const code = /user-\d+/.exec(raw)?.[0];
@@ -96,7 +98,8 @@ export async function fakeGitHub(seed: Record<string, string>): Promise<FakeGitH
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", () => {
       const [status, body] = answer(req.method ?? "GET", new URL(req.url ?? "/", "http://x").pathname, req.headers.authorization ?? "", Buffer.concat(chunks).toString());
-      res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+      const wait = req.method === "PUT" || req.method === "DELETE" ? state.holdWrites : 0;
+      setTimeout(() => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body)), wait);
     });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -106,6 +109,12 @@ export async function fakeGitHub(seed: Record<string, string>): Promise<FakeGitH
     commits,
     get snapshots() {
       return state.snapshots;
+    },
+    get holdWrites() {
+      return state.holdWrites;
+    },
+    set holdWrites(ms) {
+      state.holdWrites = ms;
     },
     close: () => new Promise((done) => {
       server.close(() => done());

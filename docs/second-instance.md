@@ -55,7 +55,7 @@ Use a separate app account or profile where you can. An agent connected to both 
 
 ## Looking after it
 
-- Redeploy after updating the code: `npx wrangler deploy -c wrangler.newjob.toml`. Automatic deploys set up for the main instance do not cover it.
+- Update it: after `git pull` and `npm ci`, run `node scripts/new-instance.ts --name newjob` again. It keeps your settings, adds what newer code needs to `wrangler.newjob.toml` and deploys. `npx wrangler deploy -c wrangler.newjob.toml` alone keeps an old file as it is: without the memory object blocks there is no `memory_brief` (the deploy prints a warning if the file has a `[build]` block). Automatic deploys set up for the main instance do not cover it.
 - Remove it: `npx wrangler delete -c wrangler.newjob.toml`, then delete its KV namespaces, D1 database, Vectorize index, OAuth app, token and repo, and run `node scripts/connect.ts --remove --name commonplace-newjob`.
 
 ## Tested
