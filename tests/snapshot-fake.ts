@@ -21,6 +21,13 @@ export const treeId = (entries: TreeNode[]): string => {
 
 const withIds = (e: TreeNode): TreeNode => ({ ...e, oid: e.oid ?? (e.type === "tree" ? treeId(e.object?.entries ?? []) : (e.object?.oid ?? "")) });
 
+/** What GitHub answers when asked whether paths are there: each is "<commit>:<path>". Null for another query. */
+export function absentAnswer(query: string, variables: Record<string, string>, has: (path: string) => boolean): { data: unknown } | null {
+  if (!query.startsWith("query MemoryAbsent")) return null;
+  const asked = Object.entries(variables).filter(([k]) => /^p\d+$/.test(k));
+  return { data: { repository: Object.fromEntries(asked.map(([k, v]) => [k, has(v.slice(v.indexOf(":") + 1)) ? { oid: "there" } : null])) } };
+}
+
 /** `later` is the tree the folders are read from, if the branch moved while GitHub answered. Null for another query. */
 export function snapshotAnswer(query: string, variables: Record<string, string>, head: string, root: TreeNode[], later: TreeNode[] = root): { data: unknown } | null {
   const entries = root.map(withIds);

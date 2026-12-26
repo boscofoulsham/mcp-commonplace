@@ -94,7 +94,7 @@ export const PASSWORD_KEYS = /^(?:passwords?|passwd|passphrase)$/i;
 // The words alone are not enough ("a password reset takes two days"), so a value must follow and must look like one: see
 // looksLikeStatedSecret in privacy.ts. Every repeat is bounded, so the time stays linear.
 const SECRET_NOUN =
-  "(passwords?|passwd|pwd|pass[ -]?codes?|pass[ -]?phrases?|PINs?(?: (?:codes?|numbers?))?|(?:login|log-in|sign-in|unlock|access|door|gate|alarm|entry) (?:codes?|secrets?))(?![A-Za-z0-9_]|-[A-Za-z])";
+  "(passwords?|passwd|pwd|pass[ -]?codes?|pass[ -]?phrases?|PINs?(?: (?:codes?|numbers?))?|(?:login|log-in|sign-in|unlock|access|door|gate|alarm|entry|entrance|keypad|key ?box|lock ?box|(?:key ?)?safe) (?:codes?|secrets?))(?![A-Za-z0-9_]|-[A-Za-z])";
 const VALUE = "([\"'`\\u2018\\u201c(]?)([^\\s\"'`\\u2018\\u2019\\u201c\\u201d,;]{1,200})";
 const ABOUT = "(?:\\s(?:for|to|on|of|at|in|with|that|which|we|they|he|she|I)(?:\\s[^\\s;:!?=]{0,39}[^\\s.;:!?=]){1,8}?)?";
 const STATE = "(?:\\s(?:now|still|currently|just|set to|changed to|reset to|updated to)){0,2}";
@@ -102,6 +102,12 @@ const STATE = "(?:\\s(?:now|still|currently|just|set to|changed to|reset to|upda
 export const SECRET_HINT = /pass|pwd|pin|code|secret/i;
 /** Group 1 is the word for the secret, 2 an opening quote or bracket, 3 the value. */
 export const STATED_SECRET = new RegExp(`(?<![A-Za-z0-9])${SECRET_NOUN}["'*_\`]{0,3}${ABOUT}(?:["'*_\`]{0,3}\\s?[:=]["'*_\`]{0,3}\\s{0,3}|\\s(?:is|are|was|were|(?:has|have) been)${STATE}:?\\s)${VALUE}`, "gi");
+/**
+ * "The code for the front door is 4821": the lock after the code. Group 1 is what is between them, 2 the value, digits with
+ * at most one letter before them. A code with a word of its own ("the paint code for the door") is something else.
+ */
+export const LOCK_CODE =
+  /(?:^|[^\w\s-]\s?|\b(?:the|an?|my|our|his|her|their|your|new|current|user's|and)\s)codes?\s((?:for|to|on|of|at)\s(?:[^\s.;:!?=,]{1,30}\s){0,5}?(?:door|gate|alarm|entrance|keypad|key ?box|lock ?box|(?:key ?)?safe|building))(?:\s(?:to|of|at|in|on|for)(?:\s[^\s.;:!?=,]{1,30}){1,5}?)?(?:\s?[:=]\s?|\s(?:is|was)\s(?:(?:now|still|currently)\s)?)(\*?[A-Za-z]?\d{4,12}[#*]?)(?![\w-]|[.,:/]\d)/gi;
 /** "... changed the password to X". Same groups. */
 export const CHANGED_SECRET = new RegExp(`\\b(?:set|sets|change|changed|reset|update|updated)\\s(?:[^\\s.;:!?=]{1,40}\\s){0,5}?${SECRET_NOUN} to ${VALUE}`, "gi");
 /** "PIN 4821", "wifi password X". Same groups; stricter on the value, because nothing says that it is one. */
@@ -209,6 +215,10 @@ export const IBAN_LENGTHS: Readonly<Record<string, number>> = {
 export const SORT_CODE = /(?<![\d-])\d{2}-\d{2}-\d{2}(?![\d-])/g;
 export const ACCOUNT_NUMBER = /(?<![\d-])\d{8}(?![\d-])/g;
 export const BANK_LABEL = /sort[ -]?code|\bs\/c\b|account (?:number|no\b|#)|\bacc(?:t|ount)? no\b|\ba\/c\b/i;
+/** Said to be an account number, with the eight digits of a UK one. */
+export const STATED_ACCOUNT = /\baccount (?:number|no\.?)(?:\s?[:=]\s?|\s(?:is|was)\s)\d{8}(?![\d-])/i;
+/** The three or four digits on a card, with their name. */
+export const CARD_CHECK_CODE = /\b(?:CVV2?|CVC2?|CVN)(?:\s(?:number|code))?(?:\s?[:=]\s?|\s(?:(?:is|was)\s)?)\d{3,4}(?![\w-]|[.,]\d)/;
 export const COMPANY_LABEL = /compan(?:y|ies)|\bcrn\b|registered (?:number|no)|reg(?:istration)?\.? (?:number|no)|\bvat\b/i;
 
 // ---------------------------------------------------------------------------

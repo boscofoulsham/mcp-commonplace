@@ -5,6 +5,7 @@
 // on any day; nothing is kept in the Worker. One file per change, not a monthly log, keeps each write small.
 import { gitBlobSha } from "../../store/memory.ts";
 import { errorCode } from "../tool-kit.ts";
+import { checkedChanges } from "../unread.ts";
 import { MemoryError, type Actor, type FileChange, type MemoryStore, type Snapshot, type StoredFile } from "../types.ts";
 import type { Draft, LineChange } from "./lines.ts";
 
@@ -103,9 +104,29 @@ export async function commitChange(store: MemoryStore, snap: Snapshot, change: C
   const { record } = change;
   const n = record.results.filter((r) => ["added", "merged", "superseded", "folded"].includes(r.action)).length;
   const subject = record.kind === "undo" ? `${record.id} (undoes ${record.undoes})` : `${record.id} (${n} ${n === 1 ? "fact" : "facts"})${change.note ?? ""}`;
-  const all = [...change.files, ...(change.logs ?? []), { path: recordPath(record.id), content: `${JSON.stringify(record, null, 1)}\n` }];
+  const all = [...(await checkedChanges(snap, [...change.files, ...(change.logs ?? [])])), { path: recordPath(record.id), content: `${JSON.stringify(record, null, 1)}\n` }];
   const out = await store.commitMany(all, snap.head, { tool, actor }, subject);
   return { commit: out.commit ?? null, saved: out.filter((f) => change.files.some((c) => c.path === f.path)) };
+}
+
+/**
+ * After a failed commit: whether its record is there, because the commit was made and only the answer was lost. When that
+ * cannot be told, the error names the save_id, so that the change can still be undone if it turns out to be there.
+ */
+export async function landed(store: MemoryStore, saveId: string, err: unknown): Promise<boolean> {
+  const code = errorCode(err);
+  if (code !== "UPSTREAM_ERROR" && code !== "VERSION_CONFLICT") return false;
+  try {
+    if (await store.get(recordPath(saveId))) return true;
+  } catch {
+    // Still unknown.
+  }
+  const e = err as MemoryError;
+  if (!e.details?.maybe_written) return false;
+  throw new MemoryError(e.code, e.message, {
+    hint: `${e.hint ? `${e.hint} ` : ""}The change may have been written although no answer came. Its save_id would be "${saveId}": memory_undo with it reverses the change, or says NOT_FOUND if there is none.`,
+    details: { ...e.details, save_id: saveId },
+  });
 }
 
 /**
@@ -134,7 +155,10 @@ export async function withRetry<T>(
       }
       return { result, committed: await commitChange(store, snap, change, meta.tool, meta.actor) };
     } catch (err) {
-      if (errorCode(err) !== "VERSION_CONFLICT" || attempt >= MAX_ATTEMPTS) throw err;
+      if (errorCode(err) !== "VERSION_CONFLICT" || attempt >= MAX_ATTEMPTS) {
+        if (change && (await landed(store, saveId, err))) return { result, committed: { commit: null, saved: [] } };
+        throw err;
+      }
       last = result;
     }
   }

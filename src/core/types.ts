@@ -72,6 +72,14 @@ export interface Snapshot {
   /** Head commit id the snapshot was taken at (or a content hash for non-git stores). */
   head: string;
   files: StoredFile[];
+  /** Files that exist but whose text the store could not get. Absent when there are none. See src/core/unread.ts. */
+  unread?: UnreadFile[];
+}
+
+export interface UnreadFile {
+  path: string;
+  /** For a sentence: "it is a symbolic link". */
+  reason: string;
 }
 
 export interface MemoryStore {
@@ -119,6 +127,8 @@ export interface LastCommit {
 export interface FileChange {
   path: string;
   content: string | null;
+  /** The path must not exist at expectedHead; the store refuses the whole commit otherwise. */
+  create?: true;
 }
 
 // ---------------------------------------------------------------------------

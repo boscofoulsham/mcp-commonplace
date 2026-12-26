@@ -4,7 +4,7 @@
 import { scanPrivacy } from "../privacy.ts";
 import { isDotted } from "../retrieval/updates.ts";
 import { errorCode } from "../tool-kit.ts";
-import type { Actor, FileChange, MemoryStore } from "../types.ts";
+import { MemoryError, type Actor, type FileChange, type MemoryStore } from "../types.ts";
 import { closeInto, lineKey, lineView, otherProject, pairKey, type LineView } from "./plan.ts";
 import { commitChange, fileRecord, newSaveId, SAVE_SCHEMA_ID } from "./record.ts";
 import { MemoryView, rank, type StoredLine } from "./view.ts";
@@ -172,7 +172,8 @@ export async function runTidy(opts: TidyOptions): Promise<TidyOutcome> {
   const snap = await store.snapshot({ fresh: true });
   const logPath = tidyLogPath(now);
   const [log, settled] = [await store.get(logPath), await store.get(KEEP_PATH)];
-  const view = new MemoryView(snap.files, now.toISOString().slice(0, 10));
+  // A file that could not be read is left out: lines are only folded into another line of their own file.
+  const view = new MemoryView(snap.files, now.toISOString().slice(0, 10), snap.unread);
   const plan = planTidy(view, { ...(opts.maxEdits !== undefined ? { maxEdits: opts.maxEdits } : {}), keep: new Set(parseKeep(settled?.content)) });
 
   const previous = lastEntry(log?.content);
@@ -222,13 +223,17 @@ export async function runTidy(opts: TidyOptions): Promise<TidyOutcome> {
   }
 }
 
+/** Throws for a list that is there but broken: read as empty, it would be written over and everything settled would come up again. */
 export function parseKeep(text: string | undefined): string[] {
   try {
     const v = JSON.parse(text ?? "[]") as unknown;
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    if (Array.isArray(v)) return v.filter((x): x is string => typeof x === "string");
   } catch {
-    return [];
+    // Reported below.
   }
+  throw new MemoryError("INVALID_FORMAT", `${KEEP_PATH} is not a JSON list.`, {
+    hint: "Nothing was changed. Someone edited that file by hand. The owner can restore it from its history in the memory repository, or delete it.",
+  });
 }
 
 /** The lines of a tidy log that can be read, oldest first. */

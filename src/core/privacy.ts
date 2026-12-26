@@ -228,6 +228,9 @@ function scanStatedSecrets(line: string, lineNo: number, out: Collector): void {
       if (found(m[1]!, m[3]!, quote, m.index + m[0].length, (v, rest) => looksLikeStatedSecret(v, quote, rest))) return;
     }
   }
+  for (const m of matchesOf(R.LOCK_CODE, line)) {
+    if (found("code", m[2]!, "", m.index + m[0].length, (v, rest) => looksLikeStatedSecret(v.replace(/^(\*?)[A-Za-z]/, "$1"), "", rest))) return;
+  }
   for (const m of matchesOf(R.ADJACENT_SECRET, line)) {
     if (found(m[1]!, m[3]!, "", m.index + m[0].length, (v, rest) => looksLikeAdjacentSecret(m[1]!, v, rest))) return;
   }
@@ -371,6 +374,9 @@ function scanFinancial(line: string, prev: string, lineNo: number, inPeople: boo
       for (const a of accounts) covered.push([a.index, a.index + a[0].length]);
     }
   }
+
+  if (R.STATED_ACCOUNT.test(line) && !out.findings.some((f) => f.line === lineNo && f.rule === "sort-code-account")) out.add("bank_details", "account-number", lineNo, "[account number]");
+  if (R.CARD_CHECK_CODE.test(line)) out.add("payment_card", "card-check-code", lineNo, "[card security code]");
 
   const context = `${prev}\n${line}`;
   const nhsLabelled = R.NHS_LABEL.test(context);

@@ -4,6 +4,7 @@
 import { gitBlobSha } from "../../store/memory.ts";
 import { parseFactLine } from "../format.ts";
 import { MemoryError, type Snapshot } from "../types.ts";
+import { assertRead } from "../unread.ts";
 import { Draft } from "./lines.ts";
 import { fileRecord, type Change, type FileRecord, type SaveRecord, SAVE_SCHEMA_ID } from "./record.ts";
 import { logEntries, tidyLogPath } from "./tidy.ts";
@@ -89,6 +90,8 @@ export async function planUndo(
   who: { ts: string; client: string; user: string },
   read: (path: string) => Promise<string | undefined>,
 ): Promise<Change> {
+  // Before anything is compared: a file that could not be read would look deleted.
+  assertRead(snap, target.files.map((f) => f.path));
   const contents = new Map(snap.files.map((f) => [f.path, f.content]));
   const touched: TouchedLine[] = [];
   const files: FileRecord[] = [];

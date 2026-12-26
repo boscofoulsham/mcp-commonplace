@@ -2,12 +2,13 @@
 // the rest without a model call: filters, repeats, updates, the choice of file, one commit, and a way back.
 import { z } from "zod";
 import { lineKey, planFacts, refusal, type Action, type FactResult, type LineView, type SessionPlan, type SimilarLine } from "./session/plan.ts";
-import { commitChange, fileRecord, MAX_ATTEMPTS, newSaveId, parseRecord, recordPath, SAVE_SCHEMA_ID, withRetry, type SaveRecord } from "./session/record.ts";
+import { commitChange, fileRecord, landed, MAX_ATTEMPTS, newSaveId, parseRecord, recordPath, SAVE_SCHEMA_ID, withRetry, type SaveRecord } from "./session/record.ts";
 import { KEEP_PATH, keepFile, lastTidy, parseKeep, unsettled, type TidyDecision } from "./session/tidy.ts";
 import { planUndo } from "./session/undo.ts";
 import { MemoryView } from "./session/view.ts";
 import { BOTH_TRUE, defineTool, errorCode, notifyWrite, today, truncate } from "./tool-kit.ts";
 import { DATA_NOTICE, LIMITS, MemoryError, type FileChange, type StoredFile, type ToolContext, type ToolDef } from "./types.ts";
+import { checkedChanges, unreadWarning } from "./unread.ts";
 
 export const MAX_FACTS = 50;
 /** Files of one save the vector index hears about at once: up to 11 subrequests each, and the free plan allows 50. */
@@ -134,7 +135,7 @@ const memorySaveSession = defineTool({
     "PICK facts that will still be true and useful in a month to an agent who never saw this conversation: decisions and their reasons, preferences and standing rules, names, roles and relationships, " +
     "dates, prices and numbers that were settled, how a system or process works, what was tried and why it failed, lessons.\n" +
     "LEAVE OUT the noise, because the server does not filter it for you: requests and questions (\"asked for a summary\"), steps you took (\"ran the tests\", \"fixed a typo\"), greetings, moods, today's to-do list, one-off meetings, guesses, ideas nobody agreed to, general knowledge, " +
-    "and anything secret, financial account details, id numbers or personal health information. If nothing durable came up, do not call this.\n\n" +
+    "and anything secret (passwords, door and alarm codes), financial account details, id numbers or personal health information: the server refuses common forms of these, but that is a safety net, not a guarantee. If nothing durable came up, do not call this.\n\n" +
     "WRITE each fact as its own item: one plain sentence, one fact per line. If a sentence has two facts, send two. Start with the subject by name (\"Priya Example leads support at Snoozly.\", never \"She leads support.\"); " +
     "write \"The user ...\" for facts about the user. Use absolute dates (\"14 April 2027\", not \"next Tuesday\"), exact numbers with units, and the user's own terms. " +
     "Tag honestly: stated only for what the user said, observed for what evidence shows, inferred for your own conclusions.\n\n" +
@@ -165,14 +166,16 @@ const memorySaveSession = defineTool({
     let plan: SessionPlan;
     let committed: { commit: string | null; saved: StoredFile[] } | null = null;
     if (dry) {
-      view = new MemoryView((await ctx.store.snapshot({ fresh: true })).files, today(ctx));
+      const snap = await ctx.store.snapshot({ fresh: true });
+      view = new MemoryView(snap.files, today(ctx), snap.unread);
       plan = planOn(view);
+      await checkedChanges(snap, view.changed().map((d) => ({ path: d.path, content: d.content })));
     } else {
       const done = await withRetry(
         ctx.store,
         saveId,
         async (snap) => {
-          view = new MemoryView(snap.files, today(ctx));
+          view = new MemoryView(snap.files, today(ctx), snap.unread);
           const planned = planOn(view);
           const logs: FileChange[] = [];
           if (planned.separate.length > 0) {
@@ -216,10 +219,12 @@ const memorySaveSession = defineTool({
         : committed
           ? `No line changed: ${tally}. Noted that these lines are separate facts; the tidy will not list them again.`
           : `Nothing written: ${tally}.`;
+    const warning = unreadWarning(view.unread);
     const note = results.some((r) => r.action === "added" && r.similar) ? (dry ? DRY_NOTE : SAVED_NOTE) : null;
     const render = (room: Room): string => [
       DATA_NOTICE,
       head,
+      ...(warning ? [warning] : []),
       ...(room === ROOMS[0] ? [] : [room.detail ? CUT_NOTE : CUT_MORE]),
       ...results.map((r) => resultText(r, note, room)),
       ...(badSummary ? [`The summary was not kept. ${badSummary}`] : []),
@@ -238,6 +243,7 @@ const memorySaveSession = defineTool({
         commit: committed?.commit ?? null,
         results: results.map((r) => ({ ...r })),
         ...(note ? { note } : {}),
+        ...(warning ? { warning } : {}),
         undo: stored ? { tool: "memory_undo", save_id: saveId } : null,
         ...(decisions.length > 0 ? { open_decisions: decisions } : {}),
       },
@@ -268,6 +274,11 @@ const memoryUndo = defineTool({
       // The record first, then a fresh snapshot, so that the memory it is compared with already has the change.
       const file = await ctx.store.get(path);
       const target = file ? parseRecord(file.content) : null;
+      if (file && !target) {
+        throw new MemoryError("INVALID_FORMAT", `The record of ${targetId} is there, but it cannot be read as a save record.`, {
+          hint: `Nothing was changed. Someone edited ${path} by hand; the memory repository has its earlier version.`,
+        });
+      }
       if (!target) {
         throw new MemoryError("NOT_FOUND", `There is no record of ${targetId}.`, {
           hint: "Check the save_id. A save that wrote nothing has none. Records are under evals/saves/ in the memory repository.",
@@ -302,7 +313,9 @@ const memoryUndo = defineTool({
         return undone(targetId, id, commit, change.files.map((f) => f.path));
       } catch (err) {
         // Something else wrote first: read again, and let the plan decide whether the lines are still untouched.
-        if (errorCode(err) !== "VERSION_CONFLICT" || attempt >= MAX_ATTEMPTS) throw err;
+        if (errorCode(err) === "VERSION_CONFLICT" && attempt < MAX_ATTEMPTS) continue;
+        if (await landed(ctx.store, id, err)) return undone(targetId, id, null, change.files.map((f) => f.path));
+        throw err;
       }
     }
   },

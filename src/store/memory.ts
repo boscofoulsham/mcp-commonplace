@@ -85,6 +85,7 @@ export class InMemoryStore implements MemoryStore {
     if (head !== expectedHead) {
       throw new MemoryError("VERSION_CONFLICT", "The memory changed since it was read", { details: { current: head } });
     }
+    for (const c of changes) if (c.create && this.files.has(c.path)) throw new MemoryError("ALREADY_EXISTS", `${c.path} already exists`);
     const out: CommittedFiles = [];
     for (const c of changes) {
       if (c.content === null) {

@@ -80,7 +80,7 @@ Residual risks for files: a signed URL's claims are signed, not encrypted, so th
 - The privacy filter refuses a password, passcode or PIN given with its value only when the value looks like one (digits, or letters with digits or signs, or a word in quotes). "The password is sunflower" is stored. [docs/memory-format.md](docs/memory-format.md#privacy-filter) lists the limits.
 - Anyone who controls an allowlisted GitHub account can read and write all memory. Use a strong, two-factor-protected account.
 - The storage token can read and write the whole memory repo. If it leaks, rotate it.
-- The privacy filter is best effort. It will miss things, so do not rely on it as the only control over what you tell an agent to store.
+- The privacy filter catches common forms only. It is a safety net, not a guarantee: it will miss other wordings, so agents are told not to store such data at all, and you should not rely on the filter as the only control over what you tell an agent to store. The known gaps are listed in the same place.
 - Memory content is sent to whichever AI provider hosts the client you connect, under that provider's terms.
 - The Worker trusts Cloudflare and GitHub as infrastructure.
 - The `by:` tag inside a memory line is written by the client and is self-asserted. The commit trailers are the record to trust.

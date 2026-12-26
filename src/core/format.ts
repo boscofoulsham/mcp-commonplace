@@ -66,7 +66,7 @@ function toFrontmatter(data: unknown): Frontmatter {
 function splitFrontmatter(text: string): { yaml: string | null; body: string; bodyStartLine: number } {
   const src = text.startsWith("\ufeff") ? text.slice(1) : text;
   const lines = src.split("\n");
-  if ((lines[0] ?? "").replace(/\r$/, "") !== "---") return { yaml: null, body: src, bodyStartLine: 1 };
+  if ((lines[0] ?? "").replace(/^\uFEFF|\r$/g, "") !== "---") return { yaml: null, body: src, bodyStartLine: 1 };
   for (let i = 1; i < lines.length; i++) {
     const l = (lines[i] ?? "").replace(/\r$/, "");
     if (l === "---" || l === "...") {

@@ -4,59 +4,11 @@ import { describe, expect, it } from "vitest";
 import { runTidy, tidyLogPath } from "../src/core/session/tidy.ts";
 import { SESSION_TOOLS } from "../src/core/session-tools.ts";
 import type { ToolContext } from "../src/core/types.ts";
-import { COMMIT_MUTATION, GitHubStore, base64ToUtf8, utf8ToBase64 } from "../src/store/github.ts";
-import { gitBlobSha } from "../src/store/memory.ts";
-import { snapshotAnswer, type TreeNode } from "./snapshot-fake.ts";
+import { GitHubStore } from "../src/store/github.ts";
+import { FakeGitHub } from "./github-fake.ts";
 
 const TOKEN = ["github", "pat", "SYNTHETIC", "session"].join("_");
 const NOW = new Date("2026-12-10T03:17:00Z");
-
-class FakeGitHub {
-  requests: string[] = [];
-  head = 1;
-  subject = "memory: memory_append areas/snoozly.md";
-  at = "2026-12-09T10:00:00Z";
-  readonly files: Map<string, string>;
-  constructor(files: Record<string, string>) {
-    this.files = new Map(Object.entries(files));
-  }
-  private async tree(prefix: string): Promise<TreeNode[]> {
-    const names = new Set([...this.files.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length).split("/")[0]!));
-    return Promise.all(
-      [...names].map(async (name) => {
-        const text = this.files.get(prefix + name);
-        return text === undefined
-          ? { name, type: "tree", mode: 0o040000, object: { entries: await this.tree(`${prefix}${name}/`) } }
-          : { name, type: "blob", mode: 0o100644, object: { oid: await gitBlobSha(text), text, isTruncated: false, isBinary: false, byteSize: text.length } };
-      }),
-    );
-  }
-  fetch = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const u = new URL(String(url));
-    if (!u.pathname.endsWith("/graphql")) {
-      const path = decodeURIComponent(u.pathname.split("/contents/")[1]!);
-      this.requests.push(`get ${path}`);
-      const text = this.files.get(path);
-      return text === undefined ? Response.json({ message: "Not Found" }, { status: 404 }) : Response.json({ type: "file", encoding: "base64", content: utf8ToBase64(text), sha: await gitBlobSha(text) });
-    }
-    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { input: { expectedHeadOid: string; message: { headline: string }; fileChanges: { additions: Array<{ path: string; contents: string }>; deletions: Array<{ path: string }> } } } };
-    const snapshot = snapshotAnswer(query, variables as unknown as Record<string, string>, `h${this.head}`, await this.tree(""));
-    if (snapshot) {
-      this.requests.push("snapshot");
-      return Response.json(snapshot);
-    }
-    if (query === COMMIT_MUTATION) {
-      this.requests.push("commit");
-      if (variables.input.expectedHeadOid !== `h${this.head}`) return Response.json({ errors: [{ type: "STALE_DATA", message: "stale" }] });
-      for (const a of variables.input.fileChanges.additions) this.files.set(a.path, base64ToUtf8(a.contents));
-      for (const d of variables.input.fileChanges.deletions) this.files.delete(d.path);
-      this.subject = variables.input.message.headline;
-      return Response.json({ data: { createCommitOnBranch: { commit: { oid: `h${++this.head}` } } } });
-    }
-    this.requests.push("last commit");
-    return Response.json({ data: { repository: { ref: { target: { oid: `h${this.head}`, committedDate: this.at, messageHeadline: this.subject } } } } });
-  };
-}
 
 const SEED = {
   "areas/snoozly.md":

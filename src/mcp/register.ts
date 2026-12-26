@@ -20,7 +20,7 @@ Before you answer or use another tool, call it once. Pass the user's request as 
 
 While working:
 - One durable fact now (a preference, decision, name, how something works): memory_append, one per line, starting with a provenance tag: [stated] the user said it, [inferred] you concluded it, [observed] evidence such as tests or results shows it.
-- Do not store secrets, payment or bank details, government ids or personal health information; the server refuses them.
+- Never store secrets, door codes, card or bank details, id numbers or health data. The filter is a safety net, not a guarantee.
 - When a fact has changed (a date moved, someone changed role), use memory_supersede with the old line's id or key: the old line stays as history. memory_append holds back a second current value for the same key in that file and names the line to supersede.
 - To fix wording or other text, read the file first and pass its version to memory_str_replace or memory_write. On VERSION_CONFLICT, read again and retry.
 - Do not log passing chatter or one-off task details.

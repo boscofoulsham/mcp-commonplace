@@ -65,6 +65,10 @@ export async function fakeGitHub(seed: Record<string, string>): Promise<FakeGitH
         const target = { oid: head(), committedDate: new Date(Date.now() - 3_600_000).toISOString(), messageHeadline: "an earlier change" };
         return [200, { data: { repository: { ref: { target } } } }];
       }
+      if (query.startsWith("query MemoryAbsent")) {
+        const asked = Object.entries(body.variables as Record<string, string>).filter(([k]) => /^p\d+$/.test(k));
+        return [200, { data: { repository: Object.fromEntries(asked.map(([k, v]) => [k, files.has(v.slice(v.indexOf(":") + 1)) ? { oid: "there" } : null])) } }];
+      }
       if (!query.startsWith("mutation")) {
         state.snapshots++;
         const entries = tree(files);

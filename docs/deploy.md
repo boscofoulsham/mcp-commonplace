@@ -37,7 +37,7 @@ Workers Builds does not wait for GitHub Actions. If you want the tests to pass f
 5. Notes the active version, deploys, and checks that the new version still has everything.
 6. Creates the cron triggers in `wrangler.toml` (the nightly tidy) if Wrangler has not already done so. They replace triggers set in the dashboard. The tidy itself runs only with the memory object switched on.
 7. Checks the public address in `MCP_RESOURCE`: `/mcp` asks for sign-in (401), both OAuth documents answer, and `/` answers. It needs three clean rounds in a row and gives up after 24 rounds or four minutes, well inside Cloudflare's 20-minute build limit.
-8. If anything after the deploy is wrong, puts the noted version and its cron triggers back, checks again, and fails the build. If somebody else's deployment went live during the checks, it leaves that one alone and says so.
+8. If anything after the deploy is wrong, puts the noted version and its cron triggers back, checks again, and fails the build. If somebody else's deployment went live during the checks, it leaves that one alone and says so. The deploy that creates the memory object cannot be rolled back: if its version answers correctly and only the cron trigger could not be created, the build fails with exactly that and nothing is put back.
 
 The build log shows setting names and version ids only, never values, addresses, resource ids, tokens or account ids.
 

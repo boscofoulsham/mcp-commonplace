@@ -4,7 +4,8 @@ import { bodyStartLine, placeOf, type Place } from "../format.ts";
 import { isMemoryPath } from "../paths.ts";
 import { isDotted } from "../retrieval/updates.ts";
 import { isLiveAt } from "../temporal.ts";
-import type { FactLine, StoredFile } from "../types.ts";
+import type { FactLine, StoredFile, UnreadFile } from "../types.ts";
+import { assertRead } from "../unread.ts";
 import { appendIndex, bulletAt, Draft, factsOf, headOf, plainText, type Bullet } from "./lines.ts";
 import { FileNames } from "./place.ts";
 import { SimilarLines } from "./similar.ts";
@@ -66,6 +67,7 @@ export const rank = (tag: string | null | undefined): number => RANK[tag ?? ""] 
 
 export class MemoryView {
   readonly today: string;
+  readonly unread: UnreadFile[];
   readonly heads: FileHead[] = [];
   private readonly contents = new Map<string, string>();
   private readonly drafts = new Map<string, Draft>();
@@ -73,8 +75,9 @@ export class MemoryView {
   private fileNames: FileNames | undefined;
   private readonly freshIds = new Set<string>();
 
-  constructor(files: StoredFile[], today: string) {
+  constructor(files: StoredFile[], today: string, unread: UnreadFile[] = []) {
     this.today = today;
+    this.unread = unread;
     for (const f of files) {
       if (!isMemoryPath(f.path)) continue;
       this.contents.set(f.path, f.content);
@@ -178,7 +181,9 @@ export class MemoryView {
     return found;
   }
 
+  /** Throws for a file that is there but could not be read: neither its lines nor its absence are known. */
   has(path: string): boolean {
+    assertRead(this, [path]);
     return this.contents.has(path) || this.drafts.has(path);
   }
 
@@ -186,6 +191,7 @@ export class MemoryView {
   draft(path: string, create?: string): Draft {
     let d = this.drafts.get(path);
     if (!d) {
+      assertRead(this, [path]);
       const before = this.contents.get(path);
       d = new Draft(path, before ?? null, before === undefined ? (create ?? "") : "");
       this.drafts.set(path, d);

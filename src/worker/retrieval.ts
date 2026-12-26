@@ -30,6 +30,7 @@
 // once the repo changes.
 import { buildCorpus } from "../core/retrieval/index.ts";
 import type { MemoryStore, RetrievalDeps, RetrievalDoc, VectorIndex } from "../core/types.ts";
+import { unreadAt } from "../core/unread.ts";
 import {
   KvPathManifest,
   VectorizeVectorIndex,
@@ -206,8 +207,8 @@ export async function reconcile(
   for (const [path, pathDocs] of byPath) {
     if (indexed.get(path) !== (await idsSignature(await desiredVectorIds(pathDocs)))) outOfDate.push(path);
   }
-  // Paths still indexed but gone from the repo (or with no searchable lines left).
-  for (const path of indexed.keys()) if (!byPath.has(path)) outOfDate.push(path);
+  // Paths still indexed but gone from the repo (or with no searchable lines left). One that could not be read is not gone.
+  for (const path of indexed.keys()) if (!byPath.has(path) && !unreadAt(snapshot.unread, path)) outOfDate.push(path);
 
   const skippedPaths: string[] = [];
   let complete = true;

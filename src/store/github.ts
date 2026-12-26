@@ -9,7 +9,8 @@
 // The storage token must never appear in an error: every message taken from GitHub is scrubbed.
 
 import { assertCommitPaths, entryKind, MEMORY_ROOTS, normalisePath } from "../core/paths.ts";
-import { MemoryError, type CommitInfo, type CommittedFiles, type FileChange, type LastCommit, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
+import { MemoryError, type CommitInfo, type CommittedFiles, type FileChange, type LastCommit, type MemoryStore, type Snapshot, type StoredFile, type UnreadFile, type Version } from "../core/types.ts";
+import { isUsedPath, NO_CONTENT, NOT_TEXT, NOT_UTF8, SUBMODULE, SYMLINK, TOO_DEEP, TOO_LARGE, unreadError } from "../core/unread.ts";
 import { TtlCache } from "./cache.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
 import { gitBlobSha } from "./memory.ts";
@@ -77,7 +78,12 @@ export function base64ToUtf8(b64: string): string {
   const binary = atob(b64.replace(/[\r\n\s]/g, ""));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new TextDecoder("utf-8").decode(bytes);
+  return decode(bytes);
+}
+
+/** Keeps a byte order mark, so that text goes back as it came. */
+function decode(bytes: Uint8Array): string {
+  return new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(bytes);
 }
 
 /** Defensive check; full path rules are enforced upstream in core/paths.ts. */
@@ -136,6 +142,14 @@ export const FULL_SNAPSHOT_QUERY = `query MemoryFullSnapshot($owner: String!, $n
 export const COMMIT_MUTATION = `mutation MemoryCommit($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid } }
 }`;
+
+/** Whether paths exist at one commit: null means they do not. */
+const absentQuery = (n: number): string => {
+  const names = Array.from({ length: n }, (_, i) => `p${i}`);
+  return `query MemoryAbsent($owner: String!, $name: String!, ${names.map((p) => `$${p}: String!`).join(", ")}) {
+  repository(owner: $owner, name: $name) { ${names.map((p) => `${p}: object(expression: $${p}) { oid }`).join(" ")} }
+}`;
+};
 
 const LAST_COMMIT_QUERY = `query MemoryLastCommit($owner: String!, $name: String!, $qualifiedName: String!) {
   repository(owner: $owner, name: $name) { ref(qualifiedName: $qualifiedName) { target { oid ... on Commit { committedDate messageHeadline } } } }
@@ -223,16 +237,37 @@ export class GitHubStore implements MemoryStore {
     const { head, entries } = await this.readTree(includeEvals);
     const files: StoredFile[] = [];
     const truncated: string[] = [];
-    walkTree(entries, "", files, truncated);
+    const missed: UnreadFile[] = [];
+    walkTree(entries, "", TREE_DEPTH, { files, truncated, unread: missed });
+    // GitHub's text has U+FFFD where the bytes were not UTF-8, and where the file really says so: the hash tells which.
+    for (const f of [...files]) {
+      if (!f.content.includes("\uFFFD") || (await gitBlobSha(f.content)) === f.version) continue;
+      files.splice(files.indexOf(f), 1);
+      missed.push({ path: f.path, reason: NOT_UTF8 });
+    }
     // Each truncated blob costs one or two more requests, so only re-read files the tools can use;
     // large unrelated files in the repository must not exhaust the Worker's subrequest budget.
-    for (const path of truncated.filter((p) => entryKind(p) !== null || (includeEvals && isEvalPath(p)))) {
-      const full = await this.get(path);
-      if (full) files.push(full);
+    for (const path of truncated) {
+      if (entryKind(path) === null && !(includeEvals && isEvalPath(path))) {
+        missed.push({ path, reason: TOO_LARGE });
+        continue;
+      }
+      try {
+        const full = await this.get(path);
+        if (full) files.push(full);
+        else missed.push({ path, reason: NO_CONTENT });
+      } catch (err) {
+        const reason = err instanceof MemoryError ? err.details?.reason : undefined;
+        if (typeof reason !== "string") throw err;
+        missed.push({ path, reason });
+      }
     }
-    files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const byPath = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    files.sort(byPath);
+    // The full snapshot answers "is this written anywhere?", so there every text that could not be read counts.
+    const unread = missed.filter((u) => (includeEvals && ![NOT_TEXT, SYMLINK, SUBMODULE].includes(u.reason)) || (isUsedPath(u.path) && u.reason !== TOO_DEEP)).sort(byPath);
 
-    const snap: Snapshot = { head, files };
+    const snap: Snapshot = { head, files, ...(unread.length > 0 ? { unread } : {}) };
     this.cache.set(key, snap, generation);
     return cloneSnapshot(snap);
   }
@@ -253,9 +288,10 @@ export class GitHubStore implements MemoryStore {
         throw new MemoryError("UPSTREAM_ERROR", "GitHub did not return the memory repository", { hint: ACCESS_HINT });
       }
       // No ref: the branch does not exist yet (an empty repository). The first write creates it.
-      const target = repository.ref?.target;
-      if (!target?.oid) return { head: "", entries: [] };
-      const root = target.tree?.entries ?? [];
+      if (!repository.ref) return { head: "", entries: [] };
+      const target = repository.ref.target;
+      const root = target?.tree?.entries;
+      if (!target?.oid || !Array.isArray(root)) throw incomplete("the list of files");
       if (everything) return { head: target.oid, entries: root };
       // The root list says which folders are real: a submodule or a symbolic link of that name is skipped.
       const folders = root.flatMap((entry) => {
@@ -263,10 +299,12 @@ export class GitHubStore implements MemoryStore {
         return name && entry.type === "tree" ? [{ entry, got: repository[name] }] : [];
       });
       if (folders.every(({ entry, got }) => got?.oid !== undefined && got.oid === entry.oid)) {
-        const inside = folders.map(({ entry, got }) => ({ ...entry, object: { entries: got?.entries ?? [] } }));
+        const inside = folders.map(({ entry, got }) => ({ ...entry, object: { entries: got?.entries ?? null } }));
         return { head: target.oid, entries: [...root.filter((e) => e.type !== "tree"), ...inside] };
       }
       if (read >= MAX_SNAPSHOT_READS) {
+        const empty = folders.find(({ got }) => !got?.oid);
+        if (empty) throw incomplete(`the folder ${empty.entry.name}/`);
         throw new MemoryError("UPSTREAM_ERROR", "The memory repository kept changing while it was read", {
           hint: "This is usually temporary; try again shortly.",
         });
@@ -284,20 +322,20 @@ export class GitHubStore implements MemoryStore {
     if (!res.ok) throw await this.failure(res, "read");
     const body = (await readJson(res)) as ContentsFile | ContentsFile[];
     if (Array.isArray(body) || body.type !== "file") {
-      throw new MemoryError("INVALID_PATH", `${path} is not a file`);
+      throw new MemoryError("INVALID_PATH", `${path} is not a file`, { hint: "In the memory repository it is a folder, a symbolic link or a submodule. The owner has to remove it before it can be used." });
     }
-    if (body.encoding === "base64" && typeof body.content === "string" && typeof body.sha === "string") {
-      return { path, content: base64ToUtf8(body.content), version: body.sha };
+    if (typeof body.sha !== "string") throw unreadError(path, NO_CONTENT);
+    if (body.encoding === "base64" && typeof body.content === "string") {
+      return exactFile(path, base64ToUtf8(body.content), body.sha);
     }
     // Files over 1 MB come back with encoding "none" and empty content: fetch the raw bytes.
     const raw = await this.request("GET", url, { accept: ACCEPT_RAW });
     if (raw.res.status === 404) {
       await discard(raw.res);
-      return null;
+      throw unreadError(path, NO_CONTENT);
     }
     if (!raw.res.ok) throw await this.failure(raw.res, "read");
-    const content = new TextDecoder("utf-8").decode(await raw.res.arrayBuffer());
-    return { path, content, version: await gitBlobSha(content) };
+    return exactFile(path, decode(new Uint8Array(await raw.res.arrayBuffer())), body.sha);
   }
 
   async put(path: string, content: string, expectedVersion: Version | null, info: CommitInfo): Promise<StoredFile> {
@@ -376,6 +414,7 @@ export class GitHubStore implements MemoryStore {
   async commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<CommittedFiles> {
     assertCommitPaths(changes.map((c) => c.path), info.tool);
     for (const c of changes) assertSafePath(c.path);
+    await this.assertAbsent(changes.filter((c) => c.create).map((c) => c.path), expectedHead);
     const [headline, ...rest] = commitMessage("put", subject, info).split("\n");
     const input = {
       branch: { repositoryNameWithOwner: `${this.owner}/${this.repo}`, branchName: this.branch },
@@ -401,6 +440,11 @@ export class GitHubStore implements MemoryStore {
       if (!oid) {
         throw new MemoryError("UPSTREAM_ERROR", "GitHub did not confirm the commit", { hint: "Check the memory repository's history, then retry." });
       }
+    } catch (err) {
+      // Lost on the way back, perhaps: only a refusal (4xx) says that nothing was written.
+      const status = err instanceof MemoryError ? err.details?.status : undefined;
+      if (!(err instanceof MemoryError) || err.code !== "UPSTREAM_ERROR" || (typeof status === "number" && status < 500)) throw err;
+      throw new MemoryError(err.code, err.message, { hint: err.hint, details: { ...err.details, maybe_written: true } });
     } finally {
       this.cache.clear();
     }
@@ -408,6 +452,21 @@ export class GitHubStore implements MemoryStore {
     for (const c of changes) if (c.content !== null) out.push({ path: c.path, content: c.content, version: await gitBlobSha(c.content) });
     // Not enumerable, so a caller that compares or spreads the list sees only the files.
     return Object.defineProperty(out, "commit", { value: oid, enumerable: false });
+  }
+
+  /** The commit's additions replace whatever is there, so new files are looked up first, at the head the commit is tied to. */
+  private async assertAbsent(paths: string[], head: string): Promise<void> {
+    if (paths.length === 0) return;
+    const variables = { owner: this.owner, name: this.repo, ...Object.fromEntries(paths.map((p, i) => [`p${i}`, `${head}:${p}`])) };
+    const { res } = await this.request("POST", `${this.apiBase}/graphql`, { body: { query: absentQuery(paths.length), variables } });
+    if (!res.ok) throw await this.failure(res, "read");
+    const json = (await readJson(res)) as { errors?: GqlResponse["errors"]; data?: { repository?: Record<string, { oid?: string } | null> | null } | null };
+    this.checkGraphQlErrors(res, json as GqlResponse);
+    paths.forEach((path, i) => {
+      const found = json.data?.repository?.[`p${i}`];
+      if (found === undefined) throw incomplete(`whether ${path} exists`);
+      if (found !== null) throw unreadError(path, "GitHub left it out of the memory it sent");
+    });
   }
 
   async lastCommit(): Promise<LastCommit | null> {
@@ -602,29 +661,40 @@ function rateLimited(res: Response, nowMs: number): MemoryError {
   });
 }
 
-function walkTree(
-  entries: GqlEntry[],
-  prefix: string,
-  out: StoredFile[],
-  truncated: string[],
-): void {
+function incomplete(what: string): MemoryError {
+  return new MemoryError("UPSTREAM_ERROR", `GitHub's answer left out ${what}`, { hint: "Nothing was changed. This is usually temporary; try again shortly." });
+}
+
+/** A file with the text GitHub sent, if that is all of it: an edited copy must change nothing else. */
+async function exactFile(path: string, content: string, sha: string): Promise<StoredFile> {
+  if (content.includes("\0")) throw unreadError(path, NOT_TEXT);
+  if ((await gitBlobSha(content)) !== sha) throw unreadError(path, NOT_UTF8);
+  return { path, content, version: sha };
+}
+
+/** `depth` is how many levels the query asked for: the folders on the last one come without their contents. */
+function walkTree(entries: GqlEntry[], prefix: string, depth: number, out: { files: StoredFile[]; truncated: string[]; unread: UnreadFile[] }): void {
   for (const entry of entries) {
     if (!entry || typeof entry.name !== "string" || entry.name.startsWith(".")) continue;
     const path = prefix + entry.name;
     const obj = entry.object;
-    if (!obj) continue;
     if (entry.type === "tree") {
-      if (Array.isArray(obj.entries)) walkTree(obj.entries, `${path}/`, out, truncated);
+      if (depth <= 1) {
+        out.unread.push({ path, reason: TOO_DEEP });
+        continue;
+      }
+      if (!Array.isArray(obj?.entries)) throw incomplete(`what is in the folder ${path}/`);
+      walkTree(obj.entries, `${path}/`, depth - 1, out);
       continue;
     }
-    if (entry.type !== "blob" || entry.mode === SYMLINK_MODE) continue;
-    if (obj.isBinary === true || typeof obj.oid !== "string") continue;
-    if (obj.isTruncated) {
-      truncated.push(path);
-      continue;
-    }
-    if (typeof obj.text !== "string") continue;
-    out.push({ path, content: obj.text, version: obj.oid });
+    const unread = (reason: string): unknown => out.unread.push({ path, reason });
+    if (entry.type !== "blob") unread(SUBMODULE);
+    else if (entry.mode === SYMLINK_MODE) unread(SYMLINK);
+    else if (obj?.isBinary === true) unread(NOT_TEXT);
+    else if (typeof obj?.oid !== "string") unread(NO_CONTENT);
+    else if (obj.isTruncated) out.truncated.push(path);
+    else if (typeof obj.text !== "string") unread(NO_CONTENT);
+    else out.files.push({ path, content: obj.text, version: obj.oid });
   }
 }
 
@@ -638,7 +708,7 @@ function isEvalPath(path: string): boolean {
 }
 
 function cloneSnapshot(s: Snapshot): Snapshot {
-  return { head: s.head, files: s.files.map((f) => ({ ...f })) };
+  return { head: s.head, files: s.files.map((f) => ({ ...f })), ...(s.unread ? { unread: s.unread.map((u) => ({ ...u })) } : {}) };
 }
 
 async function readJson(res: Response): Promise<unknown> {

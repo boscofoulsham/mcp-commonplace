@@ -11,7 +11,8 @@ import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { assertCommitPaths } from "../core/paths.ts";
-import { MemoryError, type CommitInfo, type CommittedFiles, type FileChange, type LastCommit, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
+import { isUsedPath, NOT_TEXT, NOT_UTF8, SYMLINK, unreadError } from "../core/unread.ts";
+import { MemoryError, type CommitInfo, type CommittedFiles, type FileChange, type LastCommit, type MemoryStore, type Snapshot, type StoredFile, type UnreadFile, type Version } from "../core/types.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
 import { gitBlobSha } from "./memory.ts";
 
@@ -34,10 +35,12 @@ export class FsStore implements MemoryStore {
 
   async snapshot(opts: { includeEvals?: boolean; fresh?: boolean } = {}): Promise<Snapshot> {
     const files: StoredFile[] = [];
-    await this.walk(this.root, "", opts.includeEvals === true, files);
+    const missed: UnreadFile[] = [];
+    await this.walk(this.root, "", opts.includeEvals === true, files, missed);
     files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     const head = await gitBlobSha(files.map((f) => `${f.path}:${f.version}`).join("\n"));
-    return { head, files };
+    const unread = missed.filter((u) => isUsedPath(u.path) || (opts.includeEvals === true && u.reason === NOT_UTF8)).sort((a, b) => (a.path < b.path ? -1 : 1));
+    return { head, files, ...(unread.length > 0 ? { unread } : {}) };
   }
 
   async get(path: string): Promise<StoredFile | null> {
@@ -105,7 +108,9 @@ export class FsStore implements MemoryStore {
       const before: Array<{ abs: string; content: string | null }> = [];
       try {
         for (const { c, abs } of targets) {
-          before.push({ abs, content: await readIfFile(abs, c.path) });
+          const content = await readIfFile(abs, c.path);
+          if (c.create && content !== null) throw new MemoryError("ALREADY_EXISTS", `${c.path} already exists`);
+          before.push({ abs, content });
           if (c.content === null) {
             await rm(abs, { force: true });
             continue;
@@ -186,21 +191,25 @@ export class FsStore implements MemoryStore {
     }
   }
 
-  private async walk(dir: string, prefix: string, includeEvals: boolean, out: StoredFile[]): Promise<void> {
+  private async walk(dir: string, prefix: string, includeEvals: boolean, out: StoredFile[], unread: UnreadFile[]): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue; // .git, dotfiles and our temp files
-      if (entry.isSymbolicLink()) continue;
       const rel = prefix + entry.name;
       if (!includeEvals && prefix === "" && entry.name === "evals") continue;
+      if (entry.isSymbolicLink()) {
+        unread.push({ path: rel, reason: SYMLINK });
+        continue;
+      }
       const abs = join(dir, entry.name);
       if (entry.isDirectory()) {
-        await this.walk(abs, `${rel}/`, includeEvals, out);
+        await this.walk(abs, `${rel}/`, includeEvals, out, unread);
       } else if (entry.isFile()) {
         const bytes = await readFile(abs);
-        if (bytes.includes(0)) continue; // Binary, as GitHub would report it.
         const content = bytes.toString("utf8");
-        out.push({ path: rel, content, version: await gitBlobSha(content) });
+        if (bytes.includes(0)) unread.push({ path: rel, reason: NOT_TEXT }); // Binary, as GitHub would report it.
+        else if (!isExact(bytes, content)) unread.push({ path: rel, reason: NOT_UTF8 });
+        else out.push({ path: rel, content, version: await gitBlobSha(content) });
       }
     }
   }
@@ -264,7 +273,16 @@ async function readIfFile(abs: string, path: string): Promise<string | null> {
   if (st === null) return null;
   if (st.isSymbolicLink()) throw invalidPath(path, "it is a symbolic link");
   if (!st.isFile()) throw invalidPath(path, "it is not a file");
-  return readFile(abs, "utf8");
+  const bytes = await readFile(abs);
+  const content = bytes.toString("utf8");
+  if (bytes.includes(0)) throw unreadError(path, NOT_TEXT);
+  if (!isExact(bytes, content)) throw unreadError(path, NOT_UTF8);
+  return content;
+}
+
+/** The text gives the same bytes back: true unless something in the file was not UTF-8. */
+function isExact(bytes: Buffer, content: string): boolean {
+  return !content.includes("\uFFFD") || Buffer.from(content, "utf8").equals(bytes);
 }
 
 async function atomicWrite(abs: string, content: string): Promise<void> {

@@ -138,7 +138,11 @@ Tidies before 26 December 2026 also folded across files. Two such copies with th
 
 ## Cost on Cloudflare
 
-Requests to GitHub: a save makes 3 (snapshot, commit, tidy log), one more while this month has no tidy log yet (last month's is read), and up to 2 more to read `keep.json` when a fact says `replaces: "none"` or a decision is open; an undo makes 3 and a tidy 6. With the vector index on, a save also updates the index for up to three of its files, at up to 11 requests a file; other files are indexed on a later search. That stays under the free plan's 50.
+If GitHub makes the commit and its answer is lost, the save and the undo look for their record and report success when it is there. When that cannot be told either, the error names the `save_id` (`details.save_id`), so `memory_undo` can still reverse the change.
+
+A new file is only created after GitHub has said, for the exact commit the change is based on, that the path does not exist.
+
+Requests to GitHub: a save makes 3 (snapshot, commit, tidy log), one more when it creates a file, one more while this month has no tidy log yet (last month's is read), and up to 2 more to read `keep.json` when a fact says `replaces: "none"` or a decision is open; an undo makes 3 and a tidy 6. With the vector index on, a save also updates the index for up to three of its files, at up to 11 requests a file; other files are indexed on a later search. That stays under the free plan's 50.
 
 A save (a dry run too), an undo and a tidy always read the memory afresh, never the snapshot of up to 30 seconds ago that search and the brief may use. So what another app has just saved or undone counts.
 

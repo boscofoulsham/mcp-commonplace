@@ -228,6 +228,21 @@ describe("self-heal", () => {
     for (const row of p.vectorize.rows.values()) expect(row.metadata.path).not.toBe("areas/a2.md");
   });
 
+  it("reconcile keeps the vectors of a file that is there but could not be read", async () => {
+    const p = parts();
+    const store = await seededStore(2);
+    await reconcile({ store, ...p.bindings }, NOW);
+    const before = [...p.vectorize.rows.keys()].sort();
+    const partly = Object.assign(Object.create(store) as typeof store, {
+      snapshot: async () => {
+        const snap = await store.snapshot();
+        return { head: "next", files: snap.files.filter((f) => f.path !== "areas/a1.md"), unread: [{ path: "areas/a1.md", reason: "it is not a text file" }] };
+      },
+    });
+    expect(await reconcile({ store: partly, ...p.bindings }, NOW)).toMatchObject({ complete: true, paths: 0 });
+    expect([...p.vectorize.rows.keys()].sort()).toEqual(before);
+  });
+
   it("worst-case cost per file: manifest read, embeds, upserts, delete, manifest write, failure record", () => {
     expect(pathSyncCost(0)).toBe(4);
     expect(pathSyncCost(1)).toBe(6);

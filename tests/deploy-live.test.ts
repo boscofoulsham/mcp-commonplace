@@ -534,11 +534,26 @@ describe("deploy:live rolls back", () => {
   });
 
   it("when the nightly cron trigger cannot be created", async () => {
-    const t = setup({ cronStatus: 403 }, { newCrons: [] });
+    const t = setup({ bindings: [...v1(), ENGINE], cronStatus: 403 }, { newCrons: [] });
     const { code, out } = await t.run();
     expect(code).toBe(1);
     expect(out).toContain("could not create the cron triggers");
     expect(t.w.active[0]?.version_id).toBe(OLD);
+  });
+
+  it("but not when only the trigger is missing and this deploy cannot be undone", async () => {
+    // What Wrangler does without the right to set triggers: it stops after the upload.
+    for (const code of [0, 1]) {
+      const t = setup({ cronStatus: 403, rollbackStatus: 400 }, { code, newCrons: [] });
+      const { code: exit, out } = await t.run();
+      expect(exit).toBe(1);
+      expect(out).toMatch(/is live, has all its settings and answers correctly\. Only the cron trigger is missing/);
+      expect(out).not.toMatch(/ROLLBACK|broken/);
+      expect(t.w.active[0]?.version_id).toBe(NEW);
+      expect(t.rolledBackAt()).toBeUndefined();
+    }
+    const broken = setup({ cronStatus: 403, rollbackStatus: 400, healthy: (v) => v !== NEW }, { code: 1, newCrons: [] });
+    expect((await broken.run()).out).toContain("ROLLBACK FAILED");
   });
 
   it("within five minutes when the new version never answers", async () => {

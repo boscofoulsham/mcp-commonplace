@@ -178,6 +178,15 @@ describe("secrets", () => {
     `The access code for the office is ${v("C49", "71B")}.`,
     `The door code for the office is ${v("48", "21#")}.`,
     `The door code for customers' parcels is with Dana, and the alarm code is ${v("90", "3312")}.`,
+    `The code for the front door is ${v("48", "21")}.`,
+    `The code to the gate at the back is ${v("48", "21#")}.`,
+    `The user's code for the building is now ${v("C48", "21")}.`,
+    `Code for the key safe: ${v("48", "21")}`,
+    `The key safe code is ${v("48", "21")}.`,
+    `The safe code is ${v("48", "21")}.`,
+    `The keypad code is ${v("48", "21")}.`,
+    `The lockbox code is ${v("48", "21")}.`,
+    `The building entrance code is ${v("C48", "21")}.`,
     // Whoever the sentence is about.
     `The customer's office door code is ${v("48", "21")}.`,
     `The door code for our customer Tideglow is ${v("48", "21#")}.`,
@@ -249,8 +258,42 @@ describe("secrets", () => {
     "The promo code is WELCOME10.",
     "WELCOME10 is the voucher code.",
     "The coupon code for new customers is 48210.",
+    "The paint code for the front door is 48210.",
+    "The order code for the safe is 48210.",
+    "The error code for the gate is 4041.",
+    "The source code for the alarm is 4821 lines long.",
+    "The code for the alarm is in alarm2024.ts.",
+    "The code for the door sensor is in TypeScript.",
+    "The code for the building was 2026-11-02.",
+    "The code for the safe mode is 48210.",
+    "The safe is 48210 grams.",
+    "The keypad has 1200 users.",
+    "The area code for the building is 01134.",
   ])("does not refuse a sentence that only talks about them: %s", (text) => {
     expect(scanPrivacy(text, topic)).toEqual([]);
+  });
+
+  it("catches a card's security code and an account number that is said to be one", () => {
+    expect(rules(`The CVV is ${v("1", "23")}.`)).toEqual(["card-check-code"]);
+    expect(rules(`CVC: ${v("12", "34")}`)).toEqual(["card-check-code"]);
+    expect(rules(`The account number is ${v("1234", "5678")}.`)).toEqual(["account-number"]);
+    expect(rules(`Sort code 12-34-56, account number: ${v("1234", "5678")}`)).toEqual(["sort-code-account"]);
+    for (const text of ["The CVV is never stored.", "CVV has 3 digits.", "The CVC team has 12 people.", "The account number is 8 digits.", "The account number is 12345678-01.", "Company 12345678 has an account number."]) expect(rules(text), text).toEqual([]);
+  });
+
+  it("does not catch these, and docs/memory-format.md says so", () => {
+    // The promise is a safety net. If one of these starts being refused, take it off the list there.
+    for (const text of [
+      `The alarm is ${v("48", "21")}.`,
+      `To open the gate, enter ${v("48", "21")}.`,
+      `The safe combination is ${v("12-34", "-56")}.`,
+      `The user's sort code is ${v("12-34", "-56")}.`,
+      `The Netflix login is dana@example.com / ${v("Tiger", "99!")}`,
+      "The user's recovery phrase is apple river stone cloud lamp tree.",
+      "The user has a peanut allergy.",
+      "The user had a heart attack in 2024.",
+      "The user's blood pressure is 140/90 mmHg.",
+    ]) expect(scanPrivacy(text, topic), text).toEqual([]);
   });
 
   it("leaves what it cannot tell from prose: a plain word, or a password with no word for it, or one set off by commas", () => {

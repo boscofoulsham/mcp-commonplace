@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { buildMemoryBrief, BRIEF_LIMITS } from "./brief/index.ts";
 import { DATA_NOTICE, MemoryError, type ToolDef } from "./types.ts";
+import { unreadWarning } from "./unread.ts";
 
 const BriefInput = z.object({
   task: z
@@ -58,7 +59,8 @@ const memoryBrief: ToolDef = {
       },
       { now: ctx.now(), ...(ctx.retrieval ? { retrieval: ctx.retrieval } : {}), ...(ctx.runs ? { runs: { store: ctx.runs, owner: ctx.actor.userId } } : {}) },
     );
-    return { text: result.brief, data: { notice: DATA_NOTICE, head: snapshot.head, ...result } };
+    const warning = unreadWarning(snapshot.unread);
+    return { text: warning ? `${result.brief}\n\n${warning}` : result.brief, data: { notice: DATA_NOTICE, head: snapshot.head, ...result, ...(warning ? { warning } : {}) } };
   },
 };
 
