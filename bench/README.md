@@ -98,17 +98,20 @@ Topic questions a memory file answers while the documents discuss the same topic
 
 The cap is what keeps topic facts visible: 0.833 with it, 0.500 without. Two topic questions (t-007, Wellway buyer feedback; t-012, Sleep Coach clinical sign-off) still lose their fact to a document.
 
-The hybrid rows need the embedding model, which this local run could not download (`--no-embed`). CI's Benchmark job has it; its log for commit 0e6940e (13 December 2026, test split) gave:
+With hybrid search, on 26 December 2026 with the v3 pipeline and all models. The v2 row is CI's log for commit 0e6940e (13 December 2026, test split):
 
-| Split | Queries | Fact recall@5 alone | With documents, capped | With documents, uncapped | Kept, capped | Kept, uncapped |
+| Pipeline, split | Queries | Fact recall@5 alone | With documents, capped | With documents, uncapped | Kept, capped | Kept, uncapped |
 | --- | --- | --- | --- | --- | --- | --- |
-| test | 81 | 0.667 | 0.722 | 0.698 | 1.083 | 1.046 |
+| v2, test | 81 | 0.667 | 0.722 | 0.698 | 1.083 | 1.046 |
+| v3, test | 81 | 0.846 | 0.852 | 0.840 | 1.007 | 0.993 |
+| v3, dev | 36 | 0.792 | 0.750 | 0.722 | 0.947 | 0.912 |
 
-Questions about a document (12): recall@5 0.000 without the documents, 0.833 with them capped, 0.917 uncapped. Missed when capped: d-010, d-012.
+| Pipeline | Document questions (12), capped | Uncapped | Topic questions (12), capped | Uncapped |
+| --- | --- | --- | --- | --- |
+| v2 | 0.833 | 0.917 | 1.000 | 0.500 |
+| v3 | 1.000 | 1.000 | 1.000 | 0.583 |
 
-Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 1.000 with them capped, 0.500 uncapped.
-
-With hybrid search, fact recall went up with the documents saved (0.667 to 0.722, four or five queries). Nothing in the documents answers those queries: their vectors take dense candidate slots, which changes how reciprocal rank fusion orders the rest. Read it as "no loss", not as a gain. The cap costs one document question with hybrid (0.917 to 0.833) and keeps every topic fact (1.000 against 0.500).
+A small rise with the documents saved is not a gain: nothing in them answers those queries. Read it as "no loss". The cap keeps every topic fact.
 
 The documents are generated from a handful of sentences per topic, varied by speaker, opener and closing phrase; real transcripts are more varied, so treat these as a regression guard, not a forecast.
 
@@ -120,7 +123,7 @@ Scores the check behind `compare_with` and `possible_updates` on the labelled pa
 
 `bench/thresholds.json` holds every number, in one place, and each check has a `kind`. A **floor** is a regression guard, set a little below the first real run: if it fails, or has no measured value, `npm run bench` exits 1 and CI goes red. A **target** is where we want the system to be, set a clear step above the first real run before checking whether anything met it (hybrid recall@5 0.75, hybrid MRR 0.70, unmarked current-at-1 0.70, unmarked leak at most 0.50, privacy recall 0.90, government-id recall 0.90, duplicate recall 0.50). The eighth, hybrid+rerank recall@5, was not: it was first set at 0.75, below the 0.802 measured in the same commit, so it was met from the start and padded the badge. A review caught it and it was raised to 0.90. A miss is reported and never fails CI. A target that did not run (for example `hybrid+rerank` when the reranker cannot load) is shown as NOT RUN and is never counted as met.
 
-`markscheme.yml` at the repo root has one case per check, in markscheme v1 format using only `contains` and `exit-code`. Each case runs `node bench/markscheme-case.ts`, which reads `bench/results/latest.json` and prints `PASS` or `FAIL` for a floor and `MET`, `MISSED` or `NOT RUN` for a target. The job runs `npm run bench -- --split test` first, then the markscheme action. The badge percentage is the share of cases that pass, so it is floors held plus targets met out of all checks: it falls if a floor regresses and rises as targets are met. The suite `threshold` is floors divided by all checks, rounded down to two decimals (19 of 27 gives 0.70), so the job passes when every floor holds even if every target is missed. A failed floor fails CI because `npm run bench` exits 1 before markscheme runs; the threshold alone guarantees this only while no target is met. A missing report or an unknown id exits 2, which markscheme scores as an error, never a pass.
+`markscheme.yml` at the repo root has one case per check, in markscheme v1 format using only `contains` and `exit-code`. Each case runs `node bench/markscheme-case.ts`, which reads `bench/results/latest.json` and prints `PASS` or `FAIL` for a floor and `MET`, `MISSED` or `NOT RUN` for a target. The job runs `npm run bench -- --split test` first, then the markscheme action. The badge percentage is the share of cases that pass, so it is floors held plus targets met out of all checks: it falls if a floor regresses and rises as targets are met. The suite `threshold` is floors divided by all checks, rounded down to two decimals (27 of 35 gives 0.77), so the job passes when every floor holds even if every target is missed. A failed floor fails CI because `npm run bench` exits 1 before markscheme runs; the threshold alone guarantees this only while no target is met. A missing report or an unknown id exits 2, which markscheme scores as an error, never a pass.
 
 ### Switching to markscheme v2
 
@@ -141,7 +144,7 @@ It prints exactly that one line on stdout (progress and errors go to stderr, err
 - `hybrid+rerank` is measured with the local int8 copy of the reranker. Workers AI's unquantised model was measured once, on the test split only, by the live check (bench/results/live-check.json); the dev split, where the decision to leave rerank off was made, was not run live.
 - Consolidation has no dev/test split of its own; its thresholds were tuned on slice A and the held-out columns report slice B.
 - The privacy cases are synthetic. A high recall here does not mean every real secret is caught.
-- The documents suite runs lexical search only, and its numbers are not in `bench/results/latest.json` or `latest.md` yet: those come from a full run with the models, which needs network access the run that added the suite did not have. CI's Benchmark job runs the suite, with its floors, on every pull request.
+- The `hybrid` targets measure the frozen v2 pipeline, so they can no longer be met by a change to search. They stay as the "before".
 
 ## Latest results
 

@@ -117,6 +117,8 @@ From `bench/results/latest.md`. "v2" rows run the v2 pipeline and the v2 embedde
 | v3 hybrid + also | 0.932 | 0.855 | 0.880 | 0.986 |
 | v3 hybrid + rerank | 0.883 | 0.802 | 0.825 | 0.892 |
 
+Updates recorded with `memory_supersede`, 25 test queries: the current line comes first for 0.920 with v3 hybrid, 0.800 with v2 hybrid, and neither shows an old one.
+
 Unmarked updates, 17 test queries:
 
 | System | Current at 1 | Current in top 5 | Stale in top 5 | Stale in top 5 without a note |
@@ -130,7 +132,17 @@ Unmarked updates, 17 test queries:
 
 What is meant to stop this is the write side: `memory_append` names the old line at the moment the agent knows the fact changed, and `key:` makes the pair certain. How often agents act on that has not been measured.
 
-Elsewhere v3 hybrid is worse than v2 hybrid on test in: alias queries (recall@5 0.875 against 1.000, MRR 0.893 against 1.000) and MRR on entity queries (0.618 against 0.733) and multi-hop queries (0.622 against 0.646). These groups have 8 or 9 queries each.
+v3 hybrid is also worse than v2 hybrid on test for alias queries (recall@5 0.875 against 1.000, MRR 0.893 against 1.000) and MRR on entity queries (0.618 against 0.733) and multi-hop queries (0.622 against 0.646). These groups have 8 or 9 queries each.
+
+### In memory_brief and with documents
+
+`memory_brief` uses this retrieval with its own weights unchanged. With the embedding model it finds 74.6% of the needed facts on the 8 dev tasks (71.5% with v2 retrieval) and 88.3% on the 6 fresh ones (85.0%); with `also`, 85.5% (84.0%) and 92.5% (92.5%). With keywords only nothing changed. See [brief.md](brief.md).
+
+With three long transcripts saved, hybrid fact recall@5 stays at 0.852 (0.846 without them), and the per-document cap now applies to every phrasing. See [bench/README.md](../bench/README.md#suite-5-documents).
+
+### Floors in CI
+
+`bench/thresholds.json` guards v3 hybrid (recall@5 0.80, MRR 0.70, nDCG@10 0.74), both `also` rows (0.89 and 0.80), and stale facts (recorded updates: no more than 0.05 leaked and 0.85 current first; unrecorded: current in the top 5 for 0.85). The reranked row has no floor, because a model that fails to download would fail CI.
 
 ## False alarms
 

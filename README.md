@@ -12,9 +12,9 @@ Claude on a personal account, Claude on a work account, Claude Code and Grok eac
 
 **Documents and files:** agents can also save long text (a Google Doc export, PDF text, a call transcript) and actual files (PDFs, images, .docx) where every other agent, on any account, can read them back. No more prep docs stranded behind a link only one account can open. See [Documents and files](#documents-and-files).
 
-## v2 against v1, measured
+## Measured against v1 and v2
 
-On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries, 474 fact lines plus one per file, written blind to the search code), 117 queries an agent would really send, split by a hash of their id into 36 dev and 81 held-out test queries; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md) (suites 1 to 4; it predates suite 5, whose numbers are in [bench/README.md](bench/README.md#suite-5-documents)); `npm run bench` reproduces them. The benchmark badge is the share of 27 checks met: 19 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
+On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries, 474 fact lines plus one per file, written blind to the search code), 117 queries an agent would really send, split by a hash of their id into 36 dev and 81 held-out test queries; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 35 checks met: 27 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet; several measure the v2 pipeline, which is kept as the "before".
 
 | Search (test split, 81 queries) | recall@5 | MRR | nDCG@10 |
 |---|---|---|---|
@@ -22,19 +22,25 @@ On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries, 
 | v2 lexical: BM25F (no model; what a Worker without the optional bindings serves) | 0.660 | 0.603 | 0.615 |
 | v2 dense: bge-small-en-v1.5 | 0.728 | 0.575 | 0.621 |
 | v2 hybrid: BM25F + dense, reciprocal rank fusion (the default once the optional bindings are added) | 0.667 | 0.626 | 0.649 |
-| v2 hybrid + rerank: bge-reranker-base over the top 20 (opt-in) | **0.802** | **0.692** | **0.726** |
+| v2 hybrid + rerank: bge-reranker-base over the top 20 (opt-in) | 0.802 | 0.692 | 0.726 |
+| v3 lexical, with other phrasings from the calling agent (`also`) | 0.846 | 0.748 | 0.786 |
+| v3 hybrid: score fusion, file description embedded with every line (the default now) | **0.846** | **0.751** | **0.784** |
+| v3 hybrid, with other phrasings from the calling agent (`also`) | **0.932** | **0.855** | **0.880** |
 
 | Facts that changed (test split) | Current value ranked first | Old value in the top 5 |
 |---|---|---|
 | v1, updates recorded with `memory_supersede` (25 queries) | 0.600 | 0.720 |
-| v2 hybrid, same queries | **0.800** | **0.000** |
+| v2 hybrid, same queries | 0.800 | **0.000** |
+| v3 hybrid, same queries | **0.920** | **0.000** |
 | v1, updates written as a plain new line (17 queries) | 0.588 | 0.882 |
 | v2 hybrid, same queries | 0.529 | 0.882 |
+| v3 hybrid, same queries | 0.412 | 0.882 |
 
-What the numbers say, including where v2 does not win:
+What the numbers say, including where the new version does not win. The test split had been looked at before v3 was built, so its v3 rows are not held out, and the `also` phrasings were written by someone who knew the memory: see [docs/retrieval-v3.md](docs/retrieval-v3.md).
 
-- **Plain hybrid barely beats BM25, and loses paraphrases.** On these 81 queries hybrid is within noise of BM25 (0.667 against 0.660 recall@5), and it finds a third fewer paraphrased answers than dense alone (0.405 against 0.608 recall@5). On the dev split the cause was clear: reciprocal rank fusion rewards a line that sits middling in both lists over one that dense ranks first. Pruning weak BM25 matches before fusion and weighting the channels did not help beyond noise on dev, so I left fusion alone rather than tune it on the test set. With 81 queries, a difference under about 0.05 is three or four queries.
-- **Stale facts are solved only when the update is recorded as one.** `memory_supersede` closes the old line, and search stops showing it unless you ask for history or for an earlier date. The 0% is that date filter doing its job, for BM25 and dense alike: the fix is in how facts are written, not in clever ranking. If an agent writes a new value as a plain line, no ranking trick reliably hides the old one: 88% of those queries still show it, and v2 is no better than v1 there (one query worse at rank 1). That is why `memory_append` now holds back a second current value for the same `key:` in a file and points the agent at `memory_supersede`, and why `consolidate` flags likely updates across files.
+- **v3 finds most paraphrases.** Recall@5 on the 37 paraphrased test queries went from 0.405 (v2 hybrid) to 0.824. The gain comes from embedding each file's description with its lines and from fusing scores instead of ranks. It is worse than v2 on alias queries (0.875 against 1.000, 8 queries).
+- **v2's plain hybrid barely beat BM25, and lost paraphrases.** On these 81 queries hybrid is within noise of BM25 (0.667 against 0.660 recall@5), and it finds a third fewer paraphrased answers than dense alone (0.405 against 0.608 recall@5). On the dev split the cause was clear: reciprocal rank fusion rewards a line that sits middling in both lists over one that dense ranks first. Pruning weak BM25 matches before fusion and weighting the channels did not help beyond noise on dev, so I left fusion alone rather than tune it on the test set. With 81 queries, a difference under about 0.05 is three or four queries.
+- **Stale facts are solved only when the update is recorded as one.** `memory_supersede` closes the old line, and search stops showing it unless you ask for history or for an earlier date. The 0% is that date filter doing its job, for BM25 and dense alike: the fix is in how facts are written, not in clever ranking. If an agent writes a new value as a plain line, no ranking trick reliably hides the old one: 88% of those queries still show it in v3 as in v2, and the current value comes first a little less often. v3 does not try to hide it. When two lines look like an old and a new value, both are shown and each names the other, for the agent to compare; that note reached 4 of the 15 old values shown. That is why `memory_append` now holds back a second current value for the same `key:` in a file and points the agent at `memory_supersede`, and why `consolidate` flags likely updates across files.
 - **Duplicate detection is weak.** Same-key conflicts are found perfectly (8 of 8), but paraphrased duplicates mostly are not (recall 0.19, precision 0.50 to 0.57). Without a model to judge meaning, a threshold cannot separate "says the same thing" from "is about the same thing". Some of the "false" pairs are arguably real duplicates the gold labels missed ("App v2 adds the redesigned onboarding..." and "App v2 scope is redesigned onboarding..."), so precision is if anything understated. Consolidation reports these and only ever edits near-exact copies.
 - **The privacy filter misses some things.** On 107 labelled lines it never refused a harmless one (precision 1.000) but caught 82% of what it should (government ids 4 of 7, personal health 7 of 10). It is a safety net, not a guarantee.
 - **Rerank wins on test, but I did not turn it on.** The cross-encoder fixes most of the paraphrase gap (0.676 recall@5 on paraphrases) and gives the best scores overall. But it was within noise on the dev split, where the decision had to be made, it hurts alias queries (MRR 0.542 against 1.000) and v1-style unrecorded updates, and it adds a model call to every search. So it is off unless you set `RERANK = "on"` on the Worker: the numbers are here for you to decide. The benchmark uses a local int8-quantised copy of the same model; the live check below ran Workers AI's own copy on the test split and got the same recall@5 (0.802) and a slightly higher MRR (0.711).
@@ -173,7 +179,7 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 |---|---|
 | `memory_list` | List files with name, description, version, updated date and line count; filter by prefix, `type` or `stale_only`. Documents and stored files are listed with their own `type` |
 | `memory_read` | Read a file with line numbers, frontmatter and version; paginated. v2: line ids and temporal metadata per fact, `as_of` marks lines that were not current on a date |
-| `memory_search` | Ranked lines across all files, saved documents and stored files' extracted text (at most 3 hits from any one document or file; `type` filters), with type, path, line, line id and version. v2: hybrid or lexical `mode`, `as_of` for what was true on a date, `include_history` for replaced lines, per-channel ranks in `structuredContent` |
+| `memory_search` | Ranked lines across all files, saved documents and stored files' extracted text (at most 3 hits from any one document or file; `type` filters), with type, path, line, line id and version. v2: hybrid or lexical `mode`, `as_of` for what was true on a date, `include_history` for replaced lines, per-channel ranks in `structuredContent`. v3: `also` for other phrasings, and similar lines name each other (`compare_with`) so the agent can compare them; nothing is hidden for its wording |
 | `memory_write` | Create a file, or overwrite one when given its current `version` |
 | `memory_append` | Add fact lines to a file (creates it if missing); no version needed. v2: a line whose `key:` already has a current value is held back with a hint to use `memory_supersede` |
 | `memory_str_replace` | Replace one exact, unique occurrence of text; needs `version` |
@@ -228,7 +234,7 @@ Memory files hold one fact per line. Some things an agent needs are not facts: t
 
 - **Documents** are text. The agent extracts it (exports the Google Doc, runs `pdftotext`, transcribes the call) and calls `memory_save_document`. The server keeps it as plain Markdown under `docs/<slug>/`, splits text over 64 KB into numbered parts, runs the privacy filter over every line, commits every part in one commit, and indexes it for search. Saving the same `source_url` again replaces the snapshot; Git keeps the old one. Live Google Docs are not synced: a document is a snapshot with a capture time.
 - **Files** are bytes, kept in a private R2 bucket with their metadata (size, SHA-256, any extracted text) in `files/<slug>.md`. A tool call cannot carry a 20 MB PDF, so `memory_request_upload` returns a signed URL that accepts exactly that file for 15 minutes, the agent PUTs it with `curl`, and `memory_complete_upload` checks it and records it. `memory_get_file` returns a 10-minute download URL. Images and scans with no extracted text are stored but flagged as not privacy-scanned, because the server cannot read them.
-- **Search stays about facts.** A transcript has hundreds of passages on the same topics as your facts, so `memory_search` returns at most 3 hits from any one document or file, and `type` narrows a search to memory, documents or files. Benchmark suite 5 measures this: with lexical search and three long documents added, fact recall@5 keeps 97% of its value (0.642 against 0.660 on the test split), 12 questions about the documents all find them, and 12 topic questions that a memory file answers find that file 0.833 of the time with the cap and 0.500 without it. With hybrid search (measured in CI), fact recall@5 does not drop (0.667 alone, 0.722 with the documents), topic questions find their file every time with the cap (0.500 without), and 10 of the 12 document questions find their document ([bench/README.md](bench/README.md#suite-5-documents)).
+- **Search stays about facts.** A transcript has hundreds of passages on the same topics as your facts, so `memory_search` returns at most 3 hits from any one document or file, and `type` narrows a search to memory, documents or files. Benchmark suite 5 measures this: with lexical search and three long documents added, fact recall@5 keeps 97% of its value (0.642 against 0.660 on the test split), 12 questions about the documents all find them, and 12 topic questions that a memory file answers find that file 0.833 of the time with the cap and 0.500 without it. With hybrid search, fact recall@5 does not drop (0.846 alone, 0.852 with the documents), topic questions find their file every time with the cap (0.583 without), and all 12 document questions find their document ([bench/README.md](bench/README.md#suite-5-documents)).
 
 Real output of [`node scripts/demo-docs.ts`](scripts/demo-docs.ts), which runs the tools against in-memory stand-ins for GitHub and R2 (versions and signed tokens left out):
 
@@ -451,7 +457,7 @@ More: [docs/architecture.md](docs/architecture.md) and the full design note, [do
 npm ci
 npm run check        # typecheck, lint and tests (the first run downloads both models, about 330 MB)
 npm run build:check  # bundles the Worker without a Cloudflare account
-npm run bench        # the five benchmark suites; see bench/README.md
+npm run bench        # the six benchmark suites; see bench/README.md
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Licence: [MIT](LICENSE).

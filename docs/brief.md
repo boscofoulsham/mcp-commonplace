@@ -110,16 +110,20 @@ node bench/brief-dev/run.ts --hybrid         # with the local embedding model
 node bench/brief-dev/run.ts --show new-starter
 ```
 
-Measured on 1 December 2026 bench time, budget 2,000 tokens. "Needed" is the mean share of needed facts found; "stale" counts outdated facts shown with nothing to say so, and after the plus sign those shown with a mark (`may be replaced by`, or `older` under Check first).
+Measured on 26 December 2026 with the v3 retrieval ([retrieval-v3.md](retrieval-v3.md)), budget 2,000 tokens. The v2 rows are the starting point: the same three files, with v2's search. "Needed" is the mean share of needed facts found; "stale" counts outdated facts shown with nothing to say so, and after the plus sign those shown with a mark (`may be replaced by`, `older` under Check first, or a `similar line` note in search).
 
 | Tasks | Start of task | Needed, keywords | Needed, hybrid | Stale (keywords / hybrid) | Mean tokens, keywords |
 |---|---|---|---|---|---|
 | 8 dev | v2: search + 3 files | 45.4% | 52.2% | 2 + 0 / 2 + 0 | 2,622 |
-| 8 dev | `memory_brief`, task only | 72.8% | 71.5% | 0 + 5 / 0 + 5 | 1,973 |
-| 8 dev | `memory_brief` with `also` | 80.3% | 84.0% | 1 + 5 / 1 + 6 | 1,982 |
+| 8 dev | v3 search + 3 files | 45.4% | 55.0% | 2 + 0 / 2 + 1 | 2,634 |
+| 8 dev | `memory_brief`, task only | 72.8% | 74.6% | 0 + 5 / 0 + 5 | 1,973 |
+| 8 dev | `memory_brief` with `also` | 80.3% | 85.5% | 1 + 5 / 1 + 6 | 1,982 |
 | 6 fresh | v2: search + 3 files | 57.5% | 65.8% | 5 + 0 / 5 + 0 | 2,653 |
-| 6 fresh | `memory_brief`, task only | 85.0% | 85.0% | 3 + 3 / 3 + 3 | 1,992 |
+| 6 fresh | v3 search + 3 files | 57.5% | 71.7% | 4 + 2 / 4 + 2 | 2,691 |
+| 6 fresh | `memory_brief`, task only | 85.0% | 88.3% | 3 + 3 / 3 + 3 | 1,992 |
 | 6 fresh | `memory_brief` with `also` | 92.5% | 92.5% | 3 + 3 / 3 + 3 | 1,991 |
+
+**What the v3 retrieval changed.** With v2's embedded text and search, the hybrid brief scored 71.5% and 84.0% on the dev tasks and 85.0% and 92.5% on the fresh ones. It is now 74.6%, 85.5%, 88.3% and 92.5%, with nothing in the brief retuned. The keyword brief did not change at all: it reads raw keyword scores, which v3 left alone. The gains are one or two facts per set. The brief reads each line as itself, so it switches off the one fold that search has and keeps its own rules for old and new values.
 
 Read these with care:
 

@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-26T16:41:09.768Z
-- Commit: a6f265a17312e83d89a6230052d7c94f694e7503 (uncommitted changes)
+- Date: 2026-12-26T17:00:28.078Z
+- Commit: f24e3f50159a54d8cdfa57288f3c9c3953ad22f9 (uncommitted changes)
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.24.0
@@ -257,30 +257,6 @@ v3-lexical+also: the stale queries have no other phrasings.
 
 v3-hybrid+also: the stale queries have no other phrasings.
 
-## Suite 5: unmarked update check
-
-Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change ("now", "raised to") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, 42 and 52 with later versions, and 36 from a review of small words ("to work", "from work"). 12 are two facts in exactly the same words, which cannot be told from an update. A noted pair stays in place in search and each line names the other, so a wrong note costs the reader a comparison and hides nothing.
-
-| Split | Updates | Noted | Missed | Lookalikes | Noted too | Precision | Recall |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| dev | 34 | 29 | 5 | 95 | 15 | 0.659 | 0.853 |
-| test | 66 | 53 | 13 | 206 | 53 | 0.500 | 0.803 |
-
-Whole corpus: 6 of 430 current lines are folded because a newer line of the same file has the same key. 0 of them are in no gold file:
-
-Lines that name a newer one to compare with: 10.
-
-- areas/finance.md#Lc4fe76ba with areas/fundraising.md#L77fda7b6
-- areas/finance.md#L979b2519 with areas/marketing.md#Lb3ac2028
-- areas/snoozly-product.md#L30bd2ca2 with areas/marketing.md#L40ee1ff3
-- people/hana-sato.md#La06c76f7 with areas/hiring.md#Lab599f4a
-- people/jonah-pike.md#L4f75219d with people/jonah-pike.md#L85d3f9b3
-- people/sam-okafor.md#Lad5345df with people/sam-okafor.md#L610f9a99
-- areas/snoozly-product.md#L308427f0 with projects/app-v2-launch/profile.md#L5bbb984e
-- topics/brand-voice.md#Lc88c9507 with topics/brand-voice.md#Lda24d32b
-- topics/expenses-policy.md#L4fa75d5e with topics/expenses-policy.md#Lad4038a4
-- topics/meeting-rituals.md#L0367a0e2 with topics/meeting-rituals.md#La6165d47
-
 ## Suite 3: privacy filter and injection hygiene
 
 | Cases | Precision | Recall | Refused correctly | Missed | Falsely refused |
@@ -312,3 +288,53 @@ Gold: 21 duplicate pairs and 8 same-key conflicts. The duplicate thresholds were
 | --- | --- | --- | --- | --- | --- | --- |
 | lexical | 0.571 | 0.190 | 0.667 | 0.182 | 1.000 | 1.000 |
 | embedding | 0.500 | 0.190 | 0.667 | 0.182 | 1.000 | 1.000 |
+
+## Suite 5: documents
+
+3 long synthetic documents (16 files) on the corpus's own topics are added to the snapshot. "Capped" is memory_search as shipped (at most 3 hits per document); "uncapped" is the same search without the cap.
+
+### Lexical (a Worker without the AI bindings)
+
+| Split | Queries | Fact recall@5 alone | With documents, capped | With documents, uncapped | Kept, capped | Kept, uncapped |
+| --- | --- | --- | --- | --- | --- | --- |
+| dev | 36 | 0.528 | 0.500 | 0.500 | 0.947 | 0.947 |
+| test | 81 | 0.660 | 0.642 | 0.642 | 0.972 | 0.972 |
+
+Questions about a document (12): recall@5 0.000 without the documents, 1.000 with them capped, 1.000 uncapped.
+
+Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 0.833 with them capped, 0.500 uncapped. Missed when capped: t-007, t-012.
+
+### Hybrid (BM25F + dense)
+
+| Split | Queries | Fact recall@5 alone | With documents, capped | With documents, uncapped | Kept, capped | Kept, uncapped |
+| --- | --- | --- | --- | --- | --- | --- |
+| dev | 36 | 0.792 | 0.750 | 0.722 | 0.947 | 0.912 |
+| test | 81 | 0.846 | 0.852 | 0.840 | 1.007 | 0.993 |
+
+Questions about a document (12): recall@5 0.000 without the documents, 1.000 with them capped, 1.000 uncapped.
+
+Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 1.000 with them capped, 0.583 uncapped.
+
+## Suite 6: similar lines
+
+Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change ("now", "raised to") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, 42 and 52 with later versions, and 36 from a review of small words ("to work", "from work"). 12 are two facts in exactly the same words, which cannot be told from an update. A noted pair stays in place in search and each line names the other, so a wrong note costs the reader a comparison and hides nothing.
+
+| Split | Updates | Noted | Missed | Lookalikes | Noted too | Precision | Recall |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| dev | 34 | 29 | 5 | 95 | 15 | 0.659 | 0.853 |
+| test | 66 | 53 | 13 | 206 | 53 | 0.500 | 0.803 |
+
+Whole corpus: 6 of 430 current lines are folded because a newer line of the same file has the same key. 0 of them are in no gold file:
+
+Lines that name a newer one to compare with: 10.
+
+- areas/finance.md#Lc4fe76ba with areas/fundraising.md#L77fda7b6
+- areas/finance.md#L979b2519 with areas/marketing.md#Lb3ac2028
+- areas/snoozly-product.md#L30bd2ca2 with areas/marketing.md#L40ee1ff3
+- people/hana-sato.md#La06c76f7 with areas/hiring.md#Lab599f4a
+- people/jonah-pike.md#L4f75219d with people/jonah-pike.md#L85d3f9b3
+- people/sam-okafor.md#Lad5345df with people/sam-okafor.md#L610f9a99
+- areas/snoozly-product.md#L308427f0 with projects/app-v2-launch/profile.md#L5bbb984e
+- topics/brand-voice.md#Lc88c9507 with topics/brand-voice.md#Lda24d32b
+- topics/expenses-policy.md#L4fa75d5e with topics/expenses-policy.md#Lad4038a4
+- topics/meeting-rituals.md#L0367a0e2 with topics/meeting-rituals.md#La6165d47
