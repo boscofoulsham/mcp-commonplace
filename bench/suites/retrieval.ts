@@ -20,8 +20,8 @@ export interface RetrievalSplitResult {
   /** Ids of queries with no gold line in the top 5, for debugging. */
   missed: string[];
   /**
-   * Ids of queries where a gold line was folded under another line as "may be outdated", so it is not a result of its
-   * own. The reader still sees it, but the check may have been wrong. Only for systems that fold.
+   * Ids of queries where a gold line was folded under a newer line with the same key, so it is not a result of its
+   * own. The reader still sees it. Only for systems that fold.
    */
   goldFolded?: string[];
 }

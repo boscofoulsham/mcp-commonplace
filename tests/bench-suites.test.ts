@@ -84,9 +84,9 @@ describe("update pairs", () => {
       pair("b", "Farid likes phone calls.", "Write to him instead.", true),
       pair("c", "The wholesale price is 14 pounds.", "The retail price is 29 pounds.", false),
     ]);
-    expect(r).toMatchObject({ updates: 2, unrelated: 1, tp: 1, fp: 0, fn: 1, precision: 1, recall: 0.5, falseAlarms: [], updatesToCheck: [], unrelatedToCheck: [], missed: ["b"] });
+    expect(r).toMatchObject({ updates: 2, unrelated: 1, tp: 1, fp: 0, fn: 1, precision: 1, recall: 0.5, falseAlarms: [], missed: ["b"] });
     const s = scorePairs([pair("d", "The podcast host is Rina.", "The podcast host is Jude.", true), pair("e", "Rina's dog is Rex.", "Rina's dog is Bella.", false)]);
-    expect(s).toMatchObject({ tp: 0, fp: 0, updatesToCheck: ["d"], unrelatedToCheck: ["e"], missed: [] });
+    expect(s).toMatchObject({ tp: 1, fp: 1, precision: 0.5, recall: 1, falseAlarms: ["e"], missed: [] });
   });
 });
 

@@ -18,8 +18,9 @@ export { applyRankingFeatures, featureMultiplier, RANKING, type RankingConfig } 
 export {
   DEFAULT_CANDIDATE_K,
   DEFAULT_RERANK_TOP_N,
-  FOLD_POOL,
   MAX_ALSO,
+  MAX_COMPARE,
+  RELATE_POOL,
   RERANK_SHARE,
   searchMemory,
   V2_PIPELINE,
@@ -27,6 +28,7 @@ export {
   type SearchMemoryOptions,
   type SearchMode,
   type SearchOutcome,
+  type SimilarLine,
 } from "./search.ts";
 export { compareAge, findUpdates, gradeUpdate, type FoundUpdates, type UpdateGrade, type UpdateLine } from "./updates.ts";
 export { mrr, ndcgAtK, recallAtK } from "./metrics.ts";

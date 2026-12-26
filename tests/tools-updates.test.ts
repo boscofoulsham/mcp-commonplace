@@ -1,4 +1,4 @@
-// memory_search with other phrasings and folded outdated lines, memory_append's possible_updates, and closing the
+// memory_search with other phrasings and similar lines that name each other, memory_append's possible_updates, and closing the
 // old line afterwards with memory_supersede. Invented data only.
 import { beforeEach, describe, expect, it } from "vitest";
 import { computeLineId, parseMemoryFile } from "../src/core/format.ts";
@@ -56,13 +56,15 @@ describe("memory_append possible_updates", () => {
         line: 8,
         current_text: OLD,
         at: "2026-03-01",
-        grade: "new_value",
+        grade: "check",
         supersede_with: { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` },
       },
     ]);
     expect(out.data?.notice).toBe(DATA_NOTICE);
-    expect(out.text).toContain(`line 1 may replace areas/shop.md:8 id:${OLD_ID}`);
-    expect(out.text).toContain("memory_supersede");
+    expect(out.text).toContain(`line 1 is similar to areas/shop.md:8 id:${OLD_ID}`);
+    expect(out.text).toContain("If the fact changed, call memory_supersede");
+    expect(out.text).toContain("If both are true, do nothing.");
+    expect(out.text).not.toMatch(/outdated|out of date/);
     expect((await facts()).map((f) => f.text)).toContain(NEW);
   });
 
@@ -77,16 +79,15 @@ describe("memory_append possible_updates", () => {
     await store.seed({ "areas/shop.md": `${SHOP}- [stated] Snoozly is stocked by Harlow Stores. <!-- by:grok at:2026-03-01 -->\n` });
     const out = await call("memory_append", { path: "areas/shop.md", lines: ["[stated] Snoozly is stocked by Penrose Chemists.", "[stated] Snoozly is now stocked by Tillow Homeware."] });
     expect(out.data?.possible_updates).toEqual([]);
-    const found = (await call("memory_search", { query: "who is Snoozly stocked by" })).data?.results as { text: string; outdated?: unknown[] }[];
+    const found = (await call("memory_search", { query: "who is Snoozly stocked by" })).data?.results as { text: string; compare_with?: unknown[] }[];
     expect(found.filter((r) => r.text.startsWith("Snoozly is"))).toHaveLength(3);
-    expect(found.some((r) => r.outdated?.length)).toBe(false);
+    expect(found.some((r) => r.compare_with)).toBe(false);
   });
 
-  it("says when both lines may be true, and stays quiet about an exception", async () => {
+  it("asks when both lines may be true, and stays quiet about an exception", async () => {
     await store.seed({ "areas/shop.md": `${SHOP}- [stated] The office manager is Tom Hale. <!-- by:grok at:2026-03-01 -->\n` });
     const out = await call("memory_append", { path: "areas/shop.md", lines: ["[stated] The office manager is Sam Roe.", "[stated] The pillow costs 24 pounds for nurses."] });
     expect(out.data?.possible_updates).toMatchObject([{ index: 0, current_text: "The office manager is Tom Hale.", grade: "check" }]);
-    expect(out.text).toContain('"The office manager is Tom Hale." (or both are true');
   });
 
   it("is empty for unrelated lines, new files and duplicates", async () => {
@@ -94,7 +95,7 @@ describe("memory_append possible_updates", () => {
     expect((await call("memory_append", { path: "areas/new.md", lines: [`[stated] ${NEW}`] })).data?.possible_updates).toEqual([]);
     const dup = await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${OLD}`] });
     expect(dup.data).toMatchObject({ appended: [], possible_updates: [] });
-    expect(dup.text).not.toContain("may replace");
+    expect(dup.text).not.toContain("similar");
   });
 });
 
@@ -108,7 +109,7 @@ describe("a value that goes back to an earlier one", () => {
   it("is saved, names the current line, and closes it", async () => {
     day = "2026-12-20";
     const out = await revert();
-    expect(out.data).toMatchObject({ skipped: [], possible_updates: [{ line_id: NEW_ID, grade: "new_value" }] });
+    expect(out.data).toMatchObject({ skipped: [], possible_updates: [{ line_id: NEW_ID, grade: "check" }] });
     await call("memory_supersede", (out.data?.possible_updates as { supersede_with: Record<string, unknown> }[])[0]!.supersede_with);
     const after = await facts();
     expect(after.filter((f) => !f.until && f.text.startsWith("The pillow ") && f.text.includes("costs") && !f.text.includes("case"))).toMatchObject([{ text: OLD, supersedes: NEW_ID }]);
@@ -218,43 +219,85 @@ describe("memory_search", () => {
     await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW}`] });
   });
 
-  it("shows the older value under the newer one, marked, in text and data", async () => {
-    const out = await call("memory_search", { query: "what does the pillow cost" });
-    const results = out.data?.results as { text: string; outdated?: Record<string, unknown>[]; line: number }[];
-    const top = results.find((r) => r.text === NEW)!;
-    expect(top.outdated).toMatchObject([{ path: "areas/shop.md", line: 8, text: OLD, line_id: OLD_ID, newer: { path: "areas/shop.md", line: top.line, line_id: NEW_ID } }]);
-    expect(results.map((r) => r.text)).not.toContain(OLD);
-    expect(results.map((r) => r.text)).toContain("The pillow case costs 9 pounds.");
-    expect(out.text).toContain(`may be outdated, newer line: areas/shop.md:${top.line} | areas/shop.md:8 [stated] ${OLD} (at 2026-03-01) id:${OLD_ID}`);
+  type Result = { path: string; text: string; line: number; line_id: string; at?: string; compare_with?: Record<string, unknown>[]; older_same_key?: Record<string, unknown>[] };
+  const search = async (query: string, more: Record<string, unknown> = {}) => {
+    const out = await call("memory_search", { query, ...more });
+    return { text: out.text, results: out.data?.results as Result[] };
+  };
+  const shop = (...lines: string[]) => store.seed({ "areas/shop.md": SHOP + lines.map((l) => `- [stated] ${l} -->\n`).join("") });
+
+  it("keeps both values as full results, each naming the other, with dates and no verdict", async () => {
+    const { text, results } = await search("what does the pillow cost");
+    const [old, now] = [OLD, NEW].map((t) => results.find((r) => r.text === t)!);
+    expect(old!.compare_with).toEqual([{ age: "newer", path: "areas/shop.md", line: now!.line, text: NEW, tag: "stated", at: TODAY, line_id: NEW_ID }]);
+    expect(now!.compare_with).toEqual([{ age: "older", path: "areas/shop.md", line: 8, text: OLD, tag: "stated", at: "2026-03-01", line_id: OLD_ID }]);
+    expect(text).toContain(`similar line, newer: areas/shop.md:${now!.line} (at ${TODAY}); compare before relying on this`);
+    expect(text).toContain("similar line, older: areas/shop.md:8 (at 2026-03-01); compare before relying on this");
+    expect(text).not.toMatch(/outdated|out of date/);
+    expect(results.some((r) => r.older_same_key)).toBe(false);
+  });
+
+  it("quotes the other line when it is not among the results", async () => {
+    const { text, results } = await search("what does the pillow cost", { limit: 1 });
+    expect(results).toHaveLength(1);
+    const other = results[0]!.text === OLD ? [NEW, NEW_ID] : [OLD, OLD_ID];
+    expect(text).toContain(`| [stated] ${other[0]} id:${other[1]}`);
+  });
+
+  it("shows when each fact became true, since that is what decides which is newer", async () => {
+    await shop("The lamp costs 20 pounds. <!-- by:grok at:2026-05-01", "The lamp costs 25 pounds. <!-- by:grok at:2026-04-01 from:2026-06-01");
+    const { text, results } = await search("lamp");
+    expect(results.find((r) => r.text.includes("20"))?.compare_with).toMatchObject([{ age: "newer", from: "2026-06-01", at: "2026-04-01" }]);
+    expect(text).toContain("similar line, newer: areas/shop.md:12 (from 2026-06-01, at 2026-04-01)");
   });
 
   it.each([
     ["how much is delivery", "Delivery costs 4 pounds.", "Delivery costs 9 pounds for express."],
     ["who manages the Harlow account", "Dana manages the Harlow account.", "Ivo manages the Penrose account."],
-  ])("keeps a rule beside its exception, and one owner beside another: %s", async (query, a, b) => {
-    await store.seed({ "areas/shop.md": `${SHOP}- [stated] ${a} <!-- by:grok at:2026-01-01 -->\n- [stated] ${b} <!-- by:grok at:2026-02-01 -->\n` });
-    const out = await call("memory_search", { query });
-    expect((out.data?.results as { text: string }[]).map((r) => r.text)).toEqual(expect.arrayContaining([a, b]));
-    expect(out.text).not.toMatch(/may be outdated|compare with/);
+  ])("says nothing about a rule beside its exception, or one owner beside another: %s", async (query, a, b) => {
+    await shop(`${a} <!-- by:grok at:2026-01-01`, `${b} <!-- by:grok at:2026-02-01`);
+    const { text, results } = await search(query);
+    expect(results.map((r) => r.text)).toEqual(expect.arrayContaining([a, b]));
+    expect(text).not.toContain("similar line");
   });
 
-  it("keeps both lines when only small words differ", async () => {
-    const [a, b] = ["The bus to work takes 20 minutes.", "The bus from work takes 35 minutes."];
-    await store.seed({ "areas/shop.md": `${SHOP}- [stated] ${a} <!-- by:grok at:2026-01-01 -->\n- [stated] ${b} <!-- by:grok at:2026-02-01 -->\n` });
-    const out = await call("memory_search", { query: "how long is the bus to work" });
-    expect((out.data?.results as { text: string }[]).map((r) => r.text)).toEqual(expect.arrayContaining([a, b]));
-    expect(out.text).not.toContain("may be outdated");
+  it("folds two current lines with one key in one file, and says that this is why", async () => {
+    await shop("The rent is 900 pounds. <!-- by:grok at:2026-01-01 key:rent", "We pay 950 pounds in rent. <!-- by:grok at:2026-02-01 key:rent");
+    const { text, results } = await search("rent");
+    expect(results.map((r) => r.text)).toEqual(["We pay 950 pounds in rent."]);
+    expect(results[0]!.older_same_key).toMatchObject([{ path: "areas/shop.md", line: 11, text: "The rent is 900 pounds.", at: "2026-01-01" }]);
+    expect(text).toContain("older line with the same key in this file: areas/shop.md:11 [stated] The rent is 900 pounds. (at 2026-01-01) id:");
   });
 
-  it("keeps a line that may still be true in its place, with the newer one to compare", async () => {
-    const [tom, sam] = ["Rina's brother is Tom.", "Rina's brother is Sam."];
-    await store.seed({ "areas/shop.md": `${SHOP}- [stated] ${tom} <!-- by:grok at:2026-01-01 -->\n- [stated] ${sam} <!-- by:grok at:2026-02-01 -->\n` });
-    const out = await call("memory_search", { query: "brother Tom" });
-    const results = out.data?.results as { text: string; compare_with?: unknown }[];
-    expect(results[0]).toMatchObject({ text: tom, compare_with: { path: "areas/shop.md", line: 12, text: sam, tag: "stated", at: "2026-02-01" } });
-    expect(results.find((r) => r.text === sam)?.compare_with).toBeUndefined();
-    expect(out.text).toContain(`compare with newer line areas/shop.md:12 | [stated] ${sam} (at 2026-02-01)`);
-    expect(out.text).toContain("or both may be true");
+  describe("one key in two files", () => {
+    const save = async (d: string, path: string, line: string) => {
+      day = d;
+      await call("memory_append", { path, lines: [line], description: "Invented notes." });
+      day = TODAY;
+    };
+
+    it.each([
+      ["birthday", "people/tomas.md", "Tomas's birthday is 4 March.", "people/greta.md", "Greta's birthday is 9 June.", "Tomas birthday"],
+      ["role", "people/tomas.md", "Tomas works at Snoozly as a designer.", "people/greta.md", "Greta works at Snoozly as a buyer.", "Tomas works at Snoozly"],
+      ["email", "people/tomas.md", "Email is tomas@example.com.", "people/greta.md", "Email is greta@example.com.", "tomas email"],
+      ["budget", "projects/alpha/overview.md", "The budget is 9,000 pounds.", "projects/beta/overview.md", "The budget is 400 pounds.", "alpha budget"],
+      ["launch-date", "projects/alpha/overview.md", "Alpha launches on 3 March 2027.", "projects/beta/overview.md", "Beta launches on 9 May 2027.", "when does Alpha launch"],
+    ])("keeps two people's or two projects' %s apart, without a note", async (key, pathA, a, pathB, b, query) => {
+      await save("2026-11-01", pathA, `[stated] ${a} <!-- key:${key} -->`);
+      await save("2026-12-01", pathB, `[stated] ${b} <!-- key:${key} -->`);
+      const { text, results } = await search(query);
+      expect(results.map((r) => r.text)).toEqual(expect.arrayContaining([a, b]));
+      expect(text).not.toMatch(/similar line|same key/);
+    });
+
+    it("asks about a dotted key, with both lines as results", async () => {
+      await save("2026-11-01", "areas/app.md", "[stated] The app ships in spring. <!-- key:app.launch -->");
+      await save("2026-12-01", "areas/plans.md", "[stated] Launch is on 3 March for the app. <!-- key:app.launch -->");
+      const { results } = await search("app launch ships");
+      const both = results.filter((r) => /ships|Launch/.test(r.text));
+      expect(both.map((r) => r.compare_with?.[0]?.age).sort()).toEqual(["newer", "older"]);
+      expect(both.some((r) => r.older_same_key)).toBe(false);
+    });
   });
 
   it("finds a differently worded line through also, and refuses too many phrasings", async () => {

@@ -49,7 +49,7 @@ Systems:
 | `dense` | v2 dense only: bge-small-en-v1.5 embeddings, cosine. |
 | `hybrid` | BM25 and dense fused with reciprocal rank fusion, k = 60. |
 | `hybrid+rerank` | `hybrid`, then the top 20 rescored by a cross-encoder: a local int8-quantised copy of `bge-reranker-base` (`src/store/index/local-rerank.ts`). Workers AI runs the same model unquantised; the live check (`scripts/live-check/run.ts`) measured it on the test split at the same recall@5 (0.802) and MRR 0.711. If the reranker cannot load, the row says why and no number is produced. |
-| `v3-lexical`, `v3-hybrid`, `v3-hybrid+rerank` | What `memory_search` runs now: score fusion, the file description in the embedded text, outdated lines folded, rerank blended. The rows above keep the v2 pipeline and the v2 embedded text, so they stay comparable. |
+| `v3-lexical`, `v3-hybrid`, `v3-hybrid+rerank` | What `memory_search` runs now: score fusion, the file description in the embedded text, similar lines naming each other, rerank blended. The rows above keep the v2 pipeline and the v2 embedded text, so they stay comparable. |
 | `v3-lexical+also`, `v3-hybrid+also` | The same with the phrasings of `also.jsonl`. |
 
 Metrics, per system, overall and per query type: recall@5, MRR and nDCG@10 with binary gains (`src/core/retrieval/metrics.ts`, the same definitions markscheme v2 uses). Each query returns its top 10; temporal queries pass `as_of`. The clock is fixed at 2026-12-01T12:00:00Z, so results do not change with the date.
@@ -65,11 +65,11 @@ Results are split by whether the update is **marked** or **unmarked**:
 
 The two groups answer different questions, so thresholds are set on them separately and they are never averaged into one headline.
 
-For the v3 systems the suite also reports how often the stale line was shown under the current one ("stale shown as outdated") and how often the current line was itself folded away, which would be a mistake. "Stale in top 5 without a note" counts old values that stand as results of their own and name no newer line to compare with.
+For the v3 systems the suite also reports how often the stale line was shown under a newer one with the same key ("stale shown under the newer line", the only case in which search folds) and how often the current line was itself folded away, which would be a mistake. "Stale in top 5 without a note" counts old values that stand as results of their own and name no newer line to compare with.
 
 ## Suite 5: unmarked update check
 
-Scores the check behind `outdated`, `compare_with` and `possible_updates` on the labelled pairs ("new value" folds a line, "to check" leaves it to the calling agent; precision and recall count "new value" only), then runs it on every current line of the corpus. Flagged pairs that no gold file names are listed for a person to judge.
+Scores the check behind `compare_with` and `possible_updates` on the labelled pairs, then runs it on every current line of the corpus. A noted pair hides nothing: both lines stay in their places and name each other, so a false alarm costs the reader a comparison. Precision is low on purpose and has no floor. Lines folded because they share a key in one file are counted apart.
 
 ## Suite 3: privacy and injection
 

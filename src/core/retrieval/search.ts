@@ -1,6 +1,6 @@
 // The v2 search pipeline (DESIGN 7.4):
 //   corpus -> prefix and temporal filter -> lexical and dense channels, for the query and any other phrasings
-//   -> score fusion -> optional rerank -> ranking features -> outdated lines folded under newer ones -> limit.
+//   -> score fusion -> optional rerank -> ranking features -> similar lines name each other -> limit.
 // Optional parts degrade to lexical search with a plain-English reason; they never throw.
 import { isoDay } from "../temporal.ts";
 import { LIMITS, type ChannelName, type RetrievalDeps, type RetrievalQuery, type ScoredDoc, type Snapshot } from "../types.ts";
@@ -14,12 +14,19 @@ import { findUpdates } from "./updates.ts";
 
 export type SearchMode = "lexical" | "dense" | "hybrid";
 
-/** A result, with any older lines that seem to give an outdated value of the same fact. */
+/** Another line that says something similar: which of the two is newer is known, whether both are true is not. */
+export interface SimilarLine {
+  /** Whether `doc` is newer or older than the result that names it. */
+  age: "newer" | "older";
+  doc: ScoredDoc["doc"];
+}
+
+/** A result, with the other lines a reader should see before relying on it. */
 export interface SearchHit extends ScoredDoc {
-  /** Best first. They matched the query too; each is shown here instead of as a result of its own. */
-  outdated?: ScoredDoc[];
-  /** A newer line that may replace this one, or may be true beside it: for the reader to judge. */
-  compareWith?: ScoredDoc["doc"];
+  /** Older current lines with the same topic key in the same file, best first. Each is shown here instead of as a result of its own. */
+  olderSameKey?: ScoredDoc[];
+  /** Lines that this one may replace or be replaced by, or may be true beside: for the reader to judge. Newest first, at most MAX_COMPARE. */
+  compareWith?: SimilarLine[];
 }
 
 export interface SearchOutcome {
@@ -38,8 +45,8 @@ export interface SearchMemoryOptions {
   also?: string[];
   /** How channels are merged: "score" (default) or v2's "rrf", which ignores `also`. */
   fusion?: "score" | "rrf";
-  /** Fold older lines that a newer one seems to replace under it (default true). */
-  foldOutdated?: boolean;
+  /** Fold older lines with the same key in the same file, and make similar lines name each other (default true). */
+  relateLines?: boolean;
   /** Share of the reranker's opinion in the order of the reranked head, 0 to 1 (default RERANK_SHARE). */
   rerankShare?: number;
   /** RRF constant k (default RRF_K). */
@@ -63,14 +70,16 @@ export const MAX_ALSO = 4;
  * split any share from 0.4 to 0.8 beat the reranker's order alone, which v2 used (docs/retrieval-v3.md).
  */
 export const RERANK_SHARE = 0.5;
-/** How far down the ranking the outdated check looks. Lines further down are not compared, to bound its CPU. */
-export const FOLD_POOL = 60;
+/** Similar lines named per result. A newest line can stand above a long row of older ones. */
+export const MAX_COMPARE = 5;
+/** How far down the ranking the check for similar lines looks. Lines further down are not compared, to bound its CPU. */
+export const RELATE_POOL = 60;
 
 /** The v2 pipeline, for the benchmark's v2 rows. The embedded text also changed: see embeddingTextV2. */
-export const V2_PIPELINE: Readonly<Pick<SearchMemoryOptions, "fusion" | "rerankShare" | "foldOutdated">> = Object.freeze({
+export const V2_PIPELINE: Readonly<Pick<SearchMemoryOptions, "fusion" | "rerankShare" | "relateLines">> = Object.freeze({
   fusion: "rrf",
   rerankShare: 1,
-  foldOutdated: false,
+  relateLines: false,
 });
 /**
  * How many fused results the reranker rescores. Measured on the benchmark's dev split (36 queries, one query is
@@ -163,7 +172,7 @@ export async function searchMemory(
   }
 
   results = applyRankingFeatures(results, { now: query.now, ...(query.asOf ? { asOf: query.asOf } : {}), ...(opts.ranking ? { ranking: opts.ranking } : {}) });
-  const hits = opts.foldOutdated === false ? results : foldOutdated(results, query.asOf ?? isoDay(query.now));
+  const hits = opts.relateLines === false ? results : relateLines(results, query.asOf ?? isoDay(query.now));
   return done(hits.slice(0, limit), channels);
 }
 
@@ -181,29 +190,30 @@ function otherPhrasings(text: string, also: string[] | undefined): string[] {
 }
 
 /**
- * Moves each line that a newer one gives a new value for under that newer line, which takes the better of their two
- * places. A line that the newer one only may replace keeps its own place and names it. Nothing is dropped: a folded line stays in the outcome, attached to the line that outdates it. Only lines
- * live on `asOf` are compared, so history asked for with includeHistory is left alone (it is already marked).
+ * Adds to each result the similar lines it should be compared with. Every line keeps its place, except an older line
+ * with the same key in the same file: that one goes under the newest, which takes the better of their two places. Only
+ * lines live on `asOf` are compared, so history asked for with includeHistory is left alone (it is already marked).
  */
-function foldOutdated(results: ScoredDoc[], asOf: string): SearchHit[] {
-  const pool = results.slice(0, FOLD_POOL);
-  const { outdated, compare } = findUpdates(pool.map((r) => r.doc).filter((d) => isVisibleAt(d, asOf)));
-  if (outdated.size === 0 && compare.size === 0) return results;
+function relateLines(results: ScoredDoc[], asOf: string): SearchHit[] {
+  const pool = results.slice(0, RELATE_POOL);
+  const { sameKey, newer, older } = findUpdates(pool.map((r) => r.doc).filter((d) => isVisibleAt(d, asOf)));
+  if (sameKey.size === 0 && newer.size === 0) return results;
   const byId = new Map(pool.map((r) => [r.doc.id, r]));
   const placed = new Map<string, SearchHit>();
   const out: SearchHit[] = [];
   for (const r of results) {
-    const newer = outdated.get(r.doc.id);
-    const id = newer?.id ?? r.doc.id;
+    const head = sameKey.get(r.doc.id);
+    const id = head?.id ?? r.doc.id;
     let hit = placed.get(id);
     if (!hit) {
-      hit = { ...(newer ? byId.get(id)! : r), score: r.score };
-      const other = compare.get(id);
-      if (other) hit.compareWith = other;
+      hit = { ...(head ? byId.get(id)! : r), score: r.score };
+      const next = newer.get(id);
+      const similar: SimilarLine[] = [...(next ? [{ age: "newer" as const, doc: next }] : []), ...(older.get(id) ?? []).map((doc) => ({ age: "older" as const, doc }))];
+      if (similar.length > 0) hit.compareWith = similar.slice(0, MAX_COMPARE);
       placed.set(id, hit);
       out.push(hit);
     }
-    if (newer) (hit.outdated ??= []).push(r);
+    if (head) (hit.olderSameKey ??= []).push(r);
   }
   return out;
 }

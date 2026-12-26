@@ -373,30 +373,44 @@ describe("searchMemory with unmarked updates", () => {
     "prices",
   );
 
-  it("folds every older value under the newest and leaves a different subject alone", async () => {
-    const out = await searchMemory(PRICES, q("pillow price"), undefined);
-    const top = out.results.find((r) => r.doc.text.includes("35"))!;
-    expect(top.outdated?.map((o) => o.doc.text).sort()).toEqual(["The pillow price is 29 pounds.", "The pillow price is 31 pounds."]);
-    expect(texts(out)).toContain("The wholesale pillow price is 14 pounds.");
-    expect(texts(out)).not.toContain("The pillow price is 29 pounds.");
-    // The newest takes the best place any of them had.
-    expect(texts(out).indexOf(top.doc.text)).toBe(0);
+  const KEYED = snapshotOf(
+    {
+      "areas/shop.md": [
+        "---\nname: shop\ndescription: Shop notes.\n---",
+        line("The pillow price is 29 pounds.", "2026-01-10", " key:pillow.price"),
+        line("The pillow price is 31 pounds.", "2026-05-10", " key:pillow.price"),
+        line("We sell pillows at 35 pounds.", "2026-09-10", " key:pillow.price"),
+        line("The wholesale pillow price is 14 pounds.", "2026-02-10"),
+      ].join("\n"),
+    },
+    "keyed",
+  );
+  const all = { ...q("pillow price"), limit: 10 };
+
+  it("leaves every line in its ranked place and only adds notes", async () => {
+    const flat = await searchMemory(PRICES, all, undefined, { relateLines: false });
+    const out = await searchMemory(PRICES, all, undefined);
+    expect(out.results.map(({ compareWith: _c, ...r }) => r)).toEqual(flat.results);
+    expect(flat.results.every((r) => r.compareWith === undefined && r.olderSameKey === undefined)).toBe(true);
+    const notes = Object.fromEntries(out.results.map((r) => [r.doc.text.match(/\d+/)![0], r.compareWith?.map((c) => `${c.age} ${c.doc.text.match(/\d+/)![0]}`)]));
+    expect(notes).toEqual({ 29: ["newer 35"], 31: ["newer 35"], 35: ["older 31", "older 29"], 14: undefined });
   });
 
-  it("never loses a line: results plus folded lines are what an unfolded search returns", async () => {
-    const flat = await searchMemory(PRICES, q("pillow price"), undefined, { foldOutdated: false });
-    const folded = await searchMemory(PRICES, q("pillow price"), undefined);
-    const all = folded.results.flatMap((r) => [r.doc.id, ...(r.outdated ?? []).map((o) => o.doc.id)]);
-    expect(all.sort()).toEqual(flat.results.map((r) => r.doc.id).sort());
-    expect(flat.results.every((r) => r.outdated === undefined)).toBe(true);
+  it("folds one key in one file under the newest, which takes the best place, and loses no line", async () => {
+    const flat = await searchMemory(KEYED, all, undefined, { relateLines: false });
+    const out = await searchMemory(KEYED, all, undefined);
+    expect(texts(flat)[0]).not.toContain("35");
+    expect(texts(out)[0]).toContain("35");
+    expect(out.results[0]!.olderSameKey?.map((o) => o.doc.text).sort()).toEqual(["The pillow price is 29 pounds.", "The pillow price is 31 pounds."]);
+    const ids = out.results.flatMap((r) => [r.doc.id, ...(r.olderSameKey ?? []).map((o) => o.doc.id)]);
+    expect(ids.sort()).toEqual(flat.results.map((r) => r.doc.id).sort());
   });
 
   it("only compares lines live on as_of", async () => {
-    const out = await searchMemory(PRICES, q("pillow price", { asOf: "2026-06-01" }), undefined);
-    const top = out.results.find((r) => r.doc.text.includes("31"))!;
-    expect(top.outdated?.map((o) => o.doc.text)).toEqual(["The pillow price is 29 pounds."]);
+    const out = await searchMemory(PRICES, { ...all, asOf: "2026-06-01" }, undefined);
+    expect(out.results.find((r) => r.doc.text.includes("31"))!.compareWith?.map((c) => c.doc.text)).toEqual(["The pillow price is 29 pounds."]);
     const history = await searchMemory(SNAP, q("launch date", { includeHistory: true }), undefined);
-    expect(history.results.every((r) => r.outdated === undefined)).toBe(true);
+    expect(history.results.every((r) => r.compareWith === undefined && r.olderSameKey === undefined)).toBe(true);
   });
 });
 

@@ -4,8 +4,7 @@ import type { RetrievalDoc } from "../src/core/types.ts";
 
 const line = (text: string, over: Partial<UpdateLine> = {}): UpdateLine => ({ text, tag: "stated", path: "areas/shop.md", fileName: "shop", ...over });
 const grade = (older: string, newer: string, a: Partial<UpdateLine> = {}, b: Partial<UpdateLine> = {}): UpdateGrade | undefined => gradeUpdate(line(older, a), line(newer, b));
-/** Whether search would fold the older line. */
-const flagged = (...args: Parameters<typeof grade>): boolean => grade(...args) === "new_value";
+const paired = (...args: Parameters<typeof grade>): boolean => grade(...args) !== undefined;
 
 let n = 0;
 function doc(text: string, at: string | undefined, over: Partial<RetrievalDoc> = {}): RetrievalDoc {
@@ -39,8 +38,8 @@ describe("gradeUpdate", () => {
     ["status", "The referral programme is live.", "The referral programme is paused."],
     ["negation", "Personal devices are allowed for work email.", "Personal devices are no longer allowed for work email."],
     ["paid as an adjective", "Sam's paid ad budget is 8,000 pounds.", "Sam's paid ad budget is 9,000 pounds."],
-  ])("pairs a new value: %s", (_kind, older, newer) => {
-    expect(flagged(older, newer)).toBe(true);
+  ])("asks about a new value, however sure the words look: %s", (_kind, older, newer) => {
+    expect(grade(older, newer)).toBe("check");
   });
 
   it.each([
@@ -72,33 +71,12 @@ describe("gradeUpdate", () => {
     expect(grade(older, newer)).toBeUndefined();
   });
 
-  it("never folds two lines that differ by one more word, wherever it stands", () => {
-    // Small words and words of change on purpose: earlier versions skipped them as saying nothing.
-    const small =
-      "a an and any as at back be by down each for from go her his if in keep less long make more most move my new no not of off on only or our out over own per run set still than that their this to too under up use used was with without yearly - / + ( ?".split(" ");
-    const pairs: [string, string][] = [
-      ["The pillow costs 29 pounds each week.", "The pillow costs 35 pounds each week."],
-      ["The bus to work takes 20 minutes.", "The bus to work takes 35 minutes."],
-      ["The rent is 900 pounds.", "The rent went up to 950 pounds."],
-      ["Pets are allowed in the office.", "Pets are not allowed in the office."],
-      ["The shop is open to visitors.", "The shop is closed to visitors."],
-    ];
-    const folded: string[] = [];
-    const put = (text: string, at: number, word: string): string => text.replace(/\.$/, "").split(" ").toSpliced(at, 0, word).join(" ");
-    for (const [older, newer] of pairs) {
-      expect(grade(older, newer)).toBe("new_value");
-      for (const word of small) {
-        for (let i = 0; i <= older.split(" ").length; i++) if (grade(put(older, i, word), newer) === "new_value") folded.push(put(older, i, word));
-        for (let i = 0; i <= newer.split(" ").length; i++) if (grade(older, put(newer, i, word)) === "new_value") folded.push(put(newer, i, word));
-      }
-    }
-    expect(folded).toEqual([]);
-  });
-
-  it("does not fold the same words in two shared files or under two headings", () => {
+  it("never folds because of wording, whatever the file or heading", () => {
     const [a, b] = ["The delivery box costs 14 pounds.", "The delivery box costs 29 pounds."];
+    expect(grade(a, b)).toBe("check");
     expect(grade(a, b, { path: "areas/wholesale.md" }, { path: "areas/retail.md" })).toBe("check");
     expect(grade(a, b, { section: "Wholesale" }, { section: "Retail" })).toBe("check");
+    expect(grade(a, b, { key: "box.price" })).toBe("check");
   });
 
   // Both may be true, or only world knowledge can tell, so the calling agent judges: never folded.
@@ -152,7 +130,7 @@ describe("gradeUpdate", () => {
   });
 
   it("pairs two values of the same exception", () => {
-    expect(grade("Delivery costs 9 pounds for express.", "Delivery costs 11 pounds for express.")).toBe("new_value");
+    expect(grade("Delivery costs 9 pounds for express.", "Delivery costs 11 pounds for express.")).toBe("check");
   });
 
   it("uses where a line is filed", () => {
@@ -160,29 +138,44 @@ describe("gradeUpdate", () => {
     const b = "Works three days a week.";
     const rina = { path: "people/rina-cole.md", fileName: "Rina Cole" };
     const jude = { path: "people/jude-amari.md", fileName: "Jude Amari" };
-    expect(flagged(a, b, rina, rina)).toBe(true);
-    expect(flagged(a, b, rina, jude)).toBe(false);
+    expect(paired(a, b, rina, rina)).toBe(true);
+    expect(paired(a, b, rina, jude)).toBe(false);
     // In another file the line must say whom it is about.
-    expect(flagged(a, "The designer works three days a week.", rina)).toBe(false);
-    expect(flagged("Rina works four days a week.", "Rina works three days a week.", rina)).toBe(true);
-    expect(flagged("The budget is 4,000 pounds.", "The budget is 9,000 pounds.", { path: "projects/podcast/profile.md", fileName: "podcast" }, { path: "projects/pillow/profile.md", fileName: "pillow" })).toBe(false);
+    expect(paired(a, "The designer works three days a week.", rina)).toBe(false);
+    expect(paired("Rina works four days a week.", "Rina works three days a week.", rina)).toBe(true);
+    expect(paired("The budget is 4,000 pounds.", "The budget is 9,000 pounds.", { path: "projects/podcast/profile.md", fileName: "podcast" }, { path: "projects/pillow/profile.md", fileName: "pillow" })).toBe(false);
   });
 
   it("does not pair short lines under different headings", () => {
-    expect(flagged("The price is 14 pounds.", "The price is 29 pounds.", { section: "Wholesale" }, { section: "Retail" })).toBe(false);
-    expect(flagged("The price is 14 pounds.", "The price is 29 pounds.", { section: "Retail" }, { section: "Retail" })).toBe(true);
+    expect(paired("The price is 14 pounds.", "The price is 29 pounds.", { section: "Wholesale" }, { section: "Retail" })).toBe(false);
+    expect(paired("The price is 14 pounds.", "The price is 29 pounds.", { section: "Retail" }, { section: "Retail" })).toBe(true);
   });
 
-  it("goes by the topic key when both lines have one", () => {
-    expect(flagged("The pillow costs 29 pounds.", "The pillow costs 35 pounds.", { key: "pillow.price" }, { key: "pillow.cost" })).toBe(false);
-    expect(flagged("Launch in spring.", "We ship on 3 March.", { key: "app.launch" }, { key: "app.launch" })).toBe(true);
+  it("folds only one key in one file, dotted or not", () => {
+    for (const key of ["app.launch", "launch"]) expect(grade("Launch in spring.", "We ship on 3 March.", { key }, { key })).toBe("same_key");
+    expect(grade("The pillow costs 29 pounds.", "The pillow costs 35 pounds.", { key: "pillow.price" }, { key: "pillow.cost" })).toBeUndefined();
+  });
+
+  it.each([
+    ["two people", "birthday", "people/tomas.md", "Tomas's birthday is 4 March.", "people/greta.md", "Greta's birthday is 9 June."],
+    ["two people, the same words", "email", "people/tomas.md", "Email is tomas@example.com.", "people/greta.md", "Email is greta@example.com."],
+    ["two projects", "budget", "projects/alpha/notes.md", "The budget is 9,000 pounds.", "projects/beta/notes.md", "The budget is 400 pounds."],
+    ["two areas", "owner", "areas/finance.md", "Rina signs off invoices.", "areas/office.md", "Jude waters the plants."],
+  ])("ignores a plain key in two files: %s", (_kind, key, pathA, a, pathB, b) => {
+    expect(grade(a, b, { key, path: pathA, fileName: "one" }, { key, path: pathB, fileName: "two" })).toBeUndefined();
+  });
+
+  it("asks about a dotted key in two files, and lets the words decide for a plain one", () => {
+    const [here, there] = [{ path: "areas/app.md" }, { path: "areas/launches.md" }];
+    expect(grade("Launch in spring.", "We ship on 3 March.", { ...here, key: "app.launch" }, { ...there, key: "app.launch" })).toBe("check");
+    expect(grade("The pillow costs 29 pounds.", "The pillow costs 35 pounds.", { ...here, key: "price" }, { ...there, key: "price" })).toBe("check");
   });
 
   it("does not compare very long lines, and stays fast on odd input", () => {
     const long = `The pillow costs 29 pounds. ${"word ".repeat(100)}`;
-    expect(flagged(long, "The pillow costs 35 pounds.")).toBe(false);
+    expect(paired(long, "The pillow costs 35 pounds.")).toBe(false);
     const start = performance.now();
-    for (const s of ["1".repeat(400), "£1,".repeat(130), "moved from ".repeat(36), "raised ".repeat(57), "9 am ".repeat(80)]) flagged(s, `${s.slice(0, 390)}x`);
+    for (const s of ["1".repeat(400), "£1,".repeat(130), "moved from ".repeat(36), "raised ".repeat(57), "9 am ".repeat(80)]) paired(s, `${s.slice(0, 390)}x`);
     expect(performance.now() - start).toBeLessThan(500);
   });
 });
@@ -204,36 +197,52 @@ describe("compareAge", () => {
 });
 
 describe("findUpdates", () => {
-  it("maps every older value to the newest one", () => {
+  const pairs = (m: Map<string, RetrievalDoc[]>) => Object.fromEntries([...m].map(([id, ds]) => [id, ds.map((d) => d.id)]));
+
+  it("makes every older value name the newest one, and the newest name them all, newest first", () => {
     const [a, b, c, other] = [
       doc("The pillow costs 29 pounds.", "2026-01-01"),
       doc("The pillow costs 31 pounds.", "2026-02-01"),
       doc("The pillow costs 35 pounds.", "2026-03-01"),
       doc("The blanket costs 60 pounds.", "2026-03-01"),
     ];
-    const { outdated: out, compare } = findUpdates([c!, a!, other!, b!]);
-    expect(compare.size).toBe(0);
-    expect([...out].map(([id, d]) => [id, d.id]).sort()).toEqual([[a!.id, c!.id], [b!.id, c!.id]].sort());
+    const { sameKey, newer, older } = findUpdates([c!, a!, other!, b!]);
+    expect(sameKey.size).toBe(0);
+    expect([...newer].map(([id, d]) => [id, d.id]).sort()).toEqual([[a!.id, c!.id], [b!.id, c!.id]].sort());
+    expect(pairs(older)).toEqual({ [c!.id]: [b!.id, a!.id] });
+  });
+
+  it("finds one key in one file even when the lines share no word or are long", () => {
+    const key = "app.launch";
+    const [a, b] = [doc(`Launch in spring. ${"More on this. ".repeat(40)}`, "2026-01-01", { key }), doc("We ship on 3 March.", "2026-02-01", { key })];
+    expect([...findUpdates([a, b]).sameKey].map(([id, d]) => [id, d.id])).toEqual([[a.id, b.id]]);
   });
 
   it("leaves out history sections, file-level docs, same-day lines, and an inferred line against a stated one", () => {
     const old = "The pillow costs 29 pounds.";
     const next = "The pillow costs 35 pounds.";
-    expect(findUpdates([doc(old, "2026-01-01", { section: "History" }), doc(next, "2026-02-01")]).outdated.size).toBe(0);
-    expect(findUpdates([doc(old, "2026-01-01", { fileLevel: true }), doc(next, "2026-02-01")]).outdated.size).toBe(0);
-    expect(findUpdates([doc(old, "2026-02-01"), doc(next, "2026-02-01")]).outdated.size).toBe(0);
-    expect(findUpdates([doc(old, "2026-01-01"), doc(next, "2026-02-01", { tag: "inferred" })]).outdated.size).toBe(0);
-    expect(findUpdates([doc(old, "2026-01-01", { tag: "inferred" }), doc(next, "2026-02-01")]).outdated.size).toBe(1);
+    const count = (a: RetrievalDoc, b: RetrievalDoc): number => {
+      const { sameKey, newer } = findUpdates([a, b]);
+      return sameKey.size + newer.size;
+    };
+    for (const key of [undefined, "pillow.price"]) {
+      expect(count(doc(old, "2026-01-01", { key, section: "History" }), doc(next, "2026-02-01", { key }))).toBe(0);
+      expect(count(doc(old, "2026-01-01", { key, fileLevel: true }), doc(next, "2026-02-01", { key }))).toBe(0);
+      expect(count(doc(old, "2026-02-01", { key }), doc(next, "2026-02-01", { key }))).toBe(0);
+      expect(count(doc(old, "2026-01-01", { key }), doc(next, "2026-02-01", { key, tag: "inferred" }))).toBe(0);
+      expect(count(doc(old, "2026-01-01", { key, tag: "inferred" }), doc(next, "2026-02-01", { key }))).toBe(1);
+    }
   });
 
-  it("names the newest line to compare with, and never one that is itself outdated", () => {
+  it("names the newest line to compare with, and never one that is itself folded", () => {
     const [tom, sam, sam2] = [
       doc("The podcast host is Tom.", "2026-01-01", { key: undefined }),
       doc("The podcast host is Sam.", "2026-02-01", { key: "podcast.host" }),
       doc("Sam Reed hosts it now.", "2026-03-01", { key: "podcast.host" }),
     ];
-    const { outdated, compare } = findUpdates([tom!, sam!, sam2!]);
-    expect([...outdated].map(([id, d]) => [id, d.id])).toEqual([[sam!.id, sam2!.id]]);
-    expect([...compare].map(([id, d]) => [id, d.id])).toEqual([[tom!.id, sam2!.id]]);
+    const { sameKey, newer, older } = findUpdates([tom!, sam!, sam2!]);
+    expect([...sameKey].map(([id, d]) => [id, d.id])).toEqual([[sam!.id, sam2!.id]]);
+    expect([...newer].map(([id, d]) => [id, d.id])).toEqual([[tom!.id, sam2!.id]]);
+    expect(pairs(older)).toEqual({ [sam2!.id]: [tom!.id] });
   });
 });

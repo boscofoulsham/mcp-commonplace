@@ -61,11 +61,22 @@ const readFact = z.looseObject({
   current: z.boolean(),
 });
 
+const lineRef = {
+  path: z.string(),
+  line: lineNumber,
+  text: z.string(),
+  tag: provenance,
+  from: isoDate.optional(),
+  at: z.string().optional(),
+  line_id: z.string(),
+};
+
 const searchResult = z.looseObject({
   path: z.string(),
   line: lineNumber,
   text: z.string(),
   tag: provenance,
+  from: isoDate.optional(),
   at: z.string().optional(),
   stale: z.boolean(),
   score: z.number(),
@@ -76,24 +87,8 @@ const searchResult = z.looseObject({
   until: isoDate.optional(),
   superseded_by: z.string().optional(),
   channels: z.record(z.string(), channelScore),
-  outdated: z
-    .array(
-      z.looseObject({
-        path: z.string(),
-        line: lineNumber,
-        text: z.string(),
-        tag: provenance,
-        at: z.string().optional(),
-        id: z.string(),
-        line_id: z.string(),
-        version: z.string(),
-        newer: z.looseObject({ path: z.string(), line: lineNumber, line_id: z.string() }),
-      }),
-    )
-    .optional(),
-  compare_with: z
-    .looseObject({ path: z.string(), line: lineNumber, text: z.string(), tag: provenance, at: z.string().optional(), line_id: z.string() })
-    .optional(),
+  older_same_key: z.array(z.looseObject({ ...lineRef, id: z.string(), version: z.string() })).optional(),
+  compare_with: z.array(z.looseObject({ age: z.enum(["newer", "older"]), ...lineRef })).optional(),
 });
 
 const supersedeHint = z.looseObject({
@@ -112,7 +107,7 @@ const possibleUpdate = z.looseObject({
   line: lineNumber,
   current_text: z.string(),
   at: z.string().optional(),
-  grade: z.enum(["new_value", "check"]),
+  grade: z.literal("check"),
   supersede_with: z.looseObject({ path: z.string(), line_id: z.string(), new_line: z.string() }),
 });
 

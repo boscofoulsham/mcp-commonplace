@@ -23,7 +23,7 @@ export interface BenchSystem {
   unavailable?: string;
   /** Ranked ids, best first, at most `k`, no repeats. */
   search(query: BenchQuery, k: number): Promise<string[]>;
-  /** For systems that fold outdated-looking lines: older id to the id it is shown under, within the top k results. */
+  /** For systems that fold older lines with the same key in the same file: older id to the id it is shown under, within the top k results. */
   folded?(query: BenchQuery, k: number): Promise<Map<string, string>>;
   /** For the same systems: a result's id to the newer line it names to compare with. */
   compared?(query: BenchQuery, k: number): Promise<Map<string, string>>;
@@ -120,8 +120,8 @@ function pipelineSystem(env: SystemEnv, name: PipelineName): BenchSystem {
     search: async (q, k) => unique((await run(q, k)).map((r) => r.doc.id)),
     ...(v3
       ? {
-          folded: async (q, k) => new Map((await run(q, k)).flatMap((r) => (r.outdated ?? []).map((o) => [o.doc.id, r.doc.id] as const))),
-          compared: async (q, k) => new Map((await run(q, k)).flatMap((r) => (r.compareWith ? [[r.doc.id, r.compareWith.id] as const] : []))),
+          folded: async (q, k) => new Map((await run(q, k)).flatMap((r) => (r.olderSameKey ?? []).map((o) => [o.doc.id, r.doc.id] as const))),
+          compared: async (q, k) => new Map((await run(q, k)).flatMap((r) => (r.compareWith ?? []).flatMap((c) => (c.age === "newer" ? [[r.doc.id, c.doc.id] as const] : [])))),
         }
       : {}),
   };

@@ -22,7 +22,7 @@ export interface StaleRow {
   currentInTop5: number | null;
   /** Share of queries with at least one stale line in the top 5, as a result of its own. */
   staleLeakRate: number | null;
-  /** Share of queries where a stale line is shown under a newer one in the top 5, marked "may be outdated". Only for systems that fold. */
+  /** Share of queries where a stale line is shown under a newer one with the same key in the top 5. Only for systems that fold. */
   staleFlaggedRate?: number | null;
   /** Share of queries with a stale line in the top 5 that does not name a newer line to compare with. */
   staleUnnotedRate?: number | null;

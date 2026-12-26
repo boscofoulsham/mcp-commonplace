@@ -28,46 +28,44 @@ Search (`src/core/retrieval/*`):
 - **The file's description is embedded with every line** and read by the reranker (`embeddingText`, `describedPassageText`), cut at 200 characters, left out when it is the "TODO" placeholder.
 - **`also`** on `memory_search`: up to 4 other phrasings from the calling agent. All are embedded in one call, each costs one more vector query. The user's own words count 1, each phrasing 0.5.
 - **Rerank blends** instead of replacing: half the reranker's score, half the fused score. Still opt-in.
-- **Outdated lines are folded, but only when the words prove it.** When two current lines are the same text, word for word, with one value changed, the newer takes the better place and the older is shown under it: `may be outdated, newer line: path:line | ...` in the text, `results[].outdated` in the data, with its id for `memory_supersede`. A folded line is not a result of its own, so `count` does not include it.
-- **Lines that may be outdated stay where they are** and name the newer one: `compare with newer line path:line | ... (it may replace this one, or both may be true)`, `results[].compare_with` in the data. The calling agent judges.
+- **Similar lines name each other.** When two current lines may be an old and a new value of one fact, both stay in their ranked places as full results. Each carries a note: `similar line, newer: path:line (at date); compare before relying on this`, or `older` on the other one. In the data it is `results[].compare_with`, a list of `{ age, path, line, text, tag, from, at, line_id }`, newest first and 5 at most. When the other line is not among the results, the note quotes it. The calling agent judges.
+- **Search never hides, folds or moves a line because of its wording.** One fold is left: two current lines with the same `key:` in the same file, which is the conflict the README documents and `memory_append` refuses to create. The newer takes the better place, the older is shown under it: `older line with the same key in this file: ...`, `results[].older_same_key`.
 
-Writing (`memory_append`): the line is saved as before. `possible_updates` names each older line of that file it replaces (`grade: "new_value"`) or may replace (`grade: "check"`), with the exact `memory_supersede` arguments in `supersede_with`. `memory_supersede` used to refuse a fact already in the file; it now reuses the plain line just saved and moves it into the chain, so closing the old line is one call and nothing is repeated. The line keeps its topic key. When several old lines piled up, each call works in turn: the first links the new line into the chain, the others only close their old line against it, so several closed lines can share one `superseded_by:` while the new line's `supersedes:` names the first (the tidy job already writes this shape). (Two old lines with different keys cannot share one successor. The second call is refused on any day; until 26 December it was refused only on the day the new line was written, and wrote the fact a second time after that.) Only the same file is checked at write time. Search checks across files.
+Writing (`memory_append`): the line is saved as before. `possible_updates` names each older line of that file that it may replace, with the exact `memory_supersede` arguments in `supersede_with`. `grade` is always `"check"`: the text says that both may be true, that the agent decides, and to do nothing if they are. `memory_supersede` used to refuse a fact already in the file; it now reuses the plain line just saved and moves it into the chain, so closing the old line is one call and nothing is repeated. The line keeps its topic key. When several old lines piled up, each call works in turn: the first links the new line into the chain, the others only close their old line against it, so several closed lines can share one `superseded_by:` while the new line's `supersedes:` names the first (the tidy job already writes this shape). (Two old lines with different keys cannot share one successor. The second call is refused on any day; until 26 December it was refused only on the day the new line was written, and wrote the fact a second time after that.) Only the same file is checked at write time. Search checks across files.
 
 A fact can go back to an earlier value: `memory_append` used to skip a line whose text matched a closed one as a duplicate, so the file kept the wrong value. Now only current and planned lines count as duplicates. The exception is the same words saved and closed on one day, which would give two lines one id: that line is still skipped, and the reply names the current line and says what to do.
 
 **After deploying**, every line's embedded text has changed, so the whole memory is embedded again. The Worker's reconcile pass does this by itself, a bounded number of lines at a time, or `npm run reindex` does it at once. Old vectors answer until their file is done. Changing a file's description now re-embeds that file.
 
-## The outdated check
+## The check for similar lines
 
-`gradeUpdate` and `findUpdates` in `src/core/retrieval/updates.ts`, and the proof for folding in `same-words.ts`. No model. It gives one of three answers.
+`gradeUpdate` and `findUpdates` in `src/core/retrieval/updates.ts`. No model.
 
-**Why it changed, twice.** Three reviews in a row found false alarms of kinds I had not thought of. After facts that add up, and then a rule and its exception, I made the default "do not fold" and wrote here that a difference nobody foresaw means no fold. That was wrong. The check still compared stemmed words after dropping small ones, so "costs 29 pounds" and "costs 12 pounds to make", or "the bus to work" and "the bus from work", looked identical: the difference was thrown away before anything could object to it. The third review folded 7 of 7 such pairs.
+| Two current lines, one clearly newer | Answer |
+|---|---|
+| Same `key:`, same file | `same_key`: search folds the older |
+| Same dotted key (`app.launch`), two files | `check` |
+| Same plain key (`birthday`, `budget`), two files | the key is ignored, the words decide |
+| Two different keys | no pair |
+| The words suggest one fact with another value | `check` |
+| Everything else | no pair |
 
-The cause each time was one comparison doing two jobs. Finding lines that may be about one thing has to be loose. Proving that they say the same has to be strict, and nothing built on the loose comparison can be. So they are now apart. The loose comparison only chooses pairs worth a `check`. Folding needs a second comparison, on the raw text, that drops nothing.
+**`check`** is a question to the calling agent, never a statement. The words suggest it when the lines share their subject and differ in one value (money, percentage, time, date, duration, count), one status, a yes or no, or a name in the same slot. Small words are skipped, so "the bus to work" and "the bus from work" pair up. They are both shown, so that costs a comparison. A rule and its exception ("4 pounds", "9 pounds for express"), lines about two people or two projects, lines that say "also", another payment or call, and prices in two currencies are left apart. These rules use word lists and will have gaps, in both directions.
 
-**`new_value`**: search folds the older line. Every word and every sign of both lines must agree, in order, but for one difference:
+Same-day lines are left alone in search, because neither is the newer. `memory_append` takes the new line as the newer one, unless its `from:` is before the old line's start. An `[inferred]` line never casts doubt on a `[stated]` one. Lines over 400 characters are compared by key only.
 
-- one value of the same kind (money, percentage, duration, count), standing right after a verb that gives one value at a time ("is", "costs", "takes", "holds"). Not after "pays" or "includes", and not a value that names a thing ("the 40 litre bag", "bus 12");
-- a clock time, only when the newer line says "now" or tells the change. Otherwise it may be the next bus;
-- a day, only when the newer line tells the change ("moved to 9 June"). Otherwise it may be the next fire drill;
-- "not" after "is", "can" and the like, or "no longer";
-- one status against another that rules it out ("open", "closed"), right after "is".
+**Why it no longer folds on wording.** Every earlier version did, and four reviews in a row found true lines that it hid:
 
-Three things may differ besides: "now" and "currently", a "The" in front, and the capital of the first word. One other shape counts: "the rent is 900" with "the rent went up to 950" or "we raised the rent from 900 to 950". The line must also say which thing it means (not "it", "her rent", "one of the lamps"), and the two lines must not stand under two headings or in two shared files.
+1. One answer, from shared words: folded facts that add up, then rules and their exceptions.
+2. Two grades, with "do not fold" as the default: still folded "costs 29 pounds" under "costs 12 pounds to make", because small words were dropped before the comparison.
+3. A second comparison, word for word, that dropped nothing: 0 false folds in 40 pairs written to break it. But two lamps described in the same words still looked like one.
+4. All of them trusted `key:` in any file. Tomas's birthday and Greta's, both `key:birthday` in their own files, became one fact, and a question about Tomas was answered with Greta.
 
-A test puts each of 61 small words and signs at every place of either line in five folding pairs: none may still fold. It found two gaps in the first version of the proof ("the rent is at 900 pounds" was taken for "is 900 pounds"), now closed.
+The failures were never the same, which is the point. A hidden true line is a wrong answer that the reader cannot see, and words alone cannot rule it out. A needless note is a moment's reading. So the code that tried to prove an update is gone, and the reader gets both lines.
 
-Two current lines with the same `key:` are always `new_value`, whatever their words; two different keys never pair.
+**What this gives up.** An old value nobody closed is again a result of its own, at whatever rank it earns. The note is only as good as the check, and it cannot see reworded updates: "Farid likes news by phone" and "Farid asked for everything in writing" need a reader who understands them.
 
-**`check`**: both lines stay in place and the older names the newer. The lines agree but for small words, or fail another point above; or the newer line has a word of change ("now", "raised to") and says something more; or only a name differs. **A name is never more than `check`**, because whether a slot holds one name ("the podcast host") or several ("her brother", "our advisor") is knowledge of the world. When both the holder and the thing differ ("Dana manages the Harlow account", "Ivo manages the Penrose account"), there is no pair.
-
-**No pair**: everything else, including a plain exception without a word of change. Lines about two people or two projects, lines that say "also", another payment or call, and prices in two currencies are left apart. These rules use word lists and will have gaps. A gap there costs a `check` note or a missed note, not a hidden line.
-
-In every case one line must be clearly newer. Same-day lines are left alone in search. `memory_append` takes the new line as the newer one, unless its `from:` is before the old line's start. An `[inferred]` line never casts doubt on a `[stated]` one.
-
-**What folding still gets wrong.** Two facts written in exactly the same words cannot be told from an update: "the lamp costs 20 pounds" and "the lamp costs 45 pounds" for two lamps, or a shelf's width and its height both written "the shelf is ... cm". I wrote 12 such pairs and 6 are folded. The older line is then not a result of its own, but it is always printed under the newer one. A repeated measurement is folded under the latest, which is usually wanted.
-
-It misses rewording on purpose. "Farid likes news by phone" and "Farid asked for everything in writing" need a reader who understands them, which is the calling agent.
+**What the one fold can still get wrong.** A file about several people that uses a plain `key:birthday` for each of them has a same-key conflict in the meaning of the README, and search folds it. `memory_append` refuses the second line, so only hand-edited or imported files can get there. Use a dotted key per person.
 
 ## Experiments (dev split, 36 queries, one query is 0.028)
 
@@ -99,15 +97,15 @@ Against what I expected:
 2. Too low. On test, `also` added more than rerank did.
 3. Gating did beat reranking everything (0.722 against 0.694), but blending beat both, and dev is too small to be sure.
 4. Wrong, and the most useful experiment. The description was the largest single gain. My guess at why: "the CTO" or "the pharmacy chain" is often in the description and not in the line.
-5. and 6. Held at first, at a price in false alarms that three reviews showed. With only proven pairs folded, both mostly fail: see the results.
+5. and 6. Held at first, at a price in false alarms that four reviews showed. 6 is given up: nothing is folded on wording. 5 holds for the note, with many needless ones.
 
 `also`, on dev, was combined three ways: best of the phrasings, plain mean, and a mean in which the user's words count double. With the described text the last did best (recall@5 0.903, MRR 0.801, against 0.875 and 0.833). With the v2 text, "best of" had done better (0.944). **I had seen the dev gold labels before writing the dev phrasings, so dev only chose the formula and says nothing about the gain.**
 
 ## Results (test split, 81 queries, 26 December 2026)
 
-From `bench/results/latest.md`, first run from an empty embedding cache. Every v2 row is the same as before. Folding fewer lines left every test recall@5 below as it was. It lowered MRR and nDCG@10 by up to 0.013 when the grades came in and by up to 0.004 more with the word for word proof, because more older lines take a place of their own.
+From `bench/results/latest.md`. "v2" rows run the v2 pipeline and the v2 embedded text, and are the "before". Giving up folds on wording moved the v3 rows by at most one query: v3 hybrid went from 0.858 to 0.846 recall@5 and MRR from 0.752 to 0.751. Older lines now take places that folded ones did not, though one query is also within the batching noise below.
 
-**These rows move with batching.** The local model is quantised, so a line's vector depends slightly on which lines are embedded with it. With the earlier check, the same code gave v3 hybrid 0.858 as the benchmark runs it, and 0.833 (MRR 0.738 and 0.754, paraphrases 0.797) with two other batchings. v2 hybrid stayed at 0.667 in all three, "v3 hybrid + also" at 0.932. Read v3 hybrid as 0.83 to 0.86.
+**These rows move with batching.** The local model is quantised, so a line's vector depends slightly on which lines are embedded with it. With the earlier check, the same code gave v3 hybrid 0.858 as the benchmark runs it, and 0.833 (MRR 0.738 and 0.754, paraphrases 0.797) with two other batchings. v2 hybrid stayed at 0.667 in all three, "v3 hybrid + also" at 0.932. Read v3 hybrid as 0.82 to 0.86.
 
 | System | recall@5 | MRR | nDCG@10 | Paraphrase recall@5 (37) |
 |---|---|---|---|---|
@@ -115,66 +113,61 @@ From `bench/results/latest.md`, first run from an empty embedding cache. Every v
 | v2 hybrid + rerank | 0.802 | 0.692 | 0.726 | 0.676 |
 | v3 lexical (no model) | 0.660 | 0.603 | 0.615 | 0.378 |
 | v3 lexical + also | 0.846 | 0.748 | 0.786 | 0.784 |
-| **v3 hybrid (default)** | **0.858** | **0.752** | **0.785** | **0.851** |
-| v3 hybrid + also | 0.932 | 0.856 | 0.880 | 0.986 |
-| v3 hybrid + rerank | 0.883 | 0.802 | 0.826 | 0.892 |
+| **v3 hybrid (default)** | **0.846** | **0.751** | **0.784** | **0.824** |
+| v3 hybrid + also | 0.932 | 0.855 | 0.880 | 0.986 |
+| v3 hybrid + rerank | 0.883 | 0.802 | 0.825 | 0.892 |
 
 Unmarked updates, 17 test queries:
 
-| System | Current at 1 | Current in top 5 | Stale in top 5 as its own result | Stale shown under the newer line |
+| System | Current at 1 | Current in top 5 | Stale in top 5 | Stale in top 5 without a note |
 |---|---|---|---|---|
-| v2 hybrid | 0.529 | 0.941 | 0.882 | none |
-| v3 lexical | 0.529 | 0.882 | 0.824 | 0.118 |
-| v3 hybrid | 0.471 | 0.941 | 0.765 | 0.118 |
-| v3 hybrid, graded check that skipped small words | 0.471 | 0.941 | 0.647 | 0.235 |
-| v3 hybrid, first check with one answer | 0.647 | 0.941 | 0.412 | 0.471 |
+| v2 hybrid | 0.529 | 0.941 | 0.882 | 0.882 (v2 has no notes) |
+| v3 lexical | 0.471 | 0.882 | 0.941 | 0.706 |
+| **v3 hybrid** | **0.412** | 0.941 | 0.882 | 0.647 |
+| v3 hybrid + rerank | 0.471 | 0.941 | 0.941 | 0.706 |
 
-**This is the price of a check that can be trusted, and it is high.** The old value is still in the top 5 for 76 percent of these queries (88 in v2, 41 with the first check), and the current line comes first less often than in v2 (8 of 17 queries against 9). In 2 of the 13 the old value carries a "compare" note; in the other 11 the reader gets no warning. **So this weak spot is mostly not fixed on the read side.** The updates with no pair are reworded ones, and no rule on words will find those safely. What is meant to stop them is the write side: `memory_append` names the old line at the moment the agent knows the fact changed, and `key:` makes the pair certain. How often agents act on that has not been measured.
+**Search does not fix this weak spot.** The old value is in the top 5 as often as in v2 (15 of 17 queries), and the current line comes first less often (7 of 17 against 9). What v3 adds is a note on 4 of the 15. In the other 11 the reader gets no warning, because the update is worded too differently. The version that folded most had 0.412 stale and 0.647 current at 1, and it hid true facts to get there.
 
-Where v3 hybrid is worse than v2 hybrid on test: alias queries (recall@5 0.875 against 1.000, MRR 0.893 against 1.000) and MRR on entity queries (0.620 against 0.733) and multi-hop queries (0.622 against 0.646). These groups have 8 or 9 queries each.
+What is meant to stop this is the write side: `memory_append` names the old line at the moment the agent knows the fact changed, and `key:` makes the pair certain. How often agents act on that has not been measured.
+
+Elsewhere v3 hybrid is worse than v2 hybrid on test in: alias queries (recall@5 0.875 against 1.000, MRR 0.893 against 1.000) and MRR on entity queries (0.618 against 0.733) and multi-hop queries (0.622 against 0.646). These groups have 8 or 9 queries each.
 
 ## False alarms
 
-Lookalikes are pairs of true lines. "Folded" hides one under the other; "to check" leaves both in place with a note.
+Lookalikes are pairs of true lines. A false alarm is a needless note on both; neither is hidden.
 
-| Labelled pairs | First check: called outdated | Now: folded | Now: to check |
-|---|---|---|---|
-| First 158 (up, no, cue): 90 lookalikes | 1 | 0 | 1 |
-| Facts that add up (add, add2): 61 lookalikes | 3 | 0 | 3 |
-| Exceptions, holders, relatives, hidden differences (exc, own, fam, dif): 32 lookalikes | **31** | 0 | 15 |
-| Written after the graded check (new): 30 lookalikes | 21 | 0 | 14 |
-| Small words, from the third review (raw): 36 lookalikes | not run | 0 | 18 |
-| Small words, written after the word for word proof (last-no): 40 lookalikes | not run | **0 on the first run** | 6 |
-| Two facts in exactly the same words (last-same): 12 lookalikes | not run | **6** | 5 |
-| All 100 updates | 84 caught | 31 | 51, and 18 missed |
+| Labelled pairs | Updates noted | Lookalikes noted |
+|---|---|---|
+| First 158 (up, no, cue) | 55 of 68 | 1 of 90 |
+| Facts that add up (add, add2) | 9 of 12 | 3 of 61 |
+| Exceptions, holders, relatives, hidden differences (exc, own, fam, dif) | 7 of 8 | 15 of 32 |
+| Written after the graded check (new) | 11 of 12 | 14 of 30 |
+| Small words, from the third review (raw) | none in the set | 18 of 36 |
+| Small words, written later (last-no) | none in the set | 6 of 40 |
+| Two facts in exactly the same words (last-same) | none in the set | 11 of 12 |
+| All 401 | 82 of 100 | 68 of 301 |
 
-The graded check that skipped small words folded 16 of the 36 "raw" pairs, 5 of the 40 "last-no" pairs, 7 of the 12 "last-same" pairs and 52 of the 100 updates. The 21 updates lost to folding all moved to `check`; none became a miss. The benchmark's precision for `new_value` falls from 1.000 to 0.810 on test because the pairs that cannot be told apart are now in the set.
+No labelled pair is folded, because none has a key.
 
 | Elsewhere | Result |
 |---|---|
-| All 430 current lines of the corpus | 10 folded, all in the gold labels (8 of them conflicts that share a `key:`, so paired by rule and not by skill); 6 to check. By my reading 1 of the 10 is a false alarm: retention "across all cohorts" (31 percent) against "for the v2 beta cohort" (36 percent), two facts with one key |
-| Marked updates with their history and keys ignored | 5 of 44 `new_value`, 13 `check`, 26 not paired (21 of 44 paired with the first check) |
-| Unmarked update pairs in the corpus | dev 3 of 6, all `check`; test 4 of 17, 2 of them `check` |
+| All 430 current lines of the corpus | 6 folded, all labelled conflicts with one dotted key in one file. 10 noted. By my reading at least 1 of the 10 is a false alarm: retention "across all cohorts" (31 percent) against "for the v2 beta cohort" (36 percent), one dotted key in two files. It used to be folded |
+| Unmarked update pairs in the corpus | dev 3 of 6 noted; test 4 of 17 |
 | Gold line of a retrieval query folded away | 0 of 117 queries, every v3 system |
 | Current line of a stale query folded away | 0 of 59 queries |
 
 ## Read these numbers with care
 
 - The test split was looked at in v2, and the README quoted its weak spots, which chose this work. It is not held out.
-- I wrote the labelled pairs and the check, all 401 pairs but the 36 from the third review, and changed the check after seeing each set but the last. Only first runs say anything about new wording: 0 of 45 lookalikes (first version, test half), 10 of 26 (facts that add up), 31 of 32 (the first check on pairs aimed at its weak point), 3 of 30 (the graded check), 16 of 36 (the graded check on small words) and 0 of 40 (the word for word proof on small words). A low rate has been flattering before, because I had not thought of the kinds that came later. What is different now is that a missing word in a list makes the proof fail instead of pass. The exceptions are the short lists of what may differ, and lines in the same words.
+- I wrote the labelled pairs and the check, all 401 pairs but the 36 from the third review, and changed the check after seeing most sets. Only first runs say anything about new wording, and a low rate has been flattering every time, because I had not thought of the kinds that came later.
 - The corpus run was used to fix the check twice, so its counts are not held out.
 - The test phrasings for `also` were written from the query text, without the test labels. But I knew the file names, the dev labels and the README, and some phrasings use names learnt there. Treat the "+also" rows as what an agent that already knows the memory gets, not a new one.
-- The verb list for `new_value` is short on purpose. A missing verb costs a fold, never a false one.
 - "The app is now written in Kotlin" does not pair with "the app is written in Swift": "now" may add a second one. "Our accountant is Dana" after "our accountant is Ivo" does not pair either: one shared word is too little.
-- `possible_updates` with `grade: "check"` is often wrong by design. Its text says that both lines may be true and to close the old line only if the fact changed.
+- `possible_updates` is often wrong by design. Its text says that both lines may be true and to close the old line only if the fact changed.
 - The description gain needs descriptions that say what a file is about. Files with the "TODO" placeholder get none of it.
 - The reranked rows use the local int8 copy of the model. None of the v3 rows has been run on Cloudflare.
 
 ## CPU
-
-**The word for word proof adds no cost that shows.** Four runs before (commit 6bee3b8) and four after, taking turns, on a busy machine: first after a write 74.6, 73.7, 74.7, 50.5, then 69.3, 73.4, 63.4, 47.7; cached 1.4, 1.5, 1.6, 1.1, then 1.3, 1.2, 0.8, 0.9; hybrid cached 1.9, 1.7, 1.7, 1.2, then 1.8, 1.7, 1.1, 1.2; append 3.8, 3.7, 3.4, 2.3, then 3.6, 3.2, 2.2, 2.1. The unchanged `memory_write` took 25.2, 30.0, 31.4, 18.9, then 29.8, 28.7, 25.0, 18.8. Compare within this set only: the machine was slower than for the figures below.
-
-The graded check costs about the same as the one before it. Same script, one run before and two after: first after a write 47.3, then 49.2 and 52.0; cached 0.8, then 0.8 and 1.0; hybrid cached 1.2, then 1.1 and 1.5; append 2.2, then 2.1 and 2.2.
 
 `node scripts/cpu-search.ts 60`, Node 22 on a shared, busy 4-core machine, medians in ms of CPU time, one figure per run. "Before" is commit 4155ed9 with the same script. The hybrid rows stub the models and the vector index, which run outside the Worker.
 
@@ -188,4 +181,4 @@ The graded check costs about the same as the one before it. Same script, one run
 | `memory_append` of one line | 1.3, 1.4 | 2.1, 2.3 |
 | `memory_write` of 61 KB (not changed) | 17.6, 18.5, 19.1, 20.5, 21.0 | 26.9, 20.6, 19.7, 21.8, 20.6 |
 
-A cached search or an append costs up to about 1 ms more. The first search after a write may cost a few ms more; the unchanged `memory_write` moved as much between runs, so this machine cannot say. That first search was far over the free plan's 10 ms before and still is. None of this was measured on Workers, where v2's cached searches took 4.1 ms (lexical) and 5.2 ms (hybrid), several times the Node figure, so the added cost may be larger there too. The outdated check looks at the first 60 results only and analyses each line once per snapshot.
+A cached search or an append costs up to about 1 ms more. The first search after a write may cost a few ms more; the unchanged `memory_write` moved as much between runs, so this machine cannot say. That first search was far over the free plan's 10 ms before and still is. None of this was measured on Workers, where v2's cached searches took 4.1 ms (lexical) and 5.2 ms (hybrid), several times the Node figure, so the added cost may be larger there too. The check for similar lines looks at the first 60 results only and analyses each line once per snapshot. The figures were taken with an earlier version of the check, which did the same comparison and a little more.

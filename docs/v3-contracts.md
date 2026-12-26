@@ -43,6 +43,22 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 - `GET /api/runs?status=&open_only=&repo=&parent_id=&limit=` returns `{ runs: Run[] }`, newest `updated_at` first.
 - `GET /api/runs/:id` returns `{ run: Run, events: Event[] }`, oldest event first; 404 `{ error, message }`.
 
+## B. Similar lines in search and append
+
+Search never hides, folds or moves a line because of its wording. A guess about age is a question to the calling agent, never a verdict.
+
+```text
+memory_search   results[].compare_with:   [{ age: newer | older, path, line, text, tag, from?, at?, line_id }]
+                results[].older_same_key: [{ path, line, text, tag, from?, at?, id, line_id, version }]
+memory_append   possible_updates: [{ index, new_line_id, line_id, path, line, current_text, at?, grade: "check",
+                                     supersede_with: { path, line_id, new_line } }]
+```
+
+- `compare_with`: both lines are results in their own ranked places and each names the other, newest first, 5 at most. One may replace the other, or both may be true.
+- `older_same_key`: the only fold. Two current lines of one file share a topic key, and the older is shown under the newer instead of as a result.
+- The same key in two files is ignored, unless it is dotted (`app.launch`). Then it is a `compare_with`.
+- `possible_updates`: the new line is saved in any case. The agent closes the old one with `supersede_with` only if the fact changed.
+
 ## C. Context brief
 
 `memory_brief { task, max_tokens }` returns what an agent needs to start the task. Optional extra inputs: `also` (other phrasings of the task from the calling agent), `repo`, `project`.

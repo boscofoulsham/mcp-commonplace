@@ -61,7 +61,7 @@ function retrievalSection(res: RetrievalResult, splits: Split[]): string {
     const folding = res.systems.filter((s) => s.splits[split]?.goldFolded !== undefined);
     if (folding.length > 0) {
       const text = folding.map((s) => `${s.system} ${s.splits[split]!.goldFolded!.length}`).join(", ");
-      out.push(`Queries where a gold line was folded under another as possibly outdated: ${text}.`, "");
+      out.push(`Queries where a gold line was folded under a newer line with the same key: ${text}.`, "");
     }
 
     const types = [...new Set(res.systems.flatMap((s) => Object.keys(s.splits[split]?.byType ?? {})))].sort();
@@ -103,7 +103,7 @@ function staleSection(res: StaleResult, splits: Split[]): string {
         rows.push(r ? [s.system, g, ...staleRow(r)] : [s.system, g, "n/a", "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"]);
       }
     }
-    out.push(table(["System", "Group", "Queries", "Current at 1", "Current in top 5", "Stale in top 5", "Stale shown as outdated", "Stale in top 5 without a note", "Current wrongly folded"], rows), "");
+    out.push(table(["System", "Group", "Queries", "Current at 1", "Current in top 5", "Stale in top 5", "Stale shown under the newer line", "Stale in top 5 without a note", "Current wrongly folded"], rows), "");
     for (const s of res.systems) if (s.unavailable) out.push(`${s.system}: ${s.unavailable}.`, "");
   }
   return out.join("\n");
@@ -114,23 +114,23 @@ function updatesSection(u: UpdatesResult, splits: Split[]): string {
   return [
     "## Suite 5: unmarked update check",
     "",
-    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, 42 after the check got its two grades, 36 from a review of small words (\"to work\", \"from work\"), and 52 after the check compared every word, 12 of which are two facts in exactly the same words and cannot be told apart. \"New value\" folds the older line in search; \"to check\" leaves both lines in place and lets the calling agent judge.",
+    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, 42 and 52 with later versions, and 36 from a review of small words (\"to work\", \"from work\"). 12 are two facts in exactly the same words, which cannot be told from an update. A noted pair stays in place in search and each line names the other, so a wrong note costs the reader a comparison and hides nothing.",
     "",
     table(
-      ["Split", "Updates", "New value", "To check", "Missed", "Lookalikes", "Wrongly new value", "To check", "Precision", "Recall"],
+      ["Split", "Updates", "Noted", "Missed", "Lookalikes", "Noted too", "Precision", "Recall"],
       splits.flatMap((s) => {
         const r = u.splits[s];
-        return r ? [[s, String(r.updates), String(r.tp), String(r.updatesToCheck.length), String(r.missed.length), String(r.unrelated), String(r.fp), String(r.unrelatedToCheck.length), fmt(r.precision), fmt(r.recall)]] : [];
+        return r ? [[s, String(r.updates), String(r.tp), String(r.missed.length), String(r.unrelated), String(r.fp), fmt(r.precision), fmt(r.recall)]] : [];
       }),
     ),
     "",
-    `Whole corpus: ${c.flagged} of ${c.currentLines} current lines flagged as possibly outdated, ${c.known} of them in the gold labels. The other ${c.unlabelled.length} need a person to judge (docs/retrieval-v3.md):`,
+    `Whole corpus: ${c.folded} of ${c.currentLines} current lines are folded because a newer line of the same file has the same key. ${c.foldedUnlabelled.length} of them are in no gold file:`,
     "",
-    ...c.unlabelled.map((p) => `- ${p.older} under ${p.newer}`),
+    ...c.foldedUnlabelled.map((p) => `- ${p.older} under ${p.newer}`),
     "",
-    `Lines that name a newer one to compare with: ${c.toCheck.length}.`,
+    `Lines that name a newer one to compare with: ${c.noted.length}.`,
     "",
-    ...c.toCheck.map((p) => `- ${p.older} with ${p.newer}`),
+    ...c.noted.map((p) => `- ${p.older} with ${p.newer}`),
     "",
   ].join("\n");
 }
