@@ -3,18 +3,34 @@
 One call that gives an agent what it needs to start a task. It replaces "search, then read three files in full" as the first step in every app. The contract is section C of [v3-contracts.md](v3-contracts.md); the code is `src/core/brief/` and `src/core/brief-tool.ts`.
 
 ```text
-memory_brief { task, also?, max_tokens?, repo?, project? }
+memory_brief { task, also?, max_tokens?, repo?, project?, data? }
 ```
 
 On Cloudflare the tool is offered only when the memory object does the work, because on a large memory it needs far more CPU than a Workers Free request may use ([architecture.md](architecture.md#where-the-work-runs)). Local servers always offer it.
 
 - `task`: what the user asked for, in their words, up to 10,000 characters.
 - `also`: up to 5 other ways to say it, written by the calling agent. This is where a language model helps, and the server never needs one. It is the input that makes the most difference on a vague task (see the numbers).
-- `max_tokens`: 300 to 12,000, default 2,000. `tokens` in the result is characters / 4, rounded up, and never exceeds it.
+- `max_tokens`: 300 to 12,000, default 2,000. `tokens` in the result never exceeds it: see [what a model receives](#what-a-model-receives).
 - `repo`: puts the open runs for that repository first.
 - `project`: brings in that project's files and rules. It matches the project's folder, or the name or an alias in its `profile.md`, `index.md` or `overview.md`. A name that only contains one of these ("Linden website") also works, and a note says which project was used. When it fits no project, or several, a note says so and no project's rules are taken from it.
+- `data`: for programs. `true` also returns every line as data.
 
-The text result is complete. Every fact ends with `[path:line "heading", line id, how it is known and when]`, with "may be replaced by <path:line>" when a newer line looks like a newer value, and a `*` when the line is past its review date. The brief gives today's date once, at the top. `structuredContent` holds the same facts as data, with `why` for each one.
+Every fact ends with `[path:line "heading", line id, how it is known and when]`, with "may be replaced by <path:line>" when a newer line looks like a newer value, and a `*` when the line is past its review date. The brief gives today's date once, at the top.
+
+## What a model receives
+
+Apps differ. Some give their model only the text block of a tool result, some only `structuredContent`, some both. So each form is complete and holds everything once: the text block is the brief, and `structuredContent` is the same brief in `brief` with a few short fields around it. The lists (`sections`, `left_out` and the others) are there, but empty unless the caller passes `data: true`, and a sentence in `data` says so.
+
+`tokens` is the size of the default `structuredContent` as JSON, characters / 4, rounded up. That is the larger of the two forms, so `max_tokens` bounds either. An app that shows both forms uses about two copies, and the server cannot know that it does. Mean sizes over the 26 cases of `bench/brief-dev/problems.ts` that use the default budget of 2,000:
+
+| The app shows its model | Before | Now |
+|---|---|---|
+| Reported in `tokens` | 1,775 | 1,868 |
+| Only the text block | 1,774 | 1,772 |
+| Only `structuredContent` | 4,414 | 1,868 |
+| Both | 6,188 | 3,640 |
+
+Leaving out `structuredContent` would make it one copy everywhere. It was not done because apps that read only `structuredContent` would get nothing, and apps that check it against the published output schema would report an error.
 
 ## What is in a brief
 
@@ -22,10 +38,13 @@ The text result is complete. Every fact ends with `[path:line "heading", line id
 |---|---|
 | Check first | Two or more current values recorded under one dotted key in one file, newest first |
 | Open runs | One line each: this repository first, then runs waiting for the user |
-| Rules the user has set | Lines worded as rules (must, never, always, ask Alex before) in `preferences.md`, and in `profile.md` and lessons files when the user stated them; stated rules in any other file that address agents. Wording only decides what goes first: see the next section |
-| Main file (one or two) | All current facts of the best-matching files, best first, as far as the budget goes |
+| Rules the user has set | Lines of the root `preferences.md` and `profile.md` worded as rules (must, never, always, ask Alex before) |
+| Preferences | The other lines the user stated in the root `preferences.md` |
+| Rules from other files | Rules in project preferences, lessons files, and stated rules in any other file that address agents |
+| Latest in the log of this work | The newest lines of the log that belongs to the task, newest first: see [logs](#logs) |
+| Main file (one or two) | All current facts of the best-matching files, best first, as far as the budget goes. A log goes newest first |
 | Related facts | Matching lines in other files, and people or projects named in the facts found |
-| Preferences, About the user, Lessons | Best fit with the task first, then every other line the user stated, as far as the budget goes |
+| About the user, Lessons | Best fit with the task first, then every other line the user stated, as far as the budget goes |
 | Documents and files to read | Saved documents and stored files that match the task, 5 at most (`to_read` in the data). Only the title, description and the place to open: see below |
 | Left out | What did not fit, by file and line, so the agent can read more |
 
@@ -33,11 +52,11 @@ The text result is complete. Every fact ends with `[path:line "heading", line id
 
 ## Rules are never dropped silently
 
-The promise covers the guidance files: `preferences.md`, `profile.md`, lessons files, and the preferences and lessons of each project. **Every current line of these is shown, named in `left_out`, or counted in a note, whatever it says, whoever recorded it and however low it scored.** The entry reads "5 standing lines did not fit, any may be a rule: read before acting", or "not shown, weak match for the task" when space was not the reason, and the calling agent decides whether one is.
+The promise covers the guidance files: `preferences.md`, `profile.md`, lessons files, and the preferences and lessons of each project. **Every current line of these is shown, named in `left_out`, or counted in a note, whatever it says, whoever recorded it and however low it scored.** The text reads "Standing lines, not shown: read before acting: preferences.md:8,15; profile.md:10-12", and the calling agent decides whether one is a rule.
 
 The brief does not depend on recognising a rule, because it cannot. Earlier versions did: a line that matched a list of rule words was protected, and any other line could vanish. Each review found more wordings the list missed ("Get Alex's approval before", "The Hull supplier is off limits"), and there will always be more. The word list is still there, but a miss now costs a line its place in the order and nothing else.
 
-A rule kept anywhere else, such as "Never phone the Leeds office" in `areas/office.md`, is not covered. It is shown first when it speaks of agents or assistants, and otherwise it is found like any other fact. Keep rules in `preferences.md`.
+A rule kept anywhere else, such as "Never phone the Leeds office" in `areas/office.md`, is not covered. It is shown under "Rules from other files" when it speaks of agents or assistants, and otherwise it is found like any other fact. Keep rules in `preferences.md`.
 
 Every standing rule counts as current until the user closes it. "Ask Alex before spending over £2,000 on ads" does not end "Ask Alex before spending over £500", so neither line is marked, however alike they look. Only the older of two values under one dotted key in one file steps back. Lessons and preferences of projects the task is not about are named last and counted first.
 
@@ -64,7 +83,15 @@ Everything is deterministic: the same memory, input and day give the same brief.
 2. **Second round.** The words of the four best lines are searched as well: "updates lead with ARR and burn" leads to both numbers.
 3. **Files.** A file scores for being named in the task (file name, alias, project; a name many files mention counts for less), for its best lines and for its description. The best two that fit well are given whole when there is room.
 4. **One hop.** People, projects and areas named in the best facts bring in their three most useful lines.
-5. **Packing.** Lines are taken by value until the budget is full. A fact is shown whole or not at all.
+5. **Packing.** Each part has a share of the budget, and lines are taken by value until it is full. A fact is shown whole or not at all. The order is:
+   1. Values that disagree, up to 22%.
+   2. **The user's own lines** from the root `preferences.md` and rules from `profile.md`, up to 40%, whatever words they use. Those that match the task go first, then short ones, because ten short rules help more than one long one. A line of the user's that matches the task and names a memory file ("write as topics/voice.md says") brings in that file's lines too.
+   3. Rules from other files, up to 6%.
+   4. The newest lines of the log, up to 22%.
+   5. Open runs and documents, up to 12% each, then facts.
+   6. What room is left goes to lines that fit in it, best first.
+
+   A line of more than 300 characters that takes over a tenth of the budget has to match better to get in. At a very small budget the best rule and the best fact are the last lines to go, so 300 tokens still give one of each unless neither fits.
 
 The weights are in `WEIGHTS` in `gather.ts`.
 
@@ -85,7 +112,21 @@ The newer line is ranked no lower than the line it may replace, so that both are
 
 The guess is often wrong: "valued at £4m in the seed round" and "raised £900k in the seed round" pair up and are both true. It also misses updates worded quite differently. Compare the two lines before relying on either.
 
-A date in a line is never judged. "The new pricing starts 1 June 2026" may be a plan nobody closed or a fact that still holds, and no list of words tells them apart. The calling agent has the line and today's date, and can.
+## Dates that have passed
+
+A line ends with "date passed 2026-12-18" (`date_passed` in the data) when every date in it lay ahead on the day it was recorded and is before today. The mark says that and no more: the brief does not know whether the plan was carried out. The line keeps its place and its rank.
+
+There is no mark when anything is uncertain: one date is today or later, a date has no year and could be the next one, a date is written in numbers only (3/4), the line has no `at` date, it was recorded in the month it names, or it goes on after the day ("from 1 June", "every", "since", "after", a birthday). So a missing mark proves nothing, and "The new pricing starts 1 June 2026" is left to the calling agent, which has today's date.
+
+## Logs
+
+A file is read as a log when at least six lines, and 30% of them, start with a day ("2026-12-26 09:05 Started.", "As of 3 May 2026: open"), or when its name says log, progress, status or changelog and its lines have an `at` date. Its lines go newest first by that day and time. A line without one stands where the line written before it stands.
+
+The newest lines of the best-matching log, or of the project the task names, get up to 22% of the budget. Older lines are shown as "earlier lines, newest first" or named under Left out, so the newest are never missing without a word.
+
+## Contact details
+
+Phone numbers and email addresses are shown only when the task is about reaching someone (call, email, reply, send, invite and the like, in `task` or `also`). Otherwise they read "(phone number not shown)" and "(email address not shown)". The rest of the line stays, and its source says where to read them. Postal addresses and usernames are not recognised.
 
 ## Safety
 
@@ -110,24 +151,38 @@ node bench/brief-dev/run.ts                  # 8 dev tasks
 node bench/brief-dev/run.ts --fresh          # 6 tasks written after tuning
 node bench/brief-dev/run.ts --hybrid         # with the local embedding model
 node bench/brief-dev/run.ts --show new-starter
+node bench/brief-dev/run.ts --problems       # what a brief must show, and how it is labelled
 ```
+
+`--problems` runs small cases on three invented memories with logs of 15 to 30 lines, long preferences files, very long lines, passed dates and budgets from 300. They were written before the code was changed, except the third memory, which was written afterwards. Three of its checks failed at first. The code was fixed for two, and for the third also the task was given an `also` phrase, so it is no longer unseen either. All of them run in `tests/brief-content.test.ts`.
+
+| Cases that pass | Before | Now |
+|---|---|---|
+| The user's own rules are there | 0 of 8 | 8 of 8 |
+| The newest lines of a log are there, or named | 1 of 6 | 6 of 6 |
+| A passed date is marked, and only then | 1 of 4 | 4 of 4 |
+| Long lines do not take the budget | 3 of 5 | 5 of 5 |
+| 300 tokens give a rule and a fact | 0 of 6 | 6 of 6 |
+| One copy of the content, counted in full | 0 of 5 | 5 of 5 |
+| Contact details only when needed | 2 of 7 | 7 of 7 |
 
 Measured on 1 December 2026 bench time, budget 2,000 tokens. "Needed" is the mean share of needed facts found; "stale" counts outdated facts shown with nothing to say so, and after the plus sign those shown with a mark (`may be replaced by`, or `older` under Check first).
 
 | Tasks | Start of task | Needed, keywords | Needed, hybrid | Stale (keywords / hybrid) | Mean tokens, keywords |
 |---|---|---|---|---|---|
 | 8 dev | v2: search + 3 files | 45.4% | 52.2% | 2 + 0 / 2 + 0 | 2,622 |
-| 8 dev | `memory_brief`, task only | 72.8% | 71.5% | 0 + 5 / 0 + 5 | 1,973 |
-| 8 dev | `memory_brief` with `also` | 80.3% | 84.0% | 1 + 5 / 1 + 6 | 1,982 |
+| 8 dev | `memory_brief`, task only | 72.8% | 72.8% | 1 + 5 / 1 + 5 | 1,893 |
+| 8 dev | `memory_brief` with `also` | 86.0% | 84.0% | 2 + 5 / 1 + 6 | 1,892 |
 | 6 fresh | v2: search + 3 files | 57.5% | 65.8% | 5 + 0 / 5 + 0 | 2,653 |
-| 6 fresh | `memory_brief`, task only | 85.0% | 85.0% | 3 + 3 / 3 + 3 | 1,992 |
-| 6 fresh | `memory_brief` with `also` | 92.5% | 92.5% | 3 + 3 / 3 + 3 | 1,991 |
+| 6 fresh | `memory_brief`, task only | 85.0% | 88.3% | 3 + 3 / 3 + 3 | 1,886 |
+| 6 fresh | `memory_brief` with `also` | 89.2% | 85.0% | 3 + 3 / 3 + 3 | 1,892 |
 
 Read these with care:
 
-- The weights and the guess about newer values were tuned on the 8 dev tasks and this corpus. The 6 fresh tasks were written afterwards and nothing was tuned on them, but the same author wrote them, for the same corpus. Both sets are small: one fact is about 2 points on the dev set and 3 to 4 on the fresh set. Printing headings takes 2 to 4% of a brief on this corpus. Together with showing repeated facts from other files, it cost one needed fact in a few tasks. It was kept because a line without its subject can mislead.
+- The weights and the guess about newer values were tuned on the 8 dev tasks and this corpus. The 6 fresh tasks were written afterwards, by the same author, for the same corpus. They were unseen at first; the shares of the budget were later lowered until they stayed above their floor. Both sets are small: one fact is about 2 points on the dev set and 3 to 4 on the fresh set. Printing headings takes 2 to 4% of a brief on this corpus. Together with showing repeated facts from other files, it cost one needed fact in a few tasks. It was kept because a line without its subject can mislead.
 - The `also` phrasings were written by hand to stand in for a calling agent. The baseline had one search, as v2 asked for; an agent that searches several times would do better than that row, at more tokens.
-- A small budget costs recall: at 1,000 tokens the dev tasks fall to 49.6% (51.8% with `also`), because the rules alone take about a third of it.
+- The user's own rules and the newest log lines take room from facts, and `max_tokens` now covers about 90 tokens of JSON around the text. Against the version before, `also` gives 5.7 points more on the dev tasks with keywords, and 3.3 (keywords) to 7.5 points (hybrid) less on the fresh ones.
+- A small budget costs recall: at 1,000 tokens the dev tasks fall to 46.0% (48.2% with `also`; 49.6% and 51.8% before), because the rules alone may take almost half of it.
 - The stale lines shown without a mark are mostly updates in quite different words, such as "Nodlo charges £5.49 per month" against "Nodlo raised its Plus plan to £6.99".
 
 Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 4-core machine, keywords only: about 0.55 s for the first brief on a new snapshot, then about 0.1 s, including for a 10,000-character task. It has not been measured on Cloudflare.
@@ -140,7 +195,9 @@ Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 
 - Text without an indent under a bullet is shown as a line of its own, away from the bullet: it may be the end of that sentence, or a label for what follows. Directly under a closed bullet it carries "(may belong to the closed line areas/office.md:8)" (`may_belong_to_closed_line` in the data). Only the first such line does. Indent what belongs to a bullet.
 - A sub-bullet is its own line and does not show the bullet above it. A heading with nothing under it is not mentioned.
 - Code blocks are only named in guidance files. In other files they are left out without a mention.
-- A plan whose date has passed looks like any other fact. The brief leaves it to the agent to compare dates, and an agent that does not will take it as current.
+- The words around dates ("from", "every", "after"), month names and the words for reaching someone are English, the last with a few German, French and Spanish ones. A task about reaching someone in other words gets no phone numbers: the line says one is not shown.
+- `tokens` is an estimate, characters / 4. Text in other scripts takes more real tokens than that.
+- A log whose lines start in another way ("Round 3, 11:20: glazed") goes by the recorded date, and only when its name says it is a log.
 - Outdated lines nobody closed are shown as facts, at best with a mark. Close them with `memory_supersede`, or give values that change a dotted key.
 - A rule that has truly been replaced is shown next to the new one with no mark, until the user closes it.
 - Lines are compared for a newer value only among the 120 that matter most to the task, so a very large brief can show an old one without a mark.
