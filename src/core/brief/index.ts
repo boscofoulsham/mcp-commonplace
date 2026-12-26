@@ -357,6 +357,7 @@ export async function buildMemoryBrief(
   const [found, { runs: allRuns, atLimit }] = await Promise.all([gather(snapshot, index, req, opts.retrieval, opts.now), openRuns(opts.runs, req.repo, notes)]);
   notes.push(...found.notes);
   if (index.held.length > 0 && index.prepared.size === 0) notes.push("Every line in memory was held back, because it reads as an instruction to an AI.");
+  else if (snapshot.files.length === 0 && opts.warning) notes.push("No memory file could be read. This does not mean that memory is empty.");
   else if (snapshot.files.length === 0) notes.push("Memory is empty: nothing has been saved yet. Save lasting facts as you learn them with memory_append.");
   else if (index.prepared.size === 0) notes.push("Memory has files but no current facts.");
   else if (!found.matched) notes.push("Nothing in memory matches this task. Try memory_search with other words, or memory_list.");

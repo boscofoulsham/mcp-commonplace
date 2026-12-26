@@ -2,6 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { BRIEF_TOOLS } from "../src/core/brief-tool.ts";
+import { buildMemoryBrief } from "../src/core/brief/index.ts";
 import type { BriefItem, BriefResult } from "../src/core/brief/types.ts";
 import type { Run, RunStore } from "../src/core/runs/types.ts";
 import { snapshotFromDir } from "../src/cli/brief.ts";
@@ -980,6 +981,13 @@ describe("odd memories and odd tasks", () => {
     const r = await run({}, { task: "Plan the launch" });
     expect(r).toMatchObject({ sections: [], lessons: [], check_first: [], left_out: [] });
     expect(r.brief).toContain("Memory is empty");
+  });
+
+  it("does not call a memory empty when none of its files could be read", async () => {
+    const snapshot = await new InMemoryStore().snapshot();
+    const r = await buildMemoryBrief(snapshot, { task: "Plan the launch", also: [], maxTokens: 800 } as Parameters<typeof buildMemoryBrief>[1], { now: new Date("2026-12-26T12:00:00Z"), warning: "1 file could not be read: profile.md (binary)." });
+    expect(r.brief).toContain("No memory file could be read");
+    expect(r.brief).not.toContain("Memory is empty");
   });
 
   it("a task nothing matches still gets the rules", async () => {
