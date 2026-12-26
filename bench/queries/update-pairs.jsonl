@@ -229,3 +229,43 @@
 {"id": "add2-no-24", "kind": "repeat", "older": "Donation of 100 pounds to the sleep charity.", "newer": "Donation of 250 pounds to the sleep charity.", "update": false}
 {"id": "add2-no-25", "kind": "schedule", "older": "Greta swims on Tuesdays.", "newer": "Greta swims on Thursdays.", "update": false}
 {"id": "add2-no-26", "kind": "schedule", "older": "The bins are collected on Monday.", "newer": "The bins are collected on Friday.", "update": false}
+{"id":"exc-no-01","kind":"exception","older":"Delivery costs 4 pounds.","newer":"Delivery costs 9 pounds for express.","update":false}
+{"id":"exc-no-02","kind":"exception","older":"The warranty is 2 years.","newer":"The warranty is 5 years for business buyers.","update":false}
+{"id":"exc-no-03","kind":"exception","older":"The shop opens at 9am.","newer":"The shop opens at 11am on Sundays.","update":false}
+{"id":"exc-no-04","kind":"exception","older":"The discount is 10 percent.","newer":"The discount is 20 percent for nurses.","update":false}
+{"id":"exc-no-05","kind":"exception","older":"Refunds take 5 days.","newer":"Refunds take 10 days for card payments.","update":false}
+{"id":"exc-no-06","kind":"exception","older":"Shipping is free over 50 pounds.","newer":"Shipping is free over 80 pounds to Ireland.","update":false}
+{"id":"exc-no-07","kind":"exception","older":"Standup is at 9:30.","newer":"Standup is at 10:30 on Fridays.","update":false}
+{"id":"exc-no-08","kind":"exception","older":"The holiday allowance is 25 days.","newer":"The holiday allowance is 28 days in Ireland.","update":false}
+{"id":"exc-no-09","kind":"exception","older":"Sessions expire after 30 days.","newer":"Sessions expire after 1 day for admins.","update":false}
+{"id":"exc-no-10","kind":"exception","older":"The shop is open.","newer":"The shop is closed on bank holidays.","update":false}
+{"id":"exc-no-11","kind":"exception","older":"Guests are allowed in the studio.","newer":"Guests are not allowed in the studio overnight.","update":false}
+{"id":"exc-no-12","kind":"exception","older":"The pillow costs 29 pounds.","newer":"The pillow now costs 24 pounds for subscribers.","update":false}
+{"id":"exc-no-13","kind":"exception","older":"Delivery takes 2 days in December.","newer":"Delivery takes 5 days.","update":false}
+{"id":"own-no-01","kind":"holder and object","older":"Dana manages the Harlow account.","newer":"Ivo manages the Penrose account.","update":false}
+{"id":"own-no-02","kind":"holder and object","older":"Greta owns the Bristol launch.","newer":"Jude owns the Cardiff launch.","update":false}
+{"id":"own-no-03","kind":"holder and object","older":"Rina runs the Harlow project.","newer":"Farid runs the Orbell project.","update":false}
+{"id":"own-no-04","kind":"holder and object","older":"Jude leads the Leeds team.","newer":"Greta leads the Cardiff team.","update":false}
+{"id":"own-no-05","kind":"holder and object","older":"Rina handles Harlow invoices.","newer":"Farid handles Orbell invoices.","update":false}
+{"id":"own-no-06","kind":"two holders","older":"Rina handles Harlow invoices.","newer":"Farid handles Harlow invoices.","update":false}
+{"id":"fam-no-01","kind":"several of a kind","older":"Rina's brother is Tom.","newer":"Rina's brother is Sam.","update":false}
+{"id":"fam-no-02","kind":"several of a kind","older":"Rina's daughter is Maya.","newer":"Rina's daughter is Iris.","update":false}
+{"id":"fam-no-03","kind":"several of a kind","older":"Rina's dog is Rex.","newer":"Rina's dog is Bella.","update":false}
+{"id":"fam-no-04","kind":"several of a kind","older":"Our side project is Moonlamp.","newer":"Our side project is Nightjar.","update":false}
+{"id":"dif-no-01","kind":"hidden difference","older":"Workshops hold at least 6 people.","newer":"Workshops hold at most 20 people.","update":false}
+{"id":"dif-no-02","kind":"hidden difference","older":"His rent is 700 pounds.","newer":"Her rent is 900 pounds.","update":false}
+{"id":"dif-no-03","kind":"hidden difference","older":"New staff get 20 days of leave.","newer":"Staff get 25 days of leave.","update":false}
+{"id":"dif-no-04","kind":"hidden difference","older":"The train from Leeds to Bristol takes 4 hours.","newer":"The train from Bristol to Leeds takes 5 hours.","update":false}
+{"id":"dif-no-05","kind":"hidden difference","older":"The 3 June outage is fixed.","newer":"The 9 August outage is fixed.","update":false}
+{"id":"dif-no-06","kind":"hidden difference","older":"The 5 pound voucher is for new customers.","newer":"The 10 pound voucher is for new customers.","update":false}
+{"id":"dif-no-07","kind":"hidden difference","older":"Farid lent Jude 50 pounds.","newer":"Farid lent Jude 80 pounds.","update":false}
+{"id":"dif-no-08","kind":"hidden difference","older":"Dinner with Dana on 4 June.","newer":"Dinner with Dana on 11 June.","update":false}
+{"id":"dif-no-09","kind":"hidden difference","older":"We have 40 pending invoices.","newer":"We have 12 approved invoices.","update":false}
+{"id":"exc-up-01","kind":"same scope","older":"Delivery costs 9 pounds for express.","newer":"Delivery costs 11 pounds for express.","update":true}
+{"id":"exc-up-02","kind":"same scope","older":"The shop opens at 11am on Sundays.","newer":"The shop opens at 10am on Sundays.","update":true}
+{"id":"exc-up-03","kind":"same scope","older":"The discount is 20 percent for nurses.","newer":"The discount for nurses is now 25 percent.","update":true}
+{"id":"exc-up-04","kind":"same scope","older":"Refunds take 5 days.","newer":"Refunds take 3 days.","update":true}
+{"id":"exc-up-05","kind":"same holder slot","older":"Dana manages the Harlow account.","newer":"Ivo manages the Harlow account.","update":true}
+{"id":"exc-up-06","kind":"same scope","older":"Her rent is 900 pounds.","newer":"Her rent is 950 pounds.","update":true}
+{"id":"exc-up-07","kind":"same scope","older":"The loft sensor is broken.","newer":"The loft sensor is fixed.","update":true}
+{"id":"exc-up-08","kind":"same scope","older":"Workshops hold at most 20 people.","newer":"Workshops hold at most 24 people.","update":true}
