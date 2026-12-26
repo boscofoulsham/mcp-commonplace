@@ -17,11 +17,14 @@ const HEADING_LIKE = /^#{1,6}\s/;
 /** Line id used by file-level docs, whose doc id is "<path>#file". */
 export const FILE_LINE_ID = "file";
 
-/** How many snapshots (per day) keep a built corpus. Small: the Worker usually serves one head. */
-const CORPUS_CACHE_SIZE = 4;
+/**
+ * How many snapshots (per day) keep a built corpus. Small: a server serves one head, and each one costs about 15 MB
+ * for a memory of 800 KB, out of the 128 MB a Worker or Durable Object has.
+ */
+const CORPUS_CACHE_SIZE = 2;
 
 interface CacheEntry {
-  fingerprint: string;
+  files: { path: string; version: string; content: string }[];
   docs: RetrievalDoc[];
 }
 
@@ -29,31 +32,31 @@ interface CacheEntry {
 const corpusCache = new Map<string, CacheEntry>();
 
 /**
- * Content fingerprint of a snapshot: two 32-bit multiplicative hash lanes over every path, version
- * and content. A real store's head already identifies its content (a commit oid, or a hash of blob
- * SHAs), but fixtures and hand-built snapshots often reuse a head such as "h"; checking the content
- * as well means a reused head can never serve another snapshot's corpus. Linear and far cheaper than
- * parsing.
+ * Whether a cached corpus was built from exactly these files. A real store's head already identifies its content (a
+ * commit oid, or a hash of blob SHAs), but fixtures and hand-built snapshots often reuse a head such as "h", so the
+ * files are compared too. The engine compares a string with itself by reference, and with an equal copy in one pass.
  */
-function fingerprint(snapshot: Snapshot): string {
-  let h1 = 0x9e3779b9 ^ snapshot.files.length;
-  let h2 = 0x85ebca6b;
-  const feed = (s: string): void => {
-    for (let i = 0; i < s.length; i++) {
-      const c = s.charCodeAt(i);
-      h1 = Math.imul(h1 ^ c, 0x9e3779b1);
-      h2 = Math.imul(h2 ^ c, 0x5bd1e995);
-    }
-    // A separator outside the UTF-16 range, so "ab"+"c" and "a"+"bc" hash differently.
-    h1 = Math.imul(h1 ^ 0x10000, 0x9e3779b1);
-    h2 = Math.imul(h2 ^ 0x10000, 0x5bd1e995);
-  };
-  for (const f of snapshot.files) {
-    feed(f.path);
-    feed(f.version);
-    feed(f.content);
-  }
-  return `${(h1 >>> 0).toString(16)}${(h2 >>> 0).toString(16)}`;
+function sameFiles(a: CacheEntry["files"], b: Snapshot["files"]): boolean {
+  return a.length === b.length && a.every((f, i) => f.path === b[i]!.path && f.version === b[i]!.version && f.content === b[i]!.content);
+}
+
+/**
+ * Docs per file, with the content they were parsed from, so after a write only the file that changed is parsed
+ * again. Docs hold the version and how stale each line is, so both must match, and the day. Everything else derived
+ * from a doc (its words, see bm25.ts) can then hang on the doc itself. Files gone from memory go when the day ends or
+ * the cap is reached.
+ */
+const fileCache = new Map<string, { day: string; version: string; content: string; docs: RetrievalDoc[] }>();
+const FILE_CACHE_SIZE = 2000;
+
+function cachedDocs({ path, content, version }: Snapshot["files"][number], now: Date, build: () => RetrievalDoc[]): RetrievalDoc[] {
+  const day = isoDay(now);
+  const hit = fileCache.get(path);
+  if (hit && hit.day === day && hit.version === version && hit.content === content) return hit.docs;
+  const docs = build();
+  if (fileCache.size >= FILE_CACHE_SIZE) fileCache.clear();
+  fileCache.set(path, { day, version, content, docs });
+  return docs;
 }
 
 /**
@@ -68,15 +71,14 @@ function fingerprint(snapshot: Snapshot): string {
  * Fact docs use the parser's stable id (explicit id: wins). Plain lines use computeLineId over the
  * trimmed line; a repeat within the file gets "-2", "-3" like repeated fact ids.
  *
- * Cached per head and UTC day (staleness depends on the day) and checked against a content
- * fingerprint. The returned array and its docs are frozen because they are shared between callers,
+ * Cached per head and UTC day (staleness depends on the day) and checked against the files
+ * themselves. The returned array and its docs are frozen because they are shared between callers,
  * and the lexical index is cached against the array's identity.
  */
 export function buildCorpus(snapshot: Snapshot, now: Date): RetrievalDoc[] {
   const key = `${snapshot.head}\u0000${isoDay(now)}`;
-  const fp = fingerprint(snapshot);
   const hit = corpusCache.get(key);
-  if (hit && hit.fingerprint === fp) {
+  if (hit && sameFiles(hit.files, snapshot.files)) {
     corpusCache.delete(key);
     corpusCache.set(key, hit);
     return hit.docs;
@@ -85,15 +87,15 @@ export function buildCorpus(snapshot: Snapshot, now: Date): RetrievalDoc[] {
   const docs = Object.freeze(
     snapshot.files.flatMap((f) => {
       const kind = entryKind(f.path);
-      if (kind === "memory") return fileDocs(f.path, f.content, f.version, now);
+      if (kind === "memory") return cachedDocs(f, now, () => fileDocs(f.path, f.content, f.version, now));
       // A part left over from an older or unfinished save is not searchable (see documents.ts).
-      if (kind === "document") return current.has(f.path) ? textDocs(f.path, f.content, f.version, "document") : [];
-      if (kind === "file") return textDocs(f.path, f.content, f.version, "file");
+      if (kind === "document") return current.has(f.path) ? cachedDocs(f, now, () => textDocs(f.path, f.content, f.version, "document")) : [];
+      if (kind === "file") return cachedDocs(f, now, () => textDocs(f.path, f.content, f.version, "file"));
       return [];
     }),
   ) as RetrievalDoc[];
   corpusCache.delete(key);
-  corpusCache.set(key, { fingerprint: fp, docs });
+  corpusCache.set(key, { files: snapshot.files.map(({ path, version, content }) => ({ path, version, content })), docs });
   while (corpusCache.size > CORPUS_CACHE_SIZE) {
     const oldest = corpusCache.keys().next().value as string;
     corpusCache.delete(oldest);

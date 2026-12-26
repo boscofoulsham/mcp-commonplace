@@ -34,6 +34,8 @@ const v1 = (): Binding[] => [
   ...SECRET_NAMES.map(secret),
 ];
 
+const ENGINE: Binding = { name: "MEMORY_ENGINE", type: "durable_object_namespace", class_name: "MemoryEngine", namespace_id: "n" };
+
 const tracked = (): Json => experimental_readRawConfig({ config: "wrangler.toml" }).rawConfig as Json;
 
 interface World {
@@ -245,8 +247,56 @@ describe("deploy:live", () => {
       d1_databases: [{ binding: "RUNS_DB", database_id: DB }],
       vectorize: [{ binding: "VECTORIZE", index_name: "pillow-index" }],
       r2_buckets: [{ binding: "FILES", bucket_name: "pillow-files", jurisdiction: "eu" }],
-      durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }] },
+      durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }, { name: "MEMORY_ENGINE", class_name: "MemoryEngine" }] },
+      migrations: [{ tag: "v1", new_sqlite_classes: ["MemoryEngine"] }],
       ai: { binding: "AI" },
+    });
+  });
+
+  describe("with the memory object", () => {
+    it("creates the class on the first deploy, says there is no way back past it, and keeps it afterwards", async () => {
+      const t = setup();
+      const first = await t.run();
+      expect(first.code).toBe(0);
+      expect(first.out).toContain("creates the Durable Object class MemoryEngine");
+      expect(first.out).not.toContain("--rollback");
+      expect(t.config()).toMatchObject({
+        durable_objects: { bindings: [{ name: "MEMORY_ENGINE", class_name: "MemoryEngine" }] },
+        migrations: [{ tag: "v1", new_sqlite_classes: ["MemoryEngine"] }],
+      });
+      const second = await t.run();
+      expect(second.code).toBe(0);
+      expect(second.out).not.toContain("creates the Durable Object class");
+      expect(second.out).toContain(`--rollback ${NEW}`);
+      expect(t.config()).toMatchObject({ durable_objects: { bindings: [{ name: "MEMORY_ENGINE", class_name: "MemoryEngine" }] } });
+    });
+
+    it("keeps a switch set on the live Worker", async () => {
+      const t = setup({ bindings: [...v1(), ENGINE, variable("USE_MEMORY_ENGINE", "off")] });
+      expect((await t.run()).code).toBe(0);
+      expect(t.config()?.vars).toMatchObject({ USE_MEMORY_ENGINE: "off" });
+    });
+
+    it("accepts a live binding that comes back without its class name", async () => {
+      const bare = { ...ENGINE };
+      delete bare.class_name;
+      const t = setup({ bindings: [...v1(), bare] }, { newBindings: (sent) => sent.map((b) => (b.name === "MEMORY_ENGINE" ? (bare) : b)) });
+      const { code, out } = await t.run();
+      expect(out).not.toContain("creates the Durable Object class");
+      expect(code).toBe(0);
+    });
+
+    it("points at a new deploy when the first one is bad and Cloudflare refuses the rollback", async () => {
+      const t = setup({ healthy: (v) => v !== NEW, rollbackStatus: 400 });
+      const { code, out } = await t.run();
+      expect(code).toBe(1);
+      expect(out).toMatch(/ROLLBACK FAILED[^]*new deploy: docs\/deploy\.md/);
+    });
+
+    it("fails a deploy that lost the binding", async () => {
+      const t = setup({ bindings: [...v1(), ENGINE] }, { newBindings: (sent) => sent.filter((b) => b.name !== "MEMORY_ENGINE") });
+      expect((await t.run()).out).toContain("lost or changed: MEMORY_ENGINE");
+      expect(t.w.active[0]?.version_id).toBe(OLD);
     });
   });
 
@@ -277,7 +327,7 @@ describe("deploy:live", () => {
       expect(t.w.active[0]?.version_id).toBe(OLD);
       if (!again) delete t.w.env.INDEX_KV_ID;
       const { code, out } = await t.run();
-      expect(out).toContain("newest upload is not the live version (different: INDEX_KV)");
+      expect(out).toMatch(/newest upload is not the live version \(different: INDEX_KV\b/);
       expect(code).toBe(0);
       expect(t.w.active[0]?.version_id).toBe(NEXT);
       expect(JSON.stringify(t.config()).includes(KV2)).toBe(again);
@@ -342,6 +392,8 @@ describe("deploy:live refuses, before running Wrangler,", () => {
     ["a newest upload without a live secret", { settings: { bindings: without("MEMORY_GITHUB_TOKEN") } }, /would lose: MEMORY_GITHUB_TOKEN[^]*versions secret put/],
     ["a newest upload with a secret named like a live var", { settings: { bindings: [...without("MEMORY_BRANCH"), secret("MEMORY_BRANCH")] } }, /would clash[^]*MEMORY_BRANCH[^]*versions secret delete/],
     ["a wrangler.toml setting it does not know", { toml: { ...tracked(), queues: {} } }, /does not know how to deploy: queues/],
+    ["a class no migration creates", { toml: { ...tracked(), migrations: [] } }, /no migration creates/],
+    ["another object under the name", { bindings: [...v1(), { name: "MEMORY_ENGINE", type: "durable_object_namespace", class_name: "Room" }] }, /not the Durable Object wrangler\.toml declares/],
     ["an unreachable public URL", { reachable: false }, /cannot be reached from here/],
   ];
   it.each(cases)("%s", async (_name, change, message) => {
@@ -473,7 +525,7 @@ describe("deploy:live rolls back", () => {
   });
 
   it("and says exactly what to do when the rollback itself fails", async () => {
-    const t = setup({ healthy: (v) => v !== NEW, rollbackStatus: 400 });
+    const t = setup({ bindings: [...v1(), ENGINE], healthy: (v) => v !== NEW, rollbackStatus: 400 });
     const { code, out } = await t.run();
     expect(code).toBe(1);
     expect(out).toContain("HTTP 400, code 10220");

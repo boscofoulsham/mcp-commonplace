@@ -143,10 +143,10 @@ describe("buildCorpus", () => {
     expect(changed[1]!.text).toBe("Alphb.");
   });
 
-  it("evicts the least recently used snapshot after four", () => {
+  it("evicts the least recently used snapshot after two", () => {
     const s = snap({ "areas/a.md": "- [stated] Kept." }, "lru-0");
     const first = buildCorpus(s, now);
-    for (let i = 1; i <= 3; i++) buildCorpus(snap({ "areas/a.md": "- [stated] x" }, `lru-${i}`), now);
+    for (let i = 1; i <= 1; i++) buildCorpus(snap({ "areas/a.md": "- [stated] x" }, `lru-${i}`), now);
     expect(buildCorpus(s, now)).toBe(first); // still cached, and now most recently used
     for (let i = 4; i <= 7; i++) buildCorpus(snap({ "areas/a.md": "- [stated] x" }, `lru-${i}`), now);
     expect(buildCorpus(s, now)).not.toBe(first);

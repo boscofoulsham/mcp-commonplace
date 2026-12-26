@@ -50,11 +50,53 @@ sequenceDiagram
   W-->>SH: bytes, as an attachment
 ```
 
+## Where the work runs
+
+Workers Free gives a request 10 ms of CPU, with some tolerance. Reading, searching or briefing a whole memory takes more. On 26 December 2026 `memory_brief` used about 2,000 ms on a live server with 78 files (835 KB): Cloudflare killed it every time, and then other calls too, because the isolate had used up its tolerance. So the work has two homes:
+
+- **The Worker** faces the internet: OAuth, consent, the allowlist, scopes, CORS, the landing page, the signature on upload URLs, and downloads, which stream straight from R2.
+- **The memory object** (`src/worker/engine.ts`) is one SQLite-backed Durable Object per instance. It does `/mcp`, the reads behind `/api/runs`, hashing and storing uploads, and cron work. Cloudflare's limits page gives an object 30 seconds of CPU per request, and objects are on the Free plan.
+
+```mermaid
+flowchart LR
+  C[MCP client] -->|Bearer token| W[Worker: token, allowlist, scope]
+  W -->|verified caller, over the binding| O[Memory object: tools, search, brief]
+  O --> G[GitHub]
+  O --> D[D1, R2, KV, Vectorize]
+```
+
+`USE_MEMORY_ENGINE` decides. "on" sends the work to the object. Anything else, or no binding, does everything in the Worker. The code that does the work (`serve.ts`) is the same in both places, with one difference: **a deployed Worker without the object does not offer `memory_brief`**, and its instructions tell agents to search and read the rules files instead. `wrangler dev` on localhost, the `stdio` command and the CLI have no such limit and always offer it.
+
+How it holds together:
+
+- **Identity.** The object has no address of its own; only the binding reaches it. The Worker verifies the token, then sends the caller's GitHub id, login and client label in one internal header, which it always sets itself, over anything a client sent under that name. The token and cookies are not passed on. The object checks the id against the allowlist again.
+- **One request, one context.** Many requests share the object and interleave whenever one waits. Each builds its own MCP server and tool context. What they share holds nothing about a user: the store with its 30-second snapshot, and parsed files.
+- **One cache.** Every chat sees the same snapshot, and a write clears it for all of them. In plain Workers each isolate has its own, so another chat can read a line up to 30 seconds late.
+- **Sleep.** The object sets no timer and keeps nothing open between requests, so Cloudflare can take it out of memory after about 10 seconds without work. Time in memory is what counts against the free allowance (13,000 GB-s a day, about 28 hours of one 128 MB object, so a single object cannot use it up). After a sleep the next call reads GitHub and parses the memory again. A `subscriptions/listen` stream stays open as long as a client likes, so the Worker holds it instead.
+- **Failure.** If the object restarts, is overloaded or the day's 100,000 free object requests are used up, the Worker answers `503` with `Retry-After`. It does not do the work itself, because a write may already have happened.
+- **Nothing is stored in it.** Its SQLite storage stays empty. Git, D1, R2 and KV hold everything.
+
+**Not yet settled:** Cloudflare's pages do not agree on the Free plan. The Durable Objects limits page gives 30 seconds with no plan named. Its FAQ says objects have the same CPU limits as Workers and links to a table that says 10 ms for Free. Only a live deploy can tell: see [deploy.md](deploy.md#switch-to-the-memory-object).
+
+CPU itself, measured in Node on 26 December 2026 on that 78-file memory, main thread only, on a busy machine:
+
+| `memory_brief` | Before | After |
+|---|---|---|
+| First call in a new process (much of it the engine compiling code) | 1,520 to 1,710 ms | 680 to 730 ms |
+| Nothing cached, code already compiled | 1,350 to 1,410 ms | 600 to 640 ms |
+| Another task, memory unchanged | 760 to 910 ms | 70 to 85 ms |
+| The same task again | 770 to 860 ms | 43 to 46 ms |
+| First after a write | 1,500 to 1,760 ms | 200 to 260 ms |
+
+`tests/brief-speed.test.ts` keeps an eye on it with an invented memory of the same size.
+
 ## Components
 
 | Component | Role |
 |---|---|
-| `src/worker/index.ts` | Entry point. `OAuthProvider` serves discovery, registration, token and `/mcp` routes; config is validated first and a misconfigured Worker answers with a clear 500 |
+| `src/worker/index.ts` | Entry point: decides who may ask. `OAuthProvider` serves discovery, registration, token and `/mcp` routes; config is validated first and a misconfigured Worker answers with a clear 500 |
+| `src/worker/serve.ts` | Does the work of a verified `/mcp` request, in the object or in the Worker, and holds the list of cron jobs |
+| `src/worker/engine.ts`, `engine-client.ts` | The memory object, and the Worker's side of it (when to use it, how the caller travels) |
 | `src/worker/auth.ts`, `consent-page.ts` | Default handler: landing page, consent, GitHub sign-in, the allowlist gate |
 | `src/worker/config.ts`, `allowlist.ts` | Parse and validate vars and secrets; allowlist and redirect host checks. Pure, tested in plain Node |
 | `src/worker/files.ts` | File storage over HTTP: `PUT /files/upload/<token>` and `GET /files/download/<token>`, served before the OAuth provider, and the file tool dependencies built from the `FILES` binding and `FILE_URL_SECRET` |
@@ -70,7 +112,7 @@ Each MCP request builds its own `McpServer` and tool context from that request's
 ## Storage
 
 - GitHub is the only store for memory. Reads use the Contents API; the whole-tree snapshot used by list, search and the brief is one GraphQL request, so cost does not grow with file count (the free plan allows 50 subrequests per invocation).
-- The snapshot is cached in the isolate for 30 seconds and dropped after any write.
+- The snapshot is cached in memory for 30 seconds and dropped after any write. With the memory object there is one such cache; in plain Workers there is one per isolate.
 - Writes are one commit each, with `Memory-Client`, `Memory-User` and `Memory-Tool` trailers. Optionally set `COMMIT_AUTHOR_NAME` and `COMMIT_AUTHOR_EMAIL`.
 - Saved documents are Markdown in the same repo (`docs/<slug>/`), so they are read, searched, versioned and reverted like memory files. A document over 64 KB is several files, and a save writes them all in one commit with GitHub's GraphQL `createCommitOnBranch`, which applies only if the branch still points at the commit the server read: one request, all or nothing. That mutation takes no author, so these commits are authored by the storage token's owner and `COMMIT_AUTHOR_NAME`/`COMMIT_AUTHOR_EMAIL` do not apply; the `Memory-*` trailers are in the message as usual ([memory-format.md](memory-format.md#documents)).
 - File bytes are in R2 when the optional `FILES` bucket is bound; Git holds only `files/<slug>.md` (size, SHA-256, R2 key, extracted text). Git history keeps old metadata but not old bytes: deleting a stored file deletes its bytes for good.
@@ -78,7 +120,7 @@ Each MCP request builds its own `McpServer` and tool context from that request's
 
 ## Configuration
 
-Vars (in `wrangler.toml`): `MCP_RESOURCE`, `ALLOWED_GITHUB_IDS`, `ALLOWED_REDIRECT_HOSTS`, `MEMORY_REPO`, `MEMORY_BRANCH`, `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL`. Secrets (via `wrangler secret put`): `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`, and `FILE_URL_SECRET` only with file storage. Optional bindings: `AI`, `VECTORIZE` and `INDEX_KV` for hybrid search; `FILES` (R2) for stored files. Any value still containing `<` or `>` is treated as a placeholder and stops the Worker serving.
+Vars (in `wrangler.toml`): `MCP_RESOURCE`, `ALLOWED_GITHUB_IDS`, `ALLOWED_REDIRECT_HOSTS`, `MEMORY_REPO`, `MEMORY_BRANCH`, `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL`, `USE_MEMORY_ENGINE`. Secrets (via `wrangler secret put`): `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`, and `FILE_URL_SECRET` only with file storage. `MEMORY_ENGINE` binds the memory object and comes with the code. Optional bindings: `AI`, `VECTORIZE` and `INDEX_KV` for hybrid search; `FILES` (R2) for stored files. Any value still containing `<` or `>` is treated as a placeholder and stops the Worker serving.
 
 ## Token lifetimes
 
@@ -86,7 +128,7 @@ Access tokens last 8 hours and refresh tokens 30 days. The allowlist is re-check
 
 ## Why these choices
 
-- **Stateless `createMcpHandler`, not `McpAgent`.** `McpAgent` is deprecated (feature-frozen). The stateless handler serves Streamable HTTP at `/mcp` without Durable Objects. The trade-off is that server-to-client requests (sampling, pushed elicitation) are unavailable to 2025-era clients, which this server does not need.
+- **Stateless `createMcpHandler`, not `McpAgent`.** `McpAgent` is deprecated (feature-frozen). The stateless handler serves Streamable HTTP at `/mcp` and keeps no session. The memory object is there for its CPU limit, not for state: any request works without it. The trade-off is that server-to-client requests (sampling, pushed elicitation) are unavailable to 2025-era clients, which this server does not need.
 - **Own authorisation server.** GitHub OAuth apps lack discovery and dynamic registration, which MCP clients expect. The Worker is the authorisation server and GitHub is only the identity provider.
 - **Library consent helpers.** `workers-oauth-provider` 1.4.0 ships helpers that bind consent and upstream state to the browser and keep the request in server-side storage. Cloudflare's own demo still hand-rolls this, so we use the library.
 - **No client identity documents.** CIMD is off; clients register dynamically. The redirect host allowlist, not the client's claimed identity, is what stops codes reaching a stranger.
