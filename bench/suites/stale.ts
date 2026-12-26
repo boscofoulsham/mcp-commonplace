@@ -10,7 +10,7 @@ import type { StaleCase } from "../load.ts";
 import type { Split } from "../split.ts";
 import { ratio } from "../stats.ts";
 import type { BenchSystem } from "../systems.ts";
-import { RESULT_DEPTH, type SystemName } from "../system-names.ts";
+import { RESULT_DEPTH, usesAlso, type SystemName } from "../system-names.ts";
 
 export type StaleGroup = "marked" | "unmarked" | "all";
 
@@ -20,8 +20,12 @@ export interface StaleRow {
   accuracyAt1: number | null;
   /** Share of queries with the current line in the top 5. */
   currentInTop5: number | null;
-  /** Share of queries with at least one stale line in the top 5. */
+  /** Share of queries with at least one stale line in the top 5, as a result of its own. */
   staleLeakRate: number | null;
+  /** Share of queries where a stale line is shown under a newer one in the top 5, marked "may be outdated". Only for systems that fold. */
+  staleFlaggedRate?: number | null;
+  /** Share of queries where the current line itself was folded under another line: a false alarm. */
+  currentFoldedRate?: number | null;
 }
 
 export interface StaleSystemResult {
@@ -40,6 +44,8 @@ interface Outcome {
   top1: boolean;
   inTop5: boolean;
   leak: boolean;
+  flagged?: boolean;
+  currentFolded?: boolean;
 }
 
 function row(outcomes: Outcome[]): StaleRow {
@@ -49,6 +55,12 @@ function row(outcomes: Outcome[]): StaleRow {
     accuracyAt1: ratio(outcomes.filter((o) => o.top1).length, n),
     currentInTop5: ratio(outcomes.filter((o) => o.inTop5).length, n),
     staleLeakRate: ratio(outcomes.filter((o) => o.leak).length, n),
+    ...(outcomes.some((o) => o.flagged !== undefined)
+      ? {
+          staleFlaggedRate: ratio(outcomes.filter((o) => o.flagged).length, n),
+          currentFoldedRate: ratio(outcomes.filter((o) => o.currentFolded).length, n),
+        }
+      : {}),
   };
 }
 
@@ -70,15 +82,19 @@ export async function runStale(cases: StaleCase[], systems: BenchSystem[], split
 
   const results: StaleSystemResult[] = [];
   for (const system of systems) {
-    if (system.unavailable) {
-      results.push({ system: system.name, unavailable: system.unavailable, splits: {} });
+    // There are no other phrasings for these queries, so a "+also" row would repeat the plain one under another name.
+    const unavailable = system.unavailable ?? (usesAlso(system.name) ? "the stale queries have no other phrasings" : undefined);
+    if (unavailable) {
+      results.push({ system: system.name, unavailable, splits: {} });
       continue;
     }
     const outcomes: Outcome[] = [];
     for (const c of selected) {
-      const ranked = await system.search({ text: c.query, ...(c.asOf ? { asOf: c.asOf } : {}) }, RESULT_DEPTH);
+      const query = { text: c.query, ...(c.asOf ? { asOf: c.asOf } : {}) };
+      const ranked = await system.search(query, RESULT_DEPTH);
+      const folded = await system.folded?.(query, 5);
       const top5 = ranked.slice(0, 5);
-      outcomes.push({ c, top1: ranked[0] === c.current, inTop5: top5.includes(c.current), leak: top5.some((id) => c.stale.includes(id)) });
+      outcomes.push({ c, top1: ranked[0] === c.current, inTop5: top5.includes(c.current), leak: top5.some((id) => c.stale.includes(id)), ...(folded ? { flagged: c.stale.some((id) => folded.has(id)), currentFolded: folded.has(c.current) } : {}) });
     }
     const bySplit: StaleSystemResult["splits"] = {};
     for (const s of splits) bySplit[s] = groups(outcomes.filter((o) => o.c.split === s));

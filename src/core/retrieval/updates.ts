@@ -36,9 +36,11 @@ const LABELS = new Set(words("phase tier level step stage version release sprint
 /** Words that announce a change. In the newer line they make a looser match acceptable. */
 const CUE =
   /\b(?:now|no longer|instead|(?:moved|switched|changed|migrated|raised|increased|cut|reduced|lowered|dropped|pushed|slipped|extended|rose|went up|went down|up|down|back|forward) (?:from .{1,60}? )?to|replaced|replaces|taken over|took over|renamed)\b/i;
+/** The cues that say what happened to one value. "Now" alone does not: "the pillow now costs 35" says nothing of the pillow case. */
+const STRONG_CUE = /\b(?:moved|switched|changed|raised|increased|cut|reduced|lowered|dropped|pushed|slipped|extended|rose|went up|went down) (?:from .{1,60}? )?to\b/i;
 /** Words of change and filler: they say nothing about what the line is about. */
 const FILLER = stems(
-  "now currently current new newly no longer not never instead move moved switch switched change changed migrate migrated raise raised increase increased cut reduce reduced lower lowered drop dropped push pushed slip slipped extend extended rise rose go goes went up down back forward replace replaced take taken took over rename renamed still already about around roughly nearly almost only just per each every least most more than under up been being were will would can could should must may might get gets got make makes set reach reached stand stands long length away hold holds kept keep today pounds pound gbp dollars dollar euros euro pence percent cent if so then also but all any there here they them he she his her us",
+  "now currently current new newly no longer not never instead move moved switch switched change changed migrate migrated raise raised increase increased cut reduce reduced lower lowered drop dropped push pushed slip slipped extend extended rise rose go goes went up down back forward replace replaced take taken took over rename renamed still already about around roughly nearly almost only just per each every least most more than under up been being were will would can could should must may might get gets got make makes set reach reached stand stands long length away hold holds kept keep today pounds pound gbp dollars dollar euros euro pence percent cent if so then also but all any there here they them he she his her us run runs running use uses used using",
 );
 /** Statuses: a line holding a different one of these about the same subject is an update. */
 const STATUS = new Map(
@@ -82,9 +84,14 @@ interface Analysis {
   first: string | undefined;
   /** Values by kind, leaving out the old value in "from X to Y". */
   values: Map<string, Set<string>>;
+  /** Those old values, by kind: "from 60 to 120" is an update of a line that says 60, and of no other. */
+  replaces: Map<string, string>;
+  /** Numbered names: "phase 2", "P1", "v2". They narrow a subject wherever they stand. */
+  labels: Set<string>;
   statuses: Set<string>;
   negated: boolean;
   cue: boolean;
+  strongCue: boolean;
   role: boolean;
   event: boolean;
 }
@@ -113,9 +120,12 @@ function analyse(text: string): Analysis {
     proper: new Set(),
     first: undefined,
     values: new Map(),
+    replaces: new Map(),
+    labels: new Set(),
     statuses: new Set(),
     negated: NEGATION.test(text),
     cue: CUE.test(text),
+    strongCue: STRONG_CUE.test(text),
     role: ROLE.test(text),
     event: EVENT.test(text),
   };
@@ -129,7 +139,7 @@ function analyse(text: string): Analysis {
   const addValue = (kind: string, value: string, i: number): void => {
     if (tailFrom === Infinity) tailFrom = i + (kind === "count" ? 2 : 1);
     // "from 60 to 120": 60 is the old value. Kept only if it is all there is ("true from 3 March").
-    if (low[i - 1] === "from" || low[i - 1] === "was" || low[i - 1] === "of" && low[i - 2] === "instead") {
+    if ((low[i - 1] === "from" && low.slice(i, i + 5).includes("to")) || low[i - 1] === "was" || (low[i - 1] === "of" && low[i - 2] === "instead")) {
       old.push([kind, value]);
       return;
     }
@@ -169,7 +179,7 @@ function analyse(text: string): Analysis {
         // "March 14": the month was read as a value of its own; make it the full date.
         out.values.get("date")?.delete(`${MONTHS.get(before)}-`);
         addValue("date", `${MONTHS.get(before)}-${n}`, i - 1);
-      } else if (LABELS.has(before)) out.content.set(`${before} ${n}`, "subject");
+      } else if (LABELS.has(before)) out.labels.add(`${before} ${n}`);
       else if (/^20\d\d$/.test(t)) addValue("year", n, i);
       else if (/^(?:pounds?|gbp|dollars?|euros?|pence)$/.test(next)) addValue("money", n, i);
       else if (/^(?:percent|pc)$/.test(next) || (next === "per" && low[i + 2] === "cent")) addValue("percent", n, i);
@@ -179,14 +189,17 @@ function analyse(text: string): Analysis {
       } else addValue("count", n, i);
     } else if (MONTHS.has(l) && l !== "mar" && l !== "sep" && l !== "dec" && (l !== "may" || /^M/.test(t) && i > 0)) addValue("date", `${MONTHS.get(l)}-`, i);
     else if (WEEKDAYS.has(l)) addValue("weekday", l.replace(/s$/, ""), i);
-    else if (/^\p{L}+\d+$/u.test(l)) out.content.set(l, place(i)); // "P1", "Q3", "v2"
+    else if (/^\p{L}+\d+$/u.test(l)) out.labels.add(l); // "P1", "Q3", "v2"
     else if (STATUS.has(l) && !(inSubject && i < 2)) out.statuses.add(STATUS.get(l)!);
     else {
       if (inSubject && i > 0 && VERB.test(l)) inSubject = false;
       addContent(l === "monthly" ? "month" : l === "weekly" ? "week" : l === "yearly" || l === "annual" ? "year" : t, i);
     }
   }
-  for (const [kind, value] of old) if (!out.values.has(kind)) out.values.set(kind, new Set([value]));
+  for (const [kind, value] of old) {
+    if (out.values.has(kind)) out.replaces.set(kind, value);
+    else out.values.set(kind, new Set([value]));
+  }
   return out;
 }
 
@@ -203,12 +216,12 @@ function analysisOf(line: UpdateLine): Analysis {
 
 const dateOf = (l: Pick<UpdateLine, "at" | "from">): string => l.from ?? l.at ?? "";
 
-function differ(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
-  if (a.size !== b.size) {
-    // One line gives more detail than the other, unless they have nothing in common.
-    for (const v of a) if (b.has(v)) return false;
-    return true;
-  }
+/**
+ * Whether two sets of values of one kind disagree. When one has more values it usually holds more facts, not a new
+ * value; only a line that announces a change may differ in number, and then the two must share nothing.
+ */
+function differ(a: ReadonlySet<string>, b: ReadonlySet<string>, cue = false): boolean {
+  if (a.size !== b.size) return cue && ![...a].some((v) => b.has(v));
   for (const v of a) if (!b.has(v)) return true;
   return false;
 }
@@ -247,6 +260,7 @@ export function looksLikeUpdate(older: UpdateLine, newer: UpdateLine): boolean {
   if (older.key && newer.key) return older.key === newer.key;
   const a = analysisOf(older);
   const b = analysisOf(newer);
+  if (a.labels.size !== b.labels.size || [...a.labels].some((l) => !b.labels.has(l))) return false;
   let shared = 0;
   for (const w of a.content.keys()) if (b.content.has(w)) shared++;
   if (shared === 0) return false;
@@ -262,24 +276,27 @@ export function looksLikeUpdate(older: UpdateLine, newer: UpdateLine): boolean {
   let changes = 0;
   for (const [kind, va] of a.values) {
     const vb = b.values.get(kind);
-    if (vb && differ(va, vb)) {
+    if (!vb) continue;
+    if (differ(va, vb, b.cue)) {
       changed = kind;
       changes++;
-    }
+    } else if (va.size !== vb.size) return false;
   }
   if (changes > 1) return false;
-  if (changed && a.event && b.event) return false;
+  if (changed && ((a.event && b.event) || a.negated !== b.negated)) return false;
 
   if (changed) {
+    const from = b.replaces.get(changed);
+    if (from !== undefined && !a.values.get(changed)!.has(from)) return false;
     if (restA.length > 0 && restB.length > 0) {
       // Different words on both sides: two subjects. The exception is a line that announces a change and
       // differs only in what follows the value ("16 months at this burn rate", "now 10 months without the round").
       const tailOnly = restA.every((w) => a.content.get(w) === "tail") && restB.every((w) => b.content.get(w) === "tail");
       return b.cue && shared >= 2 && tailOnly && extra <= 3;
     }
-    // Extra words in one subject narrow it ("pillow", "pillow case"), unless the newer line announces a change.
+    // Extra words in one subject narrow it ("pillow", "pillow case"), unless the newer line tells the change itself.
     const narrower = restA.some((w) => a.content.get(w) === "subject") || restB.some((w) => b.content.get(w) === "subject");
-    if (narrower && !(b.cue && shared >= 2)) return false;
+    if (narrower && from === undefined && !(b.strongCue && shared >= 3)) return false;
     return overlap >= 0.6 && extra <= 3;
   }
 

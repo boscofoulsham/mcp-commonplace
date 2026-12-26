@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { InMemoryVectorIndex } from "../src/store/index/local.ts";
 import { cacheKey, createOnWrite, desiredVectorIds, syncIndex, vectorId } from "../src/store/index/sync.ts";
 import type { BatchingVectorIndex, EmbeddingCache } from "../src/store/index/sync.ts";
-import { contentHash, embeddingText, normalise, queryText, QUERY_INSTRUCTION } from "../src/store/index/text.ts";
+import { contentHash, embeddingText, embeddingTextV2, normalise, queryText, QUERY_INSTRUCTION } from "../src/store/index/text.ts";
 import { FakeEmbedder, makeDoc } from "./index-fakes.ts";
 
 class MapCache implements EmbeddingCache {
@@ -19,6 +19,15 @@ describe("text helpers", () => {
   it("builds embedding text with file and section context", () => {
     expect(embeddingText(makeDoc("areas/snoozly.md", "L1", "Launches in March 2027."))).toBe("Snoozly: Launches in March 2027.");
     expect(embeddingText(makeDoc("areas/snoozly.md", "L1", "Launches.", { section: "Plans" }))).toBe("Snoozly > Plans: Launches.");
+  });
+
+  it("adds the file's description to its lines, but not a placeholder, and not to the file-level doc", () => {
+    const described = makeDoc("areas/snoozly.md", "L1", "Launches.", { section: "Plans", description: "The sleep app; read for product questions." });
+    expect(embeddingText(described)).toBe("Snoozly > Plans (The sleep app; read for product questions.): Launches.");
+    expect(embeddingTextV2(described)).toBe("Snoozly > Plans: Launches.");
+    expect(embeddingText({ ...described, description: "TODO: describe when to read this file" })).toBe("Snoozly > Plans: Launches.");
+    expect(embeddingText({ ...described, description: "y".repeat(500) })).toBe(`Snoozly > Plans (${"y".repeat(200)}): Launches.`);
+    expect(embeddingText({ ...described, fileLevel: true, section: undefined, text: "The sleep app." })).toBe("Snoozly: The sleep app.");
   });
 
   it("folds aliases into file-level docs only", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildCorpus, DenseRetriever, passageText, searchMemory, type SearchOutcome } from "../src/core/retrieval/index.ts";
+import { buildCorpus, DENSE_SHARE, DenseRetriever, MAX_ALSO, passageText, searchMemory, V2_PIPELINE, type SearchOutcome } from "../src/core/retrieval/index.ts";
+import { PHRASE_BOOST } from "../src/core/retrieval/bm25.ts";
 import { tokenise } from "../src/core/search.ts";
 import {
   MemoryError,
@@ -135,7 +136,13 @@ describe("searchMemory modes", () => {
     const out = await searchMemory(SNAP, q("android build"), deps);
     expect(out.results[0]!.doc.text).toBe("Android build crashes on start.");
     expect(out.results[0]!.channels).toMatchObject({ lexical: { rank: 1 }, dense: { rank: 1 } });
-    expect(out.results[0]!.fused).toBeCloseTo(2 / 61, 12);
+    const { lexical, dense } = out.results[0]!.channels;
+    // Both query words are in the line, so its lexical part is most of the most it could be.
+    expect(out.results[0]!.fused).toBeGreaterThan(DENSE_SHARE * dense!.score);
+    expect(out.results[0]!.fused).toBeLessThanOrEqual(DENSE_SHARE * dense!.score + (1 - DENSE_SHARE) * PHRASE_BOOST);
+    expect(lexical!.score).toBeGreaterThan(0);
+    const v2 = await searchMemory(SNAP, q("android build"), deps, V2_PIPELINE);
+    expect(v2.results[0]!.fused).toBeCloseTo(2 / 61, 12);
     expect(out.results[0]!.doc.tag).toBe("observed");
   });
 
@@ -275,13 +282,24 @@ describe("searchMemory rerank", () => {
     const base = await searchMemory(SNAP, q("evening beta reminders launch", { limit: 10 }), undefined, { mode: "lexical" });
     expect(base.results.length).toBeGreaterThanOrEqual(3);
     const reranker = new ReversingReranker();
-    const out = await searchMemory(SNAP, q("evening beta reminders launch", { limit: 10 }), { reranker }, { rerankTopN: 2 });
+    const out = await searchMemory(SNAP, q("evening beta reminders launch", { limit: 10 }), { reranker }, { rerankTopN: 2, rerankShare: 1 });
     expect(out.channels).toEqual(["lexical", "rerank"]);
     expect(texts(out).slice(0, 2)).toEqual([texts(base)[1], texts(base)[0]]);
     expect(texts(out).slice(2)).toEqual(texts(base).slice(2));
     expect(out.results[0]!.channels.rerank).toEqual({ rank: 1, score: 1 });
     expect(out.results[2]!.channels.rerank).toBeUndefined();
     expect(reranker.seen[0]![0]).toMatch(/^(snoozly|marketing): /);
+  });
+
+  it("weighs the reranker and the fused order equally by default, and reads the description", async () => {
+    const reranker = new ReversingReranker();
+    const query = q("evening beta reminders launch", { limit: 10 });
+    const base = await searchMemory(SNAP, query, undefined);
+    const out = await searchMemory(SNAP, query, { reranker }, { rerankTopN: 2 });
+    // Two lines, opposite opinions: a tie, which the fused score settles.
+    expect(texts(out)).toEqual(texts(base));
+    expect(out.results[0]!.channels.rerank).toEqual({ rank: 2, score: 0 });
+    expect(reranker.seen[0]!.some((t) => /\((?:Snoozly, a fictional bedtime-routine app|Marketing notes)\.\)/.test(t))).toBe(true);
   });
 
   it("breaks equal rerank scores by fused score", async () => {
@@ -314,6 +332,71 @@ describe("searchMemory rerank", () => {
     expect((await searchMemory(SNAP, q("evening"), { reranker }, { rerankTopN: 0 })).channels).toEqual(["lexical"]);
     expect((await searchMemory(SNAP, q("zebra"), { reranker })).results).toEqual([]);
     expect(reranker.seen).toEqual([]);
+  });
+});
+
+describe("searchMemory with other phrasings", () => {
+  it("finds a line that only another phrasing matches, lexical and hybrid", async () => {
+    const plain = await searchMemory(SNAP, q("does it fall over on phones?"), undefined);
+    expect(texts(plain)).not.toContain("Android build crashes on start.");
+    const lexical = await searchMemory(SNAP, q("does it fall over on phones?"), undefined, { also: ["android crash"] });
+    expect(texts(lexical)[0]).toBe("Android build crashes on start.");
+    const { deps, embedder } = await hybridDeps();
+    const hybrid = await searchMemory(SNAP, q("does it fall over on phones?"), deps, { also: ["android crash", "android build crashes"] });
+    expect(texts(hybrid)[0]).toBe("Android build crashes on start.");
+    // One embedding call for all phrasings.
+    expect(embedder.calls).toEqual([{ texts: ["does it fall over on phones?", "android crash", "android build crashes"], kind: "query" }]);
+  });
+
+  it("drops blanks and repeats, and stops at the limit", async () => {
+    const { deps, embedder } = await hybridDeps();
+    await searchMemory(SNAP, q("price"), deps, { also: [" ", "PRICE", "cost", " Cost ", ...Array.from({ length: 9 }, (_, i) => `fee ${i}`)] });
+    expect(embedder.calls[0]!.texts).toHaveLength(1 + MAX_ALSO);
+    expect(embedder.calls[0]!.texts.slice(0, 3)).toEqual(["price", "cost", "fee 0"]);
+    const plain = await searchMemory(SNAP, q("price"), undefined);
+    expect((await searchMemory(SNAP, q("price"), undefined, { also: ["", "price"] })).results).toEqual(plain.results);
+  });
+});
+
+describe("searchMemory with unmarked updates", () => {
+  const line = (text: string, at: string, meta = "") => `- [stated] ${text} <!-- by:claude at:${at}${meta} -->`;
+  const PRICES = snapshotOf(
+    {
+      "areas/shop.md": [
+        "---\nname: shop\ndescription: Shop notes.\n---",
+        line("The pillow price is 29 pounds.", "2026-01-10"),
+        line("The pillow price is 31 pounds.", "2026-05-10"),
+        line("The pillow price is 35 pounds.", "2026-09-10"),
+        line("The wholesale pillow price is 14 pounds.", "2026-02-10"),
+      ].join("\n"),
+    },
+    "prices",
+  );
+
+  it("folds every older value under the newest and leaves a different subject alone", async () => {
+    const out = await searchMemory(PRICES, q("pillow price"), undefined);
+    const top = out.results.find((r) => r.doc.text.includes("35"))!;
+    expect(top.outdated?.map((o) => o.doc.text).sort()).toEqual(["The pillow price is 29 pounds.", "The pillow price is 31 pounds."]);
+    expect(texts(out)).toContain("The wholesale pillow price is 14 pounds.");
+    expect(texts(out)).not.toContain("The pillow price is 29 pounds.");
+    // The newest takes the best place any of them had.
+    expect(texts(out).indexOf(top.doc.text)).toBe(0);
+  });
+
+  it("never loses a line: results plus folded lines are what an unfolded search returns", async () => {
+    const flat = await searchMemory(PRICES, q("pillow price"), undefined, { foldOutdated: false });
+    const folded = await searchMemory(PRICES, q("pillow price"), undefined);
+    const all = folded.results.flatMap((r) => [r.doc.id, ...(r.outdated ?? []).map((o) => o.doc.id)]);
+    expect(all.sort()).toEqual(flat.results.map((r) => r.doc.id).sort());
+    expect(flat.results.every((r) => r.outdated === undefined)).toBe(true);
+  });
+
+  it("only compares lines live on as_of", async () => {
+    const out = await searchMemory(PRICES, q("pillow price", { asOf: "2026-06-01" }), undefined);
+    const top = out.results.find((r) => r.doc.text.includes("31"))!;
+    expect(top.outdated?.map((o) => o.doc.text)).toEqual(["The pillow price is 29 pounds."]);
+    const history = await searchMemory(SNAP, q("launch date", { includeHistory: true }), undefined);
+    expect(history.results.every((r) => r.outdated === undefined)).toBe(true);
   });
 });
 

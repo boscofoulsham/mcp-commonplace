@@ -5,11 +5,11 @@ import { parseArgs } from "node:util";
 import { isIsoDate } from "../src/core/temporal.ts";
 import { BENCH_NOW, BENCH_ROOT, embedCorpus, loadReranker } from "./env.ts";
 import { loadCorpus } from "./load.ts";
-import { parseSystemNames } from "./system-names.ts";
+import { embeddingFor, parseSystemNames, usesReranker, type SystemName } from "./system-names.ts";
 import { createSystems, type BenchSystem } from "./systems.ts";
 
 /** Parses and validates the command line. Throws a plain Error naming the bad option. */
-export function parseRetrieveArgs(argv: string[]): { system: string; query: string; asOf?: string; k: number; root: string } {
+export function parseRetrieveArgs(argv: string[]): { system: SystemName; query: string; asOf?: string; k: number; root: string } {
   const { values } = parseArgs({
     args: argv,
     options: {
@@ -44,19 +44,19 @@ export async function retrieve(system: BenchSystem, query: string, asOf: string 
 async function main(): Promise<void> {
   const args = parseRetrieveArgs(process.argv.slice(2));
   const data = await loadCorpus(args.root, BENCH_NOW);
-  const needsEmbedder = args.system === "dense" || args.system === "hybrid" || args.system === "hybrid+rerank";
-  const embedded = needsEmbedder ? await embedCorpus(data.docs) : undefined;
-  const loaded = args.system === "hybrid+rerank" ? await loadReranker() : undefined;
+  const text = embeddingFor(args.system);
+  const embedded = text ? await embedCorpus(data.docs, undefined, text) : undefined;
+  const loaded = usesReranker(args.system) ? await loadReranker() : undefined;
   const [system] = createSystems(
     {
       snapshot: data.snapshot,
       docs: data.docs,
       now: BENCH_NOW,
-      ...(embedded ? { deps: embedded.deps } : {}),
+      ...(embedded ? (text === "v3" ? { depsV3: embedded.deps } : { deps: embedded.deps }) : {}),
       ...(loaded && "reranker" in loaded ? { reranker: loaded.reranker } : {}),
       ...(loaded && "unavailable" in loaded ? { rerankerUnavailable: loaded.unavailable } : {}),
     },
-    parseSystemNames(args.system),
+    [args.system],
   );
   if (!system) throw new Error("no system");
   if (system.unavailable) throw new Error(`${system.name} is unavailable: ${system.unavailable}`);

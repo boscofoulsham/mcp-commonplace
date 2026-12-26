@@ -1,19 +1,27 @@
 // The v2 search pipeline (DESIGN 7.4):
-//   corpus -> prefix and temporal filter -> lexical and dense channels -> RRF -> optional rerank
-//   -> ranking features -> limit.
+//   corpus -> prefix and temporal filter -> lexical and dense channels, for the query and any other phrasings
+//   -> score fusion -> optional rerank -> ranking features -> outdated lines folded under newer ones -> limit.
 // Optional parts degrade to lexical search with a plain-English reason; they never throw.
+import { isoDay } from "../temporal.ts";
 import { LIMITS, type ChannelName, type RetrievalDeps, type RetrievalQuery, type ScoredDoc, type Snapshot } from "../types.ts";
 import { Bm25Retriever, type Bm25Options } from "./bm25.ts";
-import { buildCorpus, compareDocs, passageText } from "./corpus.ts";
+import { buildCorpus, compareDocs, describedPassageText, passageText } from "./corpus.ts";
 import { DenseRetriever } from "./dense.ts";
 import { applyRankingFeatures, type RankingConfig } from "./features.ts";
-import { filterCorpus } from "./filter.ts";
-import { HYBRID_WEIGHTS, rrf, RRF_K, type ChannelList, type ChannelWeights } from "./fusion.ts";
+import { filterCorpus, isVisibleAt } from "./filter.ts";
+import { HYBRID_WEIGHTS, rrf, RRF_K, scoreFusion, type ChannelList, type ChannelWeights, type PhrasingLists } from "./fusion.ts";
+import { findOutdated } from "./updates.ts";
 
 export type SearchMode = "lexical" | "dense" | "hybrid";
 
+/** A result, with any older lines that seem to give an outdated value of the same fact. */
+export interface SearchHit extends ScoredDoc {
+  /** Best first. They matched the query too; each is shown here instead of as a result of its own. */
+  outdated?: ScoredDoc[];
+}
+
 export interface SearchOutcome {
-  results: ScoredDoc[];
+  results: SearchHit[];
   /** The mode that actually ran: "lexical" after any fallback. */
   mode: SearchMode;
   /** Channels that produced the results, in pipeline order. */
@@ -24,6 +32,14 @@ export interface SearchOutcome {
 
 export interface SearchMemoryOptions {
   mode?: SearchMode;
+  /** Other phrasings of the same question, from the calling agent. At most MAX_ALSO are used; blanks and repeats are dropped. */
+  also?: string[];
+  /** How channels are merged: "score" (default) or v2's "rrf", which ignores `also`. */
+  fusion?: "score" | "rrf";
+  /** Fold older lines that a newer one seems to replace under it (default true). */
+  foldOutdated?: boolean;
+  /** Share of the reranker's opinion in the order of the reranked head, 0 to 1 (default RERANK_SHARE). */
+  rerankShare?: number;
   /** RRF constant k (default RRF_K). */
   rrfK?: number;
   /** Channel weights for weighted RRF (default HYBRID_WEIGHTS). */
@@ -38,6 +54,22 @@ export interface SearchMemoryOptions {
 }
 
 export const DEFAULT_CANDIDATE_K = 50;
+/** Other phrasings used per search. Each costs one more vector index query; they share one embedding call. */
+export const MAX_ALSO = 4;
+/**
+ * The reranked head is ordered by half the reranker's score and half the fused score, each scaled to 0..1. On the dev
+ * split any share from 0.4 to 0.8 beat the reranker's order alone, which v2 used (docs/retrieval-v3.md).
+ */
+export const RERANK_SHARE = 0.5;
+/** How far down the ranking the outdated check looks. Lines further down are not compared, to bound its CPU. */
+export const FOLD_POOL = 60;
+
+/** The v2 pipeline, for the benchmark's v2 rows. The embedded text also changed: see embeddingTextV2. */
+export const V2_PIPELINE: Readonly<Pick<SearchMemoryOptions, "fusion" | "rerankShare" | "foldOutdated">> = Object.freeze({
+  fusion: "rrf",
+  rerankShare: 1,
+  foldOutdated: false,
+});
 /**
  * How many fused results the reranker rescores. Measured on the benchmark's dev split (36 queries, one query is
  * 0.028) with the int8-quantised local copy of bge-reranker-base: top 20 gave recall@5 0.639 against hybrid's
@@ -76,7 +108,7 @@ export async function searchMemory(
 
   const corpus = filterCorpus(buildCorpus(snapshot, query.now), query);
   const limit = clampLimit(query.limit);
-  const done = (results: ScoredDoc[], channels: ChannelName[]): SearchOutcome => ({
+  const done = (results: SearchHit[], channels: ChannelName[]): SearchOutcome => ({
     results,
     mode,
     channels,
@@ -85,37 +117,43 @@ export async function searchMemory(
   if (query.text.trim().length === 0 || corpus.length === 0) return done([], []);
 
   const candidateK = Math.max(opts.candidateK ?? DEFAULT_CANDIDATE_K, limit);
-  const lists: ChannelList[] = [];
+  const useScores = opts.fusion !== "rrf";
+  const phrasings = useScores ? [query.text, ...otherPhrasings(query.text, opts.also)] : [query.text];
+  let denseLists: ChannelList["items"][] | undefined;
 
   if (mode !== "lexical" && embedder && vectorIndex) {
     try {
       const dense = new DenseRetriever(embedder, vectorIndex, query.prefix ? { pathPrefix: query.prefix } : {});
-      lists.push({ name: "dense", items: await dense.retrieve(query.text, corpus, candidateK) });
+      denseLists = await dense.retrieveAll(phrasings, corpus, candidateK);
     } catch {
       reasons.push(DENSE_FAILED);
       mode = "lexical";
     }
   }
-  if (mode !== "dense") {
-    // Weak-match pruning only when lexical is the only channel: in hybrid, fusion sees every lexical
-    // candidate, since a partial word match plus a strong semantic match is a good result.
-    // Checked on the dev split (36 queries) because hybrid loses some of dense's paraphrase hits: the
-    // results that push them out are almost all in both channels' lists (28 of 30 across the three lost
-    // dev queries), and RRF with k = 60 rates two middling ranks above one first place. Most of them are
-    // real lexical matches on a topic word, not the weak tail, so pruning before fusion changed little:
-    // BM25's own 0.3 floor left recall@5 at 0.583 (MRR 0.538 to 0.546, nDCG@10 0.570 to 0.583, under one
-    // query's worth) and a 0.5 floor lost a query (recall@5 0.556). Within noise, so no change.
-    const lexical = new Bm25Retriever({ ...opts.bm25, minRelativeScore: lists.length === 0 ? undefined : 0 });
-    lists.unshift({ name: "lexical", items: lexical.search(query.text, corpus, candidateK) });
-  }
+  // Weak-match pruning only when lexical is the only channel: in hybrid, fusion sees every lexical candidate, since
+  // a partial word match plus a strong semantic match is a good result.
+  const lexical = mode === "dense" ? undefined : new Bm25Retriever({ ...opts.bm25, minRelativeScore: denseLists ? 0 : undefined });
+  const lists: PhrasingLists[] = phrasings.map((text, i) => ({
+    ...(lexical ? { lexical: lexical.searchScored(text, corpus, candidateK) } : {}),
+    ...(denseLists ? { dense: denseLists[i] ?? [] } : {}),
+  }));
+  const channels: ChannelName[] = [...(lexical ? (["lexical"] as const) : []), ...(denseLists ? (["dense"] as const) : [])];
 
-  let results = rrf(lists, opts.rrfK ?? RRF_K, opts.weights ?? HYBRID_WEIGHTS);
-  const channels: ChannelName[] = lists.map((l) => l.name);
+  // One list needs no fusion: rrf keeps its order and v2's scores.
+  const one = lists[0]!;
+  let results =
+    useScores && (lists.length > 1 || channels.length > 1)
+      ? scoreFusion(lists)
+      : rrf(
+          [...(one.lexical ? [{ name: "lexical" as const, items: one.lexical.items }] : []), ...(one.dense ? [{ name: "dense" as const, items: one.dense }] : [])],
+          opts.rrfK ?? RRF_K,
+          opts.weights ?? HYBRID_WEIGHTS,
+        );
 
   const topN = opts.rerankTopN ?? DEFAULT_RERANK_TOP_N;
   if (deps?.reranker && topN > 0 && results.length > 0) {
     try {
-      results = await rerank(deps.reranker, query.text, results, topN);
+      results = await rerank(deps.reranker, query.text, results, topN, opts.rerankShare ?? RERANK_SHARE);
       channels.push("rerank");
     } catch {
       reasons.push(RERANK_FAILED);
@@ -123,7 +161,47 @@ export async function searchMemory(
   }
 
   results = applyRankingFeatures(results, { now: query.now, ...(query.asOf ? { asOf: query.asOf } : {}), ...(opts.ranking ? { ranking: opts.ranking } : {}) });
-  return done(results.slice(0, limit), channels);
+  const hits = opts.foldOutdated === false ? results : foldOutdated(results, query.asOf ?? isoDay(query.now));
+  return done(hits.slice(0, limit), channels);
+}
+
+function otherPhrasings(text: string, also: string[] | undefined): string[] {
+  const seen = new Set([text.trim().toLowerCase()]);
+  const out: string[] = [];
+  for (const raw of also ?? []) {
+    const p = raw.trim();
+    if (p.length === 0 || seen.has(p.toLowerCase())) continue;
+    seen.add(p.toLowerCase());
+    out.push(p);
+    if (out.length === MAX_ALSO) break;
+  }
+  return out;
+}
+
+/**
+ * Moves each line that a newer one seems to replace under that newer line, which takes the better of their two
+ * places. Nothing is dropped: a folded line stays in the outcome, attached to the line that outdates it. Only lines
+ * live on `asOf` are compared, so history asked for with includeHistory is left alone (it is already marked).
+ */
+function foldOutdated(results: ScoredDoc[], asOf: string): SearchHit[] {
+  const pool = results.slice(0, FOLD_POOL);
+  const outdated = findOutdated(pool.map((r) => r.doc).filter((d) => isVisibleAt(d, asOf)));
+  if (outdated.size === 0) return results;
+  const byId = new Map(pool.map((r) => [r.doc.id, r]));
+  const placed = new Map<string, SearchHit>();
+  const out: SearchHit[] = [];
+  for (const r of results) {
+    const newer = outdated.get(r.doc.id);
+    const id = newer?.id ?? r.doc.id;
+    let hit = placed.get(id);
+    if (!hit) {
+      hit = { ...(newer ? byId.get(id)! : r), score: r.score };
+      placed.set(id, hit);
+      out.push(hit);
+    }
+    if (newer) (hit.outdated ??= []).push(r);
+  }
+  return out;
 }
 
 function clampLimit(limit: number): number {
@@ -132,10 +210,10 @@ function clampLimit(limit: number): number {
 }
 
 /**
- * Rescores the first `topN` fused results with the cross-encoder and puts them in rerank order
- * (fused score breaks ties). Their score becomes 1 + the rerank score scaled to 0..1 within the
- * head (0.5 when all are equal), which keeps every reranked result above the untouched tail (fused
- * RRF scores are far below 1) and gives the ranking features a positive, relative scale to act on.
+ * Rescores the first `topN` fused results with the cross-encoder and orders them by
+ * share * rerank score + (1 - share) * fused score, both scaled to 0..1 within the head (0.5 when all are equal;
+ * the fused score breaks ties). Their score becomes 1 + that, which keeps every reranked result above the untouched tail (fused
+ * scores are at most 1) and gives the ranking features a positive, relative scale to act on.
  * Throws when the reranker fails or returns the wrong number of finite scores.
  */
 async function rerank(
@@ -143,21 +221,30 @@ async function rerank(
   query: string,
   fused: ScoredDoc[],
   topN: number,
+  share: number,
 ): Promise<ScoredDoc[]> {
   const head = fused.slice(0, topN);
-  const scores = await reranker.rerank(query, head.map((r) => passageText(r.doc)));
+  const scores = await reranker.rerank(query, head.map((r) => (share === 1 ? passageText : describedPassageText)(r.doc)));
   if (!Array.isArray(scores) || scores.length !== head.length || !scores.every((s) => Number.isFinite(s))) {
     throw new Error("The reranker returned the wrong number of scores.");
   }
-  const min = Math.min(...scores);
-  const span = Math.max(...scores) - min;
-  const ordered = head
-    .map((r, i) => ({ r, s: scores[i]! }))
-    .sort((a, b) => b.s - a.s || (b.r.fused ?? 0) - (a.r.fused ?? 0) || compareDocs(a.r.doc, b.r.doc));
-  const reranked = ordered.map(({ r, s }, i) => ({
-    ...r,
-    channels: { ...r.channels, rerank: { rank: i + 1, score: s } },
-    score: 1 + (span > 0 ? (s - min) / span : 0.5),
-  }));
+  const scaled = toUnit(scores);
+  const fusedScaled = toUnit(head.map((r) => r.fused ?? r.score));
+  const byRerank = scores.map((_, i) => i).sort((a, b) => scores[b]! - scores[a]! || a - b);
+  const rerankRank = new Map(byRerank.map((i, rank) => [i, rank + 1]));
+  const reranked = head
+    .map((r, i) => ({
+      ...r,
+      channels: { ...r.channels, rerank: { rank: rerankRank.get(i)!, score: scores[i]! } },
+      score: 1 + share * scaled[i]! + (1 - share) * fusedScaled[i]!,
+    }))
+    .sort((a, b) => b.score - a.score || (b.fused ?? 0) - (a.fused ?? 0) || compareDocs(a.doc, b.doc));
   return [...reranked, ...fused.slice(topN)];
+}
+
+/** Scales to 0..1 by the smallest and largest value; 0.5 for all when they are equal. */
+function toUnit(xs: number[]): number[] {
+  const min = Math.min(...xs);
+  const span = Math.max(...xs) - min;
+  return xs.map((x) => (span > 0 ? (x - min) / span : 0.5));
 }

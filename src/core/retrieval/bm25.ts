@@ -265,24 +265,38 @@ export class Bm25Retriever implements Retriever {
 
   /** Synchronous form of retrieve. */
   search(query: string, corpus: RetrievalDoc[], k: number): { doc: RetrievalDoc; score: number }[] {
-    if (k <= 0 || corpus.length === 0) return [];
+    return this.searchScored(query, corpus, k).items;
+  }
+
+  /**
+   * search, plus the most a line could score for this query: the sum of its terms' idf, words the memory does not
+   * hold included. score / maxScore says how much of the question a line covers, on a scale that means the same for
+   * every query, which is what score fusion needs.
+   */
+  searchScored(query: string, corpus: RetrievalDoc[], k: number): { items: { doc: RetrievalDoc; score: number }[]; maxScore: number } {
+    if (k <= 0 || corpus.length === 0) return { items: [], maxScore: 0 };
     const index = this.indexFor(corpus);
     const qPhrase = phraseOf(query);
     const { concepts, rest } = expandQuery(index, qPhrase);
     const terms = [...new Set([...tokenise(rest), ...concepts])];
-    if (terms.length === 0) return [];
+    if (terms.length === 0) return { items: [], maxScore: 0 };
 
     const n = index.docs.length;
     const scores = new Float64Array(n);
     const own = new Uint8Array(n);
     const touched: number[] = [];
     let matchedTerms = 0;
+    let maxScore = 0;
     for (const t of terms) {
       const p = index.postings.get(t);
-      if (!p) continue;
+      if (!p) {
+        maxScore += Math.log(1 + (n + 0.5) / 0.5);
+        continue;
+      }
       matchedTerms++;
       const df = p.docs.length;
       const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
+      maxScore += idf;
       for (let j = 0; j < p.docs.length; j++) {
         const d = p.docs[j]!;
         const tf = p.tfs[j]!;
@@ -301,7 +315,7 @@ export class Bm25Retriever implements Retriever {
       results.push({ doc, score: scores[d]! * boost });
     }
     results.sort((x, y) => y.score - x.score || compareDocs(x.doc, y.doc));
-    return pruneWeak(results, matchedTerms, this.minRelativeScore).slice(0, k);
+    return { items: pruneWeak(results, matchedTerms, this.minRelativeScore).slice(0, k), maxScore };
   }
 
   private indexFor(corpus: RetrievalDoc[]): Bm25Index {

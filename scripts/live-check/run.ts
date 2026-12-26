@@ -11,7 +11,7 @@
 // one HTTP request to the test Worker, and reconcile's own meter counts subrequests as the Worker would.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { searchMemory, mrr, ndcgAtK, recallAtK } from "../../src/core/retrieval/index.ts";
+import { searchMemory, mrr, ndcgAtK, recallAtK, V2_PIPELINE } from "../../src/core/retrieval/index.ts";
 import { TOOLS } from "../../src/core/tools.ts";
 import type { RetrievalDeps, ToolContext } from "../../src/core/types.ts";
 import { LocalEmbedder, DEFAULT_CACHE_DIR } from "../../src/store/index/local.ts";
@@ -155,6 +155,9 @@ async function steps1to4() {
         s.deps,
         {
           mode: s.mode,
+          // These rows are named after the v2 systems. The live index holds the v3 text, so they compare with
+          // bench/results/live-check.json only loosely.
+          ...V2_PIPELINE,
           rrfK: 60,
         },
       );

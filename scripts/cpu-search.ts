@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { snapshotFromDir } from "../src/cli/brief.ts";
 import { TOOLS } from "../src/core/tools.ts";
-import type { ToolContext } from "../src/core/types.ts";
+import { buildCorpus } from "../src/core/retrieval/index.ts";
+import type { RetrievalDeps, ToolContext } from "../src/core/types.ts";
 import { InMemoryStore } from "../src/store/memory.ts";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
@@ -37,9 +38,9 @@ const freshStore = async (changed = true): Promise<InMemoryStore> => {
 const ctxFor = (store: InMemoryStore): ToolContext => ({ store, actor: { client: "cpu", user: "cpu" }, now: () => NOW });
 
 /** CPU milliseconds (user + system) spent inside one search call. */
-async function cpuMs(ctx: ToolContext, query: string): Promise<number> {
+async function cpuMs(ctx: ToolContext, query: string, extra: Record<string, unknown> = {}): Promise<number> {
   const start = process.cpuUsage();
-  await search!.handler(ctx, { query, limit: 5 });
+  await search!.handler(ctx, { query, limit: 5, ...extra });
   const used = process.cpuUsage(start);
   return (used.user + used.system) / 1000;
 }
@@ -60,6 +61,44 @@ const shared = ctxFor(await freshStore(false));
 await cpuMs(shared, q(0));
 const cached: number[] = [];
 for (let i = 0; i < RUNS; i++) cached.push(await cpuMs(shared, q(i)));
+
+// Hybrid without the models: a stub embedder and an index that answers with 100 fixed hits, as Vectorize does. On
+// Workers the models and the index run elsewhere, so what is left is the CPU the Worker itself spends.
+const corpusDocs = buildCorpus(snapshot, NOW);
+const stub: RetrievalDeps = {
+  embedder: { model: "stub", dimensions: 1, embed: async (texts) => texts.map(() => new Float32Array([1])) },
+  index: {
+    upsert: async () => undefined,
+    deleteByIds: async () => undefined,
+    idsForPath: async () => [],
+    query: async (_v, topK) => corpusDocs.slice(0, Math.min(topK, 100)).map((d, i) => ({ id: d.id, docId: d.id, score: 0.9 - i / 500 })),
+  },
+};
+const hybridCtx: ToolContext = { ...shared, retrieval: stub };
+// Three phrasings in all. Ignored, not refused, by a version of the tool that does not know the input.
+const also = { also: ["planned release date of the new version", "Sleep Coach subscription cost"] };
+const hybrid: number[] = [];
+const hybridAlso: number[] = [];
+const lexicalAlso: number[] = [];
+for (let i = 0; i < 20; i++) await cpuMs(hybridCtx, q(i), also);
+for (let i = 0; i < RUNS; i++) {
+  hybrid.push(await cpuMs(hybridCtx, q(i)));
+  hybridAlso.push(await cpuMs(hybridCtx, q(i), also));
+  lexicalAlso.push(await cpuMs(shared, q(i), also));
+}
+
+// One line appended to the largest file of the corpus, which is where the check for possible updates costs most.
+const append = TOOLS.find((t) => t.name === "memory_append");
+if (!append) throw new Error("no memory_append tool");
+const LARGEST = Object.keys(files).sort((a, b) => files[b]!.length - files[a]!.length)[0] ?? "";
+const appendMs: number[] = [];
+for (let i = 0; i < RUNS + 10; i++) {
+  const ctx = ctxFor(await freshStore(false));
+  const start = process.cpuUsage();
+  await append.handler(ctx, { path: LARGEST, lines: [`[stated] The office plant budget is now ${i} pounds a month.`] });
+  const used = process.cpuUsage(start);
+  if (i >= 10) appendMs.push((used.user + used.system) / 1000);
+}
 
 // A memory_write overwrite of a fictional file just under the 64 KB limit, into a fresh store each time.
 const bigBody = Array.from({ length: 480 }, (_, i) => `- [stated] Snoozly note ${i}: the sleep coach plan reviews bedtime routines weekly with Alex Example. <!-- by:cpu at:2026-11-02 -->`).join("\n");
@@ -82,6 +121,10 @@ process.stdout.write(
     `Lexical memory_search, ${snapshot.files.length} files, ${RUNS} runs each, Node ${process.version}, ${arch()}, ${cpus()[0]?.model ?? "unknown CPU"}`,
     `after a write: ${summary(fresh)}`,
     `cached:        ${summary(cached)}`,
+    `cached, 3 phrasings: ${summary(lexicalAlso)}`,
+    `cached hybrid, models stubbed: ${summary(hybrid)}`,
+    `cached hybrid, models stubbed, 3 phrasings: ${summary(hybridAlso)}`,
+    `memory_append of one line to ${LARGEST}: ${summary(appendMs)}`,
     `memory_write of a ${Math.round(bigFile.length / 1024)} KB file: ${summary(writeMs)}`,
     "",
   ].join("\n"),

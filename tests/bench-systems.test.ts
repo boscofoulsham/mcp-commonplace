@@ -126,6 +126,30 @@ describe("createSystems", () => {
   });
 });
 
+describe("v3 systems", () => {
+  it("read the v3 embeddings only, and never borrow the v2 ones", async () => {
+    expect(createSystems(denseEnv, ["v3-hybrid"])[0]!.unavailable).toMatch(/not embedded/);
+    const s = createSystems({ ...env, depsV3: denseEnv.deps }, ["v3-hybrid", "hybrid", "v3-hybrid+rerank"]);
+    expect(s[0]!.unavailable).toBeUndefined();
+    expect(s[1]!.unavailable).toMatch(/not embedded/);
+    expect(s[2]!.unavailable).toMatch(/reranker was not loaded/);
+    expect((await s[0]!.search({ text: "press embargo on launch day" }, 3))[0]).toBe(env.docs.find((d) => d.text.includes("press embargo"))?.id);
+  });
+
+  it("only the +also rows use the other phrasings", async () => {
+    const [plain, also] = createSystems(env, ["v3-lexical", "v3-lexical+also"]);
+    const query = { text: "zebra", also: ["press embargo"] };
+    expect(await plain!.search(query, 5)).toEqual([]);
+    expect((await also!.search(query, 5))[0]).toBe(env.docs.find((d) => d.text.includes("press embargo"))?.id);
+  });
+
+  it("only the v3 systems report folded lines", () => {
+    const [bm25, v3] = createSystems(env, ["bm25", "v3-lexical"]);
+    expect(bm25!.folded).toBeUndefined();
+    expect(v3!.folded).toBeTypeOf("function");
+  });
+});
+
 describe("v1IdMapper", () => {
   it("maps body lines by line number and frontmatter hits to the file doc", () => {
     const toId = v1IdMapper(env.docs);

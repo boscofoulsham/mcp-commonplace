@@ -1,6 +1,6 @@
 // Runs the benchmark (DESIGN 7.5): `npm run bench` or
-//   node bench/run.ts [--suite retrieval|stale|privacy|consolidate|all] [--split dev|test|all]
-//                     [--systems v1,bm25,dense,hybrid,hybrid+rerank] [--json out] [--markdown out]
+//   node bench/run.ts [--suite retrieval|stale|updates|privacy|consolidate|all] [--split dev|test|all]
+//                     [--systems v1,bm25,dense,hybrid,hybrid+rerank,v3-hybrid,...] [--json out] [--markdown out]
 //                     [--thresholds file] [--no-embed]
 // Prints the markdown report, writes bench/results/latest.json and latest.md, and exits 1 only when a
 // floor in bench/thresholds.json fails or did not run. Targets are printed as MET, MISSED or NOT RUN and never fail it.
@@ -19,10 +19,11 @@ import { runPrivacy } from "./suites/privacy.ts";
 import { runRetrieval } from "./suites/retrieval.ts";
 import { runStale } from "./suites/stale.ts";
 import { createSystems, type SystemEnv } from "./systems.ts";
-import { parseSystemNames, SYSTEM_NAMES } from "./system-names.ts";
+import { embeddingFor, parseSystemNames, SYSTEM_NAMES, usesReranker } from "./system-names.ts";
+import { runUpdates } from "./suites/updates.ts";
 import { evaluateAll, exitCodeFor, parseThresholds, renderOutcomes } from "./thresholds.ts";
 
-const SUITES = ["retrieval", "stale", "privacy", "consolidate"] as const;
+const SUITES = ["retrieval", "stale", "updates", "privacy", "consolidate"] as const;
 type Suite = (typeof SUITES)[number];
 
 const USAGE = `usage: node bench/run.ts [--suite ${SUITES.join("|")}|all] [--split dev|test|all]
@@ -62,16 +63,21 @@ async function main(): Promise<number> {
 
   const data = await loadBench(BENCH_ROOT, BENCH_NOW);
   const rankingSuites = suites.some((s) => s === "retrieval" || s === "stale");
-  const wantsDense = rankingSuites && systemNames.some((n) => n === "dense" || n === "hybrid" || n === "hybrid+rerank");
-  const wantsEmbedder = (wantsDense || suites.includes("consolidate")) && !values["no-embed"];
+  const wants = (text: "v2" | "v3"): boolean => rankingSuites && systemNames.some((n) => embeddingFor(n) === text);
+  const wantsEmbedder = (wants("v2") || suites.includes("consolidate")) && !values["no-embed"];
   let embedded: Embedded | undefined;
   if (wantsEmbedder) {
     console.error(`embedding ${data.docs.length} lines (cache: ${join(DEFAULT_CACHE_DIR, "embeddings")}) ...`);
-    embedded = await embedCorpus(data.docs);
+    embedded = await embedCorpus(data.docs, undefined, "v2");
     console.error(`embedded ${embedded.embedded} new, reused ${embedded.reused}`);
   }
-  const env: SystemEnv = { snapshot: data.snapshot, docs: data.docs, now: BENCH_NOW, ...(embedded ? { deps: embedded.deps } : {}) };
-  if (embedded && rankingSuites && systemNames.includes("hybrid+rerank")) {
+  let embeddedV3: Embedded | undefined;
+  if (wants("v3") && !values["no-embed"]) {
+    embeddedV3 = await embedCorpus(data.docs);
+    console.error(`embedded ${embeddedV3.embedded} new, reused ${embeddedV3.reused} (v3 text)`);
+  }
+  const env: SystemEnv = { snapshot: data.snapshot, docs: data.docs, now: BENCH_NOW, ...(embedded ? { deps: embedded.deps } : {}), ...(embeddedV3 ? { depsV3: embeddedV3.deps } : {}) };
+  if ((embedded || embeddedV3) && rankingSuites && systemNames.some(usesReranker)) {
     console.error(`loading the reranker ${LOCAL_RERANK_MODEL} (int8-quantised; Workers AI runs it unquantised) ...`);
     const loaded = await loadReranker();
     if ("reranker" in loaded) env.reranker = loaded.reranker;
@@ -86,7 +92,7 @@ async function main(): Promise<number> {
     meta: {
       date: new Date().toISOString(),
       commit: currentCommit(),
-      embedder: embedded?.model ?? null,
+      embedder: (embedded ?? embeddedV3)?.model ?? null,
       reranker: env.reranker ? `${LOCAL_RERANK_MODEL} (int8-quantised q8 weights; Workers AI runs the model unquantised)` : null,
       node: process.version,
       clock: BENCH_NOW.toISOString(),
@@ -96,6 +102,7 @@ async function main(): Promise<number> {
   };
   if (suites.includes("retrieval")) report.retrieval = await runRetrieval(data.retrieval, systems, splits);
   if (suites.includes("stale")) report.stale = await runStale(data.stale, systems, splits);
+  if (suites.includes("updates")) report.updates = await runUpdates(BENCH_ROOT, data, BENCH_NOW, splits);
   if (suites.includes("privacy")) {
     report.privacy = await runPrivacy(data.privacy, data.consolidate.injections, data.snapshot, data.retrieval.map((q) => q.query), BENCH_NOW);
   }

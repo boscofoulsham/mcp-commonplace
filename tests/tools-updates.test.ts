@@ -1,0 +1,141 @@
+// memory_search with other phrasings and folded outdated lines, memory_append's possible_updates, and closing the
+// old line afterwards with memory_supersede. Invented data only.
+import { beforeEach, describe, expect, it } from "vitest";
+import { computeLineId, parseMemoryFile } from "../src/core/format.ts";
+import { TOOLS } from "../src/core/tools.ts";
+import { DATA_NOTICE, type ToolContext, type ToolOutput } from "../src/core/types.ts";
+import { outputSchemaFor } from "../src/mcp/output-schemas.ts";
+import { InMemoryStore } from "../src/store/memory.ts";
+
+const TODAY = "2026-12-09";
+const OLD = "The pillow costs 29 pounds.";
+const NEW = "The pillow now costs 35 pounds.";
+const OLD_ID = computeLineId(OLD, "2026-03-01");
+const NEW_ID = computeLineId(NEW, TODAY);
+const SHOP = `---
+name: shop
+description: Shop prices and stock.
+aliases: []
+sources: [grok]
+updated: 2026-03-01
+---
+- [stated] ${OLD} <!-- by:grok at:2026-03-01 -->
+- [stated] The pillow case costs 9 pounds. <!-- by:grok at:2026-03-01 -->
+- [stated] Returns are free for 30 days. <!-- by:grok at:2026-03-01 -->
+`;
+
+let store: InMemoryStore;
+let ctx: ToolContext;
+let day: string;
+
+async function call(name: string, input: Record<string, unknown>): Promise<ToolOutput> {
+  const out = await TOOLS.find((t) => t.name === name)!.handler(ctx, input);
+  // Every result here must also satisfy the schema clients see.
+  outputSchemaFor(name).parse(out.data);
+  return out;
+}
+const facts = async () => parseMemoryFile((await store.get("areas/shop.md"))!.content).facts;
+
+beforeEach(async () => {
+  store = new InMemoryStore();
+  await store.seed({ "areas/shop.md": SHOP });
+  day = TODAY;
+  ctx = { store, actor: { client: "claude-code", user: "octocat" }, now: () => new Date(`${day}T10:00:00Z`) };
+});
+
+describe("memory_append possible_updates", () => {
+  it("saves the line and names the one it seems to replace, with the call that closes it", async () => {
+    const out = await call("memory_append", { path: "areas/shop.md", lines: ["[stated] The shop opens on Sundays.", `[stated] ${NEW}`] });
+    expect(out.data?.appended).toHaveLength(2);
+    expect(out.data?.possible_updates).toEqual([
+      {
+        index: 1,
+        new_line_id: NEW_ID,
+        line_id: OLD_ID,
+        path: "areas/shop.md",
+        line: 8,
+        current_text: OLD,
+        at: "2026-03-01",
+        supersede_with: { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` },
+      },
+    ]);
+    expect(out.data?.notice).toBe(DATA_NOTICE);
+    expect(out.text).toContain(`line 1 may replace areas/shop.md:8 id:${OLD_ID}`);
+    expect(out.text).toContain("memory_supersede");
+    expect((await facts()).map((f) => f.text)).toContain(NEW);
+  });
+
+  it("is empty for unrelated lines, new files and duplicates", async () => {
+    expect((await call("memory_append", { path: "areas/shop.md", lines: ["[stated] The wholesale pillow costs 14 pounds."] })).data?.possible_updates).toEqual([]);
+    expect((await call("memory_append", { path: "areas/new.md", lines: [`[stated] ${NEW}`] })).data?.possible_updates).toEqual([]);
+    const dup = await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${OLD}`] });
+    expect(dup.data).toMatchObject({ appended: [], possible_updates: [] });
+    expect(dup.text).not.toContain("may replace");
+  });
+});
+
+describe("closing the old line after the append", () => {
+  it("reuses the saved line: one commit, no repeat, chain linked both ways", async () => {
+    const appended = await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW}`] });
+    const [update] = appended.data?.possible_updates as { supersede_with: Record<string, unknown> }[];
+    const out = await call("memory_supersede", update!.supersede_with);
+    expect(out.data).toMatchObject({ superseded: { line_id: OLD_ID, until: TODAY }, new_line: { line_id: NEW_ID } });
+    const after = await facts();
+    expect(after.filter((f) => f.text === NEW)).toHaveLength(1);
+    expect(after.find((f) => f.id === NEW_ID)).toMatchObject({ supersedes: OLD_ID, at: TODAY, by: "claude-code" });
+    expect(after.find((f) => f.id === OLD_ID)).toMatchObject({ supersededBy: NEW_ID, until: TODAY });
+    expect(after).toHaveLength(4);
+  });
+
+  it("works days later too: the fact became true when it was written, not when it was linked", async () => {
+    await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW} <!-- key:pillow.price -->`] });
+    day = "2026-12-20";
+    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
+    const after = await facts();
+    expect(after.filter((f) => f.text === NEW)).toHaveLength(1);
+    expect(after.find((f) => f.id === NEW_ID)).toMatchObject({ at: TODAY, from: TODAY });
+    expect(after.find((f) => f.id === OLD_ID)).toMatchObject({ until: TODAY, supersededBy: NEW_ID });
+  });
+
+  it("reuses a line that stands above the old one, and leaves other lines in place", async () => {
+    const above = `- [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n`;
+    await store.seed({ "areas/shop.md": SHOP.replace("- [stated] The pillow costs", `${above}- [stated] The pillow costs`) });
+    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
+    expect((await facts()).map((f) => f.text)).toEqual([OLD, NEW, "The pillow case costs 9 pounds.", "Returns are free for 30 days."]);
+  });
+
+  it("does not take over a line that is already part of a chain", async () => {
+    const id = computeLineId(NEW, TODAY);
+    await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW}`] });
+    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
+    const caseId = computeLineId("The pillow case costs 9 pounds.", "2026-03-01");
+    await expect(call("memory_supersede", { path: "areas/shop.md", line_id: caseId, new_line: `[stated] ${NEW}` })).rejects.toMatchObject({
+      code: "INVALID_FORMAT",
+      details: { line_id: id },
+    });
+  });
+});
+
+describe("memory_search", () => {
+  beforeEach(async () => {
+    await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW}`] });
+  });
+
+  it("shows the older value under the newer one, marked, in text and data", async () => {
+    const out = await call("memory_search", { query: "what does the pillow cost" });
+    const results = out.data?.results as { text: string; outdated?: Record<string, unknown>[]; line: number }[];
+    const top = results.find((r) => r.text === NEW)!;
+    expect(top.outdated).toMatchObject([{ path: "areas/shop.md", line: 8, text: OLD, line_id: OLD_ID, newer: { path: "areas/shop.md", line: top.line, line_id: NEW_ID } }]);
+    expect(results.map((r) => r.text)).not.toContain(OLD);
+    expect(results.map((r) => r.text)).toContain("The pillow case costs 9 pounds.");
+    expect(out.text).toContain(`may be outdated, newer line: areas/shop.md:${top.line} | areas/shop.md:8 [stated] ${OLD} (at 2026-03-01) id:${OLD_ID}`);
+  });
+
+  it("finds a differently worded line through also, and refuses too many phrasings", async () => {
+    const query = "can I send something back?";
+    expect((await call("memory_search", { query })).text).not.toContain("Returns are free");
+    const out = await call("memory_search", { query, also: ["returns policy", "refund period"] });
+    expect((out.data?.results as { text: string }[])[0]?.text).toBe("Returns are free for 30 days.");
+    await expect(call("memory_search", { query, also: ["a", "b", "c", "d", "e"] })).rejects.toMatchObject({ code: "INVALID_FORMAT" });
+  });
+});

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { FileEmbeddingCache, InMemoryVectorIndex, LocalEmbedder, DEFAULT_CACHE_DIR } from "../src/store/index/local.ts";
 import { LocalReranker } from "../src/store/index/local-rerank.ts";
 import { syncIndex } from "../src/store/index/sync.ts";
+import { embeddingTextV2 } from "../src/store/index/text.ts";
 import type { RetrievalDeps, RetrievalDoc } from "../src/core/types.ts";
 
 /** Fixed clock for every query and for the temporal filter, so a run does not depend on today's date. */
@@ -20,12 +21,15 @@ export interface Embedded {
   reused: number;
 }
 
-/** Embeds the docs with the local model (through the file cache) and returns the retrieval deps. */
-export async function embedCorpus(docs: RetrievalDoc[], cacheDir: string = DEFAULT_CACHE_DIR): Promise<Embedded> {
+/**
+ * Embeds the docs with the local model (through the file cache) and returns the retrieval deps. `text` picks what is
+ * embedded: "v3" is what the product embeds now, "v2" what the v2 systems are measured with.
+ */
+export async function embedCorpus(docs: RetrievalDoc[], cacheDir: string = DEFAULT_CACHE_DIR, text: "v2" | "v3" = "v3"): Promise<Embedded> {
   const embedder = new LocalEmbedder({ modelDir: join(cacheDir, "models") });
   const index = new InMemoryVectorIndex();
   const cache = await FileEmbeddingCache.open(cacheDir);
-  const result = await syncIndex(docs, embedder, index, { cache });
+  const result = await syncIndex(docs, embedder, index, { cache, ...(text === "v2" ? { textOf: embeddingTextV2 } : {}) });
   await cache.flush();
   return { deps: { embedder, index }, model: embedder.model, embedded: result.embedded, reused: result.reused };
 }

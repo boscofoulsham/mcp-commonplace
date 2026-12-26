@@ -192,6 +192,28 @@ export function passageText(doc: RetrievalDoc): string {
   return `${doc.fileName}${doc.section ? ` (${doc.section})` : ""}: ${doc.text}`;
 }
 
+/** Descriptions are one sentence; a longer one is cut here so it cannot drown the fact it introduces. */
+const MAX_CONTEXT_CHARS = 200;
+
+/**
+ * The file's description as context for one of its lines, or "" when there is none worth using. File-level docs
+ * already are the description.
+ */
+export function contextOf(doc: RetrievalDoc): string {
+  const d = doc.description.trim();
+  return doc.fileLevel || d.length === 0 || d.startsWith("TODO") ? "" : d.slice(0, MAX_CONTEXT_CHARS);
+}
+
+/**
+ * passageText plus the file's description, which often holds the everyday word a question uses ("the CTO",
+ * "pharmacy") where the line has only a name. What the reranker reads (docs/retrieval-v3.md).
+ */
+export function describedPassageText(doc: RetrievalDoc): string {
+  const context = contextOf(doc);
+  if (!context) return passageText(doc);
+  return `${doc.fileName}${doc.section ? ` > ${doc.section}` : ""} (${context}): ${doc.text}`;
+}
+
 /** Deterministic order for equal scores: path, then line, then id (plain code-unit comparison, same in every runtime). */
 export function compareDocs(a: RetrievalDoc, b: RetrievalDoc): number {
   if (a.path !== b.path) return a.path < b.path ? -1 : 1;

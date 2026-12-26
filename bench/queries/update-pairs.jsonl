@@ -128,3 +128,31 @@
 {"id": "no-068", "kind": "rule", "older": "Do not call customers before 9am.", "newer": "Do not email customers after 8pm.", "update": false}
 {"id": "no-069", "kind": "rule", "older": "Never use emoji in legal copy.", "newer": "Never use exclamation marks in legal copy.", "update": false}
 {"id": "no-070", "kind": "rule", "older": "Text must be at least 16 pixels.", "newer": "Buttons must be at least 44 pixels.", "update": false}
+{"id": "cue-up-01", "kind": "number", "older": "The gift card limit is 50 pounds.", "newer": "The gift card limit is now 100 pounds.", "update": true}
+{"id": "cue-up-02", "kind": "number", "older": "Our monthly ad budget for the podcast is 900 pounds.", "newer": "The podcast ad budget was raised to 1,500 pounds a month.", "update": true}
+{"id": "cue-up-03", "kind": "number", "older": "The studio has 12 desks.", "newer": "The studio is up to 20 desks.", "update": true}
+{"id": "cue-up-04", "kind": "date", "older": "The Kids app launch is 5 May.", "newer": "The Kids app launch was pushed from 5 May to 9 June.", "update": true}
+{"id": "cue-up-05", "kind": "name", "older": "Invoices are handled by Ivo Marsh.", "newer": "Invoices are now handled by Dana Pell.", "update": true}
+{"id": "cue-up-06", "kind": "number", "older": "The waiting room holds 30 people.", "newer": "The waiting room was extended to 45 people.", "update": true}
+{"id": "cue-up-07", "kind": "status", "older": "Weekend support is planned.", "newer": "Weekend support is now live.", "update": true}
+{"id": "cue-up-08", "kind": "number", "older": "Delivery takes 5 days.", "newer": "Delivery now takes 2 days.", "update": true}
+{"id": "cue-no-01", "kind": "qualifier", "older": "The gift card limit is 50 pounds.", "newer": "The discount limit is now 100 pounds.", "update": false}
+{"id": "cue-no-02", "kind": "qualifier", "older": "The pillow case costs 9 pounds.", "newer": "The pillow now costs 35 pounds.", "update": false}
+{"id": "cue-no-03", "kind": "qualifier", "older": "The pillow costs 29 pounds.", "newer": "The pillow case price was raised to 11 pounds.", "update": false}
+{"id": "cue-no-04", "kind": "qualifier", "older": "The wholesale price of the blanket is 22 pounds.", "newer": "The retail price of the blanket was raised to 60 pounds.", "update": false}
+{"id": "cue-no-05", "kind": "qualifier", "older": "The annual plan costs 50 pounds.", "newer": "The monthly plan was raised to 7 pounds.", "update": false}
+{"id": "cue-no-06", "kind": "qualifier", "older": "The staging server has 2 GB of memory.", "newer": "The server was moved to 16 GB of memory.", "update": false}
+{"id": "cue-no-07", "kind": "person", "older": "Rina works four days a week.", "newer": "Jude now works three days a week.", "update": false}
+{"id": "cue-no-08", "kind": "person", "older": "Rina reports to Farid.", "newer": "Jude now reports to Greta.", "update": false}
+{"id": "cue-no-09", "kind": "person", "older": "Farid's phone allowance is 20 pounds.", "newer": "Greta's phone allowance was raised to 40 pounds.", "update": false}
+{"id": "cue-no-10", "kind": "project", "older": "The podcast budget is 4,000 pounds.", "newer": "The pillow budget was cut to 9,000 pounds.", "update": false}
+{"id": "cue-no-11", "kind": "project", "older": "The podcast launch is 2 March.", "newer": "The referral launch moved to 9 April.", "update": false}
+{"id": "cue-no-12", "kind": "project", "older": "Snoozly Kids has 2,000 subscribers.", "newer": "Snoozly now has 31,000 subscribers.", "update": false}
+{"id": "cue-no-13", "kind": "period", "older": "September churn was 4 percent.", "newer": "October churn went up to 5 percent.", "update": false}
+{"id": "cue-no-14", "kind": "number", "older": "The rate limit for guests is 20 requests a minute.", "newer": "The rate limit was raised from 60 to 120 requests a minute.", "update": false}
+{"id": "cue-no-15", "kind": "detail", "older": "The studio has 12 desks.", "newer": "The studio now has 3 meeting rooms.", "update": false}
+{"id": "cue-no-16", "kind": "detail", "older": "Support uses Trackly.", "newer": "Support is now based in Cardiff.", "update": false}
+{"id": "cue-no-17", "kind": "detail", "older": "Farid owns the referral programme.", "newer": "Farid now owns the podcast.", "update": false}
+{"id": "cue-no-18", "kind": "rule", "older": "Refunds over 50 pounds need approval.", "newer": "Discounts over 20 pounds now need approval.", "update": false}
+{"id": "cue-no-19", "kind": "qualifier", "older": "The Bristol studio opens at 9am.", "newer": "The Cardiff studio now opens at 8am.", "update": false}
+{"id": "cue-no-20", "kind": "qualifier", "older": "Night mode on Android turns on at 21:00.", "newer": "Night mode now turns on at 20:00.", "update": false}

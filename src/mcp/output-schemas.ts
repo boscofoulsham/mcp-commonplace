@@ -76,6 +76,21 @@ const searchResult = z.looseObject({
   until: isoDate.optional(),
   superseded_by: z.string().optional(),
   channels: z.record(z.string(), channelScore),
+  outdated: z
+    .array(
+      z.looseObject({
+        path: z.string(),
+        line: lineNumber,
+        text: z.string(),
+        tag: provenance,
+        at: z.string().optional(),
+        id: z.string(),
+        line_id: z.string(),
+        version: z.string(),
+        newer: z.looseObject({ path: z.string(), line: lineNumber, line_id: z.string() }),
+      }),
+    )
+    .optional(),
 });
 
 const supersedeHint = z.looseObject({
@@ -84,6 +99,17 @@ const supersedeHint = z.looseObject({
   current_line_id: z.string(),
   current_text: z.string(),
   planned_line_id: z.string().optional(),
+});
+
+const possibleUpdate = z.looseObject({
+  index: count,
+  new_line_id: z.string(),
+  line_id: z.string(),
+  path: z.string(),
+  line: lineNumber,
+  current_text: z.string(),
+  at: z.string().optional(),
+  supersede_with: z.looseObject({ path: z.string(), line_id: z.string(), new_line: z.string() }),
 });
 
 const evalLogResult = {
@@ -139,6 +165,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     appended: z.array(z.string()),
     skipped: z.array(z.string()),
     needs_supersede: z.array(supersedeHint),
+    possible_updates: z.array(possibleUpdate),
   }),
   memory_supersede: z.looseObject({
     notice,
