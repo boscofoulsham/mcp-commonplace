@@ -263,6 +263,32 @@ describe("where the work runs", () => {
       await (await ask(env, call(7))).body?.cancel();
       expect(hungUp).toBe(true);
     });
+
+    /** An answer to request 7 whose stream is `body`. */
+    const streaming = (body: ReadableStream<Uint8Array>) =>
+      Object.assign(withEngine().env, {
+        MEMORY_ENGINE: { idFromName: () => "x", get: () => ({ fetch: async () => new Response(body, { headers: { "content-type": "text/event-stream", "x-commonplace-ids": encodeURIComponent("[7]") } }) }) },
+      });
+
+    it("does not report a client that hangs up as a failure", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const reader = (await ask(streaming(new ReadableStream()), call(7))).body!.getReader();
+        const waiting = reader.read();
+        await reader.cancel();
+        await waiting;
+        await new Promise((r) => setTimeout(r, 5));
+        expect(logged).not.toHaveBeenCalled();
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it("keeps an answer whose last two newlines have an empty chunk between them", async () => {
+      const parts = ['event: message\ndata: {"jsonrpc":"2.0","id":7,"result":{}}\n', "", "\n"].map((t) => new TextEncoder().encode(t));
+      const env = streaming(new ReadableStream({ pull: (c) => (parts.length > 0 ? c.enqueue(parts.shift()!) : c.close()) }));
+      expect(messages(await (await ask(env, call(7))).text())).toEqual([{ jsonrpc: "2.0", id: 7, result: {} }]);
+    });
   });
 
   it("runs scheduled work in the object when it is on, and in the Worker otherwise", async () => {
