@@ -156,3 +156,50 @@
 {"id": "cue-no-18", "kind": "rule", "older": "Refunds over 50 pounds need approval.", "newer": "Discounts over 20 pounds now need approval.", "update": false}
 {"id": "cue-no-19", "kind": "qualifier", "older": "The Bristol studio opens at 9am.", "newer": "The Cardiff studio now opens at 8am.", "update": false}
 {"id": "cue-no-20", "kind": "qualifier", "older": "Night mode on Android turns on at 21:00.", "newer": "Night mode now turns on at 20:00.", "update": false}
+{"id": "add-up-01", "kind": "name", "older": "The default region is Frankfurt.", "newer": "The default region is Dublin.", "update": true}
+{"id": "add-up-02", "kind": "name", "older": "Our accountant is Ivo Marsh.", "newer": "Our accountant is Dana Pell.", "update": true}
+{"id": "add-up-03", "kind": "name", "older": "Rina lives in Bristol.", "newer": "Rina lives in Cardiff.", "update": true}
+{"id": "add-up-04", "kind": "name", "older": "The referral programme is run by Farid.", "newer": "The referral programme is run by Greta.", "update": true}
+{"id": "add-up-05", "kind": "name", "older": "Our main supplier is Hanbury Mills.", "newer": "Our main supplier is Orbell Foam.", "update": true}
+{"id": "add-up-06", "kind": "name", "older": "Payments go through Paydock.", "newer": "Payments now go through Tillbridge.", "update": true}
+{"id": "add-up-07", "kind": "name", "older": "Our courier partner is Swiftbox.", "newer": "We switched courier partner to Parcelhop.", "update": true}
+{"id": "add-up-08", "kind": "name", "older": "Support uses Trackly.", "newer": "Support now uses Deskbird instead of Trackly.", "update": true}
+{"id": "add-up-09", "kind": "date", "older": "Call with Dana Pell on 6 May.", "newer": "The call with Dana Pell was pushed to 9 May.", "update": true}
+{"id": "add-up-10", "kind": "date", "older": "The design review is on Tuesday.", "newer": "The design review is on Thursday.", "update": true}
+{"id": "add-up-11", "kind": "number", "older": "The minimum order with Hanbury is 50 units.", "newer": "The minimum order with Hanbury is 80 units.", "update": true}
+{"id": "add-up-12", "kind": "number", "older": "The invoice limit is 300 pounds.", "newer": "The invoice limit is 450 pounds.", "update": true}
+{"id": "add-no-01", "kind": "additive", "older": "Our stockists include Harlow Stores.", "newer": "Our stockists include Penrose Chemists.", "update": false}
+{"id": "add-no-02", "kind": "additive", "older": "The app supports Welsh.", "newer": "The app supports Polish.", "update": false}
+{"id": "add-no-03", "kind": "additive", "older": "The pillow is sold at Tillow Homeware.", "newer": "The pillow is sold at Marden Living.", "update": false}
+{"id": "add-no-04", "kind": "additive", "older": "The sleep tracker syncs with Fitloop.", "newer": "The sleep tracker syncs with Pulseband.", "update": false}
+{"id": "add-no-05", "kind": "additive", "older": "Snoozly's investors include Oak Ventures.", "newer": "Snoozly's investors include Elm Capital.", "update": false}
+{"id": "add-no-06", "kind": "additive", "older": "Our main competitors are Dreamwell and Napster.", "newer": "Our competitors are Pillowtalk and Restly.", "update": false}
+{"id": "add-no-07", "kind": "additive", "older": "The course is available in Germany.", "newer": "The course is available in France.", "update": false}
+{"id": "add-no-08", "kind": "additive", "older": "Rina speaks fluent Welsh.", "newer": "Rina speaks fluent Dutch.", "update": false}
+{"id": "add-no-09", "kind": "additive", "older": "The design team uses Boardly.", "newer": "The design team uses Pixelpad.", "update": false}
+{"id": "add-no-10", "kind": "additive", "older": "Snoozly sponsors the Bristol Marathon.", "newer": "Snoozly sponsors the Cardiff Festival.", "update": false}
+{"id": "add-no-11", "kind": "additive", "older": "Farid manages the Harlow account.", "newer": "Farid manages the Penrose account.", "update": false}
+{"id": "add-no-12", "kind": "additive", "older": "Greta leads Design.", "newer": "Greta leads Research.", "update": false}
+{"id": "add-no-13", "kind": "additive", "older": "The podcast is published on Tunewell.", "newer": "The podcast is published on Earshot.", "update": false}
+{"id": "add-no-14", "kind": "additive", "older": "Snoozly ships to Ireland.", "newer": "Snoozly ships to Norway.", "update": false}
+{"id": "add-no-15", "kind": "additive", "older": "The help centre is translated into German.", "newer": "The help centre is translated into Italian.", "update": false}
+{"id": "add-no-16", "kind": "additive", "older": "Snoozly's suppliers are Hanbury Mills.", "newer": "Snoozly's suppliers are Orbell Foam.", "update": false}
+{"id": "add-no-17", "kind": "additive", "older": "A customer of the pillow team is Harlow Stores.", "newer": "A customer of the pillow team is Penrose Chemists.", "update": false}
+{"id": "add-no-18", "kind": "additive-cue", "older": "Snoozly is stocked by Harlow Stores.", "newer": "Snoozly is now stocked by Penrose Chemists.", "update": false}
+{"id": "add-no-19", "kind": "additive-cue", "older": "The app integrates with Chatter.", "newer": "The app now integrates with Huddleroom.", "update": false}
+{"id": "add-no-20", "kind": "additive-cue", "older": "The app supports Android.", "newer": "The app now supports Windows.", "update": false}
+{"id": "add-no-21", "kind": "additive-cue", "older": "The podcast is sponsored by Harlow.", "newer": "The podcast is now also sponsored by Penrose.", "update": false}
+{"id": "add-no-22", "kind": "additive-cue", "older": "The studio is in Bristol.", "newer": "Another studio is now in Cardiff.", "update": false}
+{"id": "add-no-23", "kind": "additive-cue", "older": "The pillow comes in Grey.", "newer": "The pillow now comes in Navy.", "update": false}
+{"id": "add-no-24", "kind": "repeat", "older": "Order for 200 pillow cases sent to Hanbury.", "newer": "Order for 650 pillow cases sent to Hanbury.", "update": false}
+{"id": "add-no-25", "kind": "repeat", "older": "Call with Dana Pell on 6 May.", "newer": "Call with Dana Pell on 20 May.", "update": false}
+{"id": "add-no-26", "kind": "repeat", "older": "Paid Hanbury 1,200 pounds.", "newer": "Paid Hanbury 900 pounds.", "update": false}
+{"id": "add-no-27", "kind": "repeat", "older": "Rina scored 64 in the sleep quiz.", "newer": "Rina scored 81 in the sleep quiz.", "update": false}
+{"id": "add-no-28", "kind": "repeat", "older": "Jude has a dentist appointment on 4 June.", "newer": "Jude has a dentist appointment on 11 December.", "update": false}
+{"id": "add-no-29", "kind": "repeat", "older": "Invoice from Orbell for 340 pounds.", "newer": "Invoice from Orbell for 610 pounds.", "update": false}
+{"id": "add-no-30", "kind": "repeat", "older": "The team sold 40 pillows at the Leeds fair.", "newer": "The team sold 75 pillows at the Leeds fair.", "update": false}
+{"id": "add-no-31", "kind": "repeat", "older": "Greta ordered 30 samples from Orbell.", "newer": "Greta ordered 45 samples from Orbell.", "update": false}
+{"id": "add-no-32", "kind": "schedule", "older": "Yoga class on Wednesday.", "newer": "Yoga class on Saturday.", "update": false}
+{"id": "add-no-33", "kind": "schedule", "older": "Rina works from home on Mondays.", "newer": "Rina works from home on Fridays.", "update": false}
+{"id": "add-no-34", "kind": "schedule", "older": "The newsletter goes out on Tuesdays.", "newer": "The newsletter goes out on Fridays.", "update": false}
+{"id": "add-no-35", "kind": "currency", "older": "The blanket costs 60 pounds.", "newer": "The blanket costs 70 euros.", "update": false}
