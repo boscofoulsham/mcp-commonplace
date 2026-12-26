@@ -61,9 +61,9 @@ Keep the binding and the migration in `wrangler.toml` for good. To stop using th
 
 ## Switch to the memory object
 
-Set the variable `USE_MEMORY_ENGINE` to `on` under **Settings > Variables and Secrets** to send work to the object, and to `off` to stop. Later deploys keep it. While it is off, agents do not get `memory_brief`.
+The deploy that switches over changes no setting: from then on the Worker sends work to the object whenever it is bound. To stop that without a deploy, set the variable `USE_MEMORY_ENGINE` to `off` under **Settings > Variables and Secrets**. Later deploys keep it. While it is off, agents do not get `memory_brief`. This deploy can also be rolled back to the one that created the object.
 
-The deploy's own checks cannot see the object, because nothing reaches it without signing in. So after switching, check by hand:
+The deploy's own checks cannot see the object, because nothing reaches it without signing in. So check by hand:
 
 1. In a connected app, call `memory_brief` for a real task, then `memory_search`. Apps that were connected before may need to reconnect to see the new tool.
 2. In the dashboard open the Worker, then **Observability**, and look at the CPU time of the `MemoryEngine` entries. If `memory_brief` ends with `exceededCpu` or `exceededResources`, the Free plan does not give objects the 30 seconds: set `USE_MEMORY_ENGINE` to `off`, which takes effect at once.

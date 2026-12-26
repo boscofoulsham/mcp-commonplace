@@ -65,7 +65,7 @@ flowchart LR
   O --> D[D1, R2, KV, Vectorize]
 ```
 
-`USE_MEMORY_ENGINE` decides. "on" sends the work to the object. Anything else, or no binding, does everything in the Worker. The code that does the work (`serve.ts`) is the same in both places, with one difference: **a deployed Worker without the object does not offer `memory_brief`**, and its instructions tell agents to search and read the rules files instead. `wrangler dev` on localhost, the `stdio` command and the CLI have no such limit and always offer it.
+The object does the work whenever it is bound. `USE_MEMORY_ENGINE = "off"`, or no binding, does everything in the Worker. The code that does the work (`serve.ts`) is the same in both places, with one difference: **a deployed Worker without the object does not offer `memory_brief`**, and its instructions tell agents to search and read the rules files instead. `wrangler dev` on localhost, the `stdio` command and the CLI have no such limit and always offer it.
 
 How it holds together:
 

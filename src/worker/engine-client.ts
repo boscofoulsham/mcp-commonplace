@@ -20,9 +20,9 @@ export type EngineJob = { kind: "mcp"; props: Props } | { kind: "runs"; props: P
 
 type EngineEnv = Pick<Env, "MEMORY_ENGINE" | "USE_MEMORY_ENGINE">;
 
-/** Whether requests go to the object: it is bound, and USE_MEMORY_ENGINE is "on". */
+/** Whether requests go to the object: it is bound, and USE_MEMORY_ENGINE does not turn it off. */
 export function engineIsOn(env: EngineEnv): boolean {
-  return env.MEMORY_ENGINE !== undefined && (env.USE_MEMORY_ENGINE ?? "").trim().toLowerCase() === "on";
+  return env.MEMORY_ENGINE !== undefined && !["off", "false", "no", "0"].includes((env.USE_MEMORY_ENGINE ?? "").trim().toLowerCase());
 }
 
 /** The object, for a call the Worker makes itself (cron triggers), or null when it is off or not bound. */

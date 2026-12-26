@@ -142,7 +142,7 @@ async function start(name: string, object: "on" | "off" | "missing"): Promise<Se
       GITHUB_CLIENT_SECRET: randomBytes(16).toString("hex"),
       MEMORY_GITHUB_TOKEN: randomBytes(16).toString("hex"),
       FILE_URL_SECRET: randomBytes(36).toString("base64"),
-      ...(object === "missing" ? {} : { USE_MEMORY_ENGINE: object }),
+      ...(object === "off" ? { USE_MEMORY_ENGINE: "off" } : {}),
     },
     kv_namespaces: [{ binding: "OAUTH_KV", id: "local" }],
     d1_databases: [{ binding: "RUNS_DB", database_name: "runs", database_id: "local" }],

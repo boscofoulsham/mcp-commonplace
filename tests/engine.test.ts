@@ -51,7 +51,7 @@ const SETTINGS = {
 /** An environment with the object bound; `seen` holds what reached it. */
 function withEngine(over: Record<string, unknown> = {}) {
   const seen: Request[] = [];
-  const env = { ...SETTINGS, USE_MEMORY_ENGINE: "on", RUNS_DB: {}, ...over } as unknown as Env;
+  const env = { ...SETTINGS, RUNS_DB: {}, ...over } as unknown as Env;
   const object = new MemoryEngine({ waitUntil() {} } as unknown as DurableObjectState, env);
   const ns = {
     idFromName: (name: string) => name,

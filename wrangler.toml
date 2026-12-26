@@ -35,9 +35,9 @@ MEMORY_BRANCH = "main"
 # Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default: it was within
 # noise on the benchmark's dev split, where the decision was made (see the README).
 # RERANK = "on"
-# The memory object (see [[durable_objects.bindings]]): "on" sends requests to it. Off by default. Without it a deployed
-# Worker does the work itself and does not offer memory_brief.
-# USE_MEMORY_ENGINE = "on"
+# The memory object (see [[durable_objects.bindings]]): "off" does all work in the Worker instead, which then does
+# not offer memory_brief once deployed.
+# USE_MEMORY_ENGINE = "off"
 # Live run state dashboards on other origins (docs/runs.md): exact https origins, comma-separated. Default none.
 # DASHBOARD_ORIGINS = "https://dashboard.example.com"
 
