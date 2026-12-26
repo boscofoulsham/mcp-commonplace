@@ -1,0 +1,130 @@
+{"id": "up-001", "kind": "number", "older": "The free plan includes 5 bedtime stories a month.", "newer": "The free plan includes 8 bedtime stories a month.", "update": true}
+{"id": "up-002", "kind": "number", "older": "Our office rent is 3,200 pounds a month.", "newer": "Office rent went up to 3,650 pounds a month.", "update": true}
+{"id": "up-003", "kind": "number", "older": "The mobile team has four engineers.", "newer": "The mobile team now has six engineers.", "update": true}
+{"id": "up-004", "kind": "number", "older": "Support is open 9am to 5pm on weekdays.", "newer": "Support is open 8am to 8pm on weekdays.", "update": true}
+{"id": "up-005", "kind": "number", "older": "Snoozly Kids costs £4.99 a month.", "newer": "The Snoozly Kids price is now £5.99 a month.", "update": true}
+{"id": "up-006", "kind": "number", "older": "The API rate limit is 60 requests a minute.", "newer": "We raised the API rate limit from 60 to 120 requests a minute.", "update": true}
+{"id": "up-007", "kind": "number", "older": "Average app store rating is 4.3 stars.", "newer": "Average app store rating is 4.6 stars.", "update": true}
+{"id": "up-008", "kind": "number", "older": "Staff get 25 days of holiday a year.", "newer": "Staff holiday is now 28 days a year.", "update": true}
+{"id": "up-009", "kind": "number", "older": "The podcast has 1,200 weekly listeners.", "newer": "The podcast is up to 3,100 weekly listeners.", "update": true}
+{"id": "up-010", "kind": "number", "older": "Rina works four days a week.", "newer": "Rina has dropped to three days a week.", "update": true}
+{"id": "up-011", "kind": "number", "older": "Churn is 6 percent a month.", "newer": "Monthly churn is down to 4 percent.", "update": true}
+{"id": "up-012", "kind": "number", "older": "The sleep sounds library has 80 tracks.", "newer": "The sleep sounds library has 140 tracks.", "update": true}
+{"id": "up-013", "kind": "number", "older": "The travel budget for 2027 is £20,000.", "newer": "The travel budget for 2027 was cut to £12,000.", "update": true}
+{"id": "up-014", "kind": "number", "older": "Password length must be at least 10 characters.", "newer": "Passwords must be at least 14 characters long.", "update": true}
+{"id": "up-015", "kind": "number", "older": "We keep call recordings for 90 days.", "newer": "Call recordings are kept for 30 days.", "update": true}
+{"id": "up-016", "kind": "number", "older": "Night mode turns on at 21:00 by default.", "newer": "Night mode turns on at 20:00 by default.", "update": true}
+{"id": "up-017", "kind": "number", "older": "The warehouse holds 400 pillows.", "newer": "The warehouse now holds 650 pillows.", "update": true}
+{"id": "up-018", "kind": "number", "older": "Minimum order for the pillow partner is 50 units.", "newer": "The pillow partner's minimum order is 100 units.", "update": true}
+{"id": "up-019", "kind": "date", "older": "The board meeting is on 12 January 2027.", "newer": "The board meeting moved to 19 January 2027.", "update": true}
+{"id": "up-020", "kind": "date", "older": "The Android beta starts on 2 March.", "newer": "The Android beta starts on 23 March.", "update": true}
+{"id": "up-021", "kind": "date", "older": "The lease on the studio ends in June 2027.", "newer": "The lease on the studio ends in December 2027.", "update": true}
+{"id": "up-022", "kind": "date", "older": "The security audit is booked for 4 May 2027.", "newer": "The security audit has been pushed back to 1 June 2027.", "update": true}
+{"id": "up-023", "kind": "date", "older": "The website relaunch is planned for April.", "newer": "The website relaunch is planned for September.", "update": true}
+{"id": "up-024", "kind": "date", "older": "Applications for the designer role close on 8 February.", "newer": "Applications for the designer role close on 22 February.", "update": true}
+{"id": "up-025", "kind": "date", "older": "Team standup is at 09:30 on Mondays.", "newer": "Team standup is at 10:00 on Mondays.", "update": true}
+{"id": "up-026", "kind": "date", "older": "The weekly design review is on Tuesday.", "newer": "The weekly design review is now on Friday.", "update": true}
+{"id": "up-027", "kind": "date", "older": "The pillow restock is due 3 March.", "newer": "The pillow restock slipped to 17 March.", "update": true}
+{"id": "up-028", "kind": "date", "older": "Stories content freeze is 15 November.", "newer": "The content freeze for stories is 1 December.", "update": true}
+{"id": "up-029", "kind": "name", "older": "Farid Noor leads the design team.", "newer": "Greta Holm leads the design team.", "update": true}
+{"id": "up-030", "kind": "name", "older": "Our payroll provider is Paywell.", "newer": "We switched payroll provider to Brightslip.", "update": true}
+{"id": "up-031", "kind": "name", "older": "The main contact at Nightowl Hotels is Dana Pell.", "newer": "The main contact at Nightowl Hotels is now Ivo Marsh.", "update": true}
+{"id": "up-032", "kind": "name", "older": "Error tracking runs on Trackly.", "newer": "Error tracking moved to Faultline.", "update": true}
+{"id": "up-033", "kind": "name", "older": "The podcast host is Rina Cole.", "newer": "The podcast host is Jude Amari.", "update": true}
+{"id": "up-034", "kind": "name", "older": "The studio is in Bristol.", "newer": "The studio moved to Cardiff.", "update": true}
+{"id": "up-035", "kind": "name", "older": "We host the marketing site on Pagebox.", "newer": "The marketing site is hosted on Sitewell now.", "update": true}
+{"id": "up-036", "kind": "name", "older": "Greta reports to Farid.", "newer": "Greta now reports to Rina.", "update": true}
+{"id": "up-037", "kind": "name", "older": "The app is written in Swift.", "newer": "The app is now written in Kotlin.", "update": true}
+{"id": "up-038", "kind": "name", "older": "Backups go to Coldstore in Dublin.", "newer": "Backups go to Coldstore in Frankfurt.", "update": true}
+{"id": "up-039", "kind": "name", "older": "Farid owns the referral programme.", "newer": "Jude has taken over the referral programme.", "update": true}
+{"id": "up-040", "kind": "name", "older": "The team chat tool is Chatter.", "newer": "The team chat tool is Huddleroom.", "update": true}
+{"id": "up-041", "kind": "status", "older": "The Nightowl Hotels deal is in negotiation.", "newer": "The Nightowl Hotels deal is signed.", "update": true}
+{"id": "up-042", "kind": "status", "older": "The referral programme is live.", "newer": "The referral programme is paused.", "update": true}
+{"id": "up-043", "kind": "status", "older": "The designer role is open.", "newer": "The designer role has been filled.", "update": true}
+{"id": "up-044", "kind": "status", "older": "Dark mode is planned.", "newer": "Dark mode has shipped.", "update": true}
+{"id": "up-045", "kind": "status", "older": "The Android app is in beta.", "newer": "The Android app is generally available.", "update": true}
+{"id": "up-046", "kind": "status", "older": "Personal devices are allowed for work email.", "newer": "Personal devices are no longer allowed for work email.", "update": true}
+{"id": "up-047", "kind": "status", "older": "Rina is available for calls on Fridays.", "newer": "Rina is not available for calls on Fridays.", "update": true}
+{"id": "up-048", "kind": "status", "older": "The refund bug is unresolved.", "newer": "The refund bug is fixed.", "update": true}
+{"id": "up-049", "kind": "status", "older": "The Leeds pop-up is confirmed.", "newer": "The Leeds pop-up is cancelled.", "update": true}
+{"id": "up-050", "kind": "status", "older": "The privacy policy is awaiting legal review.", "newer": "The privacy policy has been approved by legal.", "update": true}
+{"id": "up-051", "kind": "reworded", "older": "Farid likes to get news by phone.", "newer": "Farid asked for everything in writing from now on.", "update": true}
+{"id": "up-052", "kind": "reworded", "older": "New starters get a second-hand laptop.", "newer": "Every new joiner now receives a brand new machine.", "update": true}
+{"id": "up-053", "kind": "reworded", "older": "We ship the app every fortnight.", "newer": "App releases go out weekly now.", "update": true}
+{"id": "up-054", "kind": "reworded", "older": "Runway lasts until the spring of 2028.", "newer": "We have 11 months of cash left.", "update": true}
+{"id": "up-055", "kind": "reworded", "older": "Greta prefers long documents.", "newer": "Greta wants one-page notes only.", "update": true}
+{"id": "up-056", "kind": "reworded", "older": "All meetings have an agenda beforehand.", "newer": "We dropped the agenda rule for short catch-ups.", "update": true}
+{"id": "up-057", "kind": "number", "older": "Trial length for Snoozly Kids is 7 days.", "newer": "Trial length for Snoozly Kids is 14 days.", "update": true}
+{"id": "up-058", "kind": "number", "older": "The newsletter goes to 9,000 subscribers.", "newer": "Newsletter subscribers reached 15,500.", "update": true}
+{"id": "up-059", "kind": "number", "older": "The insurance excess is 250 pounds.", "newer": "The insurance excess is 500 pounds.", "update": true}
+{"id": "up-060", "kind": "number", "older": "Deep links expire after 24 hours.", "newer": "Deep links expire after 72 hours.", "update": true}
+{"id": "no-001", "kind": "qualifier", "older": "The wholesale price of the pillow is 14 pounds.", "newer": "The retail price of the pillow is 29 pounds.", "update": false}
+{"id": "no-002", "kind": "qualifier", "older": "The monthly plan costs £6.99.", "newer": "The annual plan costs £49.99.", "update": false}
+{"id": "no-003", "kind": "qualifier", "older": "The iOS app has 4.6 stars.", "newer": "The Android app has 4.1 stars.", "update": false}
+{"id": "no-004", "kind": "qualifier", "older": "The minimum order is 50 units.", "newer": "The maximum order is 900 units.", "update": false}
+{"id": "no-005", "kind": "qualifier", "older": "Gross margin is 71 percent.", "newer": "Net margin is 12 percent.", "update": false}
+{"id": "no-006", "kind": "qualifier", "older": "Weekday standup starts at 09:30.", "newer": "Weekend cover starts at 11:00.", "update": false}
+{"id": "no-007", "kind": "qualifier", "older": "First response target is 4 hours.", "newer": "Resolution target is 48 hours.", "update": false}
+{"id": "no-008", "kind": "qualifier", "older": "Full-time staff get 25 days of leave.", "newer": "Part-time staff get 15 days of leave.", "update": false}
+{"id": "no-009", "kind": "qualifier", "older": "UK shipping takes 2 days.", "newer": "EU shipping takes 6 days.", "update": false}
+{"id": "no-010", "kind": "qualifier", "older": "P1 incidents are answered in 15 minutes.", "newer": "P2 incidents are answered in 4 hours.", "update": false}
+{"id": "no-011", "kind": "qualifier", "older": "The adult plan is 6 pounds a month.", "newer": "The child plan is 3 pounds a month.", "update": false}
+{"id": "no-012", "kind": "qualifier", "older": "The staging database has 2 GB of memory.", "newer": "The production database has 16 GB of memory.", "update": false}
+{"id": "no-013", "kind": "qualifier", "older": "The junior designer salary band starts at £28,000.", "newer": "The senior designer salary band starts at £46,000.", "update": false}
+{"id": "no-014", "kind": "qualifier", "older": "The pillow costs 29 pounds.", "newer": "The pillow case costs 9 pounds.", "update": false}
+{"id": "no-015", "kind": "qualifier", "older": "Storage costs £120 a month.", "newer": "Email costs £35 a month.", "update": false}
+{"id": "no-016", "kind": "qualifier", "older": "The Bristol studio has 12 desks.", "newer": "The Cardiff studio has 8 desks.", "update": false}
+{"id": "no-017", "kind": "qualifier", "older": "Inbound calls last 6 minutes on average.", "newer": "Outbound calls last 3 minutes on average.", "update": false}
+{"id": "no-018", "kind": "qualifier", "older": "The deposit is 500 pounds.", "newer": "The final payment is 2,500 pounds.", "update": false}
+{"id": "no-019", "kind": "person", "older": "Rina works four days a week.", "newer": "Jude works three days a week.", "update": false}
+{"id": "no-020", "kind": "person", "older": "Farid prefers morning meetings.", "newer": "Greta prefers afternoon meetings.", "update": false}
+{"id": "no-021", "kind": "person", "older": "Greta's birthday is 4 May.", "newer": "Farid's birthday is 19 October.", "update": false}
+{"id": "no-022", "kind": "person", "older": "Rina is based in Cardiff.", "newer": "Jude is based in Leeds.", "update": false}
+{"id": "no-023", "kind": "person", "older": "Farid joined in March 2024.", "newer": "Greta joined in June 2025.", "update": false}
+{"id": "no-024", "kind": "person", "older": "Jude has a laptop budget of 1,500 pounds.", "newer": "Rina has a laptop budget of 2,000 pounds.", "update": false}
+{"id": "no-025", "kind": "person", "older": "Greta leads the design team.", "newer": "Farid leads the podcast team.", "update": false}
+{"id": "no-026", "kind": "person", "older": "Rina is on call this week.", "newer": "Jude is on holiday this week.", "update": false}
+{"id": "no-027", "kind": "person", "older": "Farid is a vegetarian.", "newer": "Greta is a runner.", "update": false}
+{"id": "no-028", "kind": "person", "older": "Jude reports to Rina.", "newer": "Farid reports to Greta.", "update": false}
+{"id": "no-029", "kind": "project", "older": "The podcast project launches on 2 March.", "newer": "The referral project launches on 9 April.", "update": false}
+{"id": "no-030", "kind": "project", "older": "The pillow budget is 12,000 pounds.", "newer": "The podcast budget is 4,000 pounds.", "update": false}
+{"id": "no-031", "kind": "project", "older": "Dark mode is live.", "newer": "Sleep stories are paused.", "update": false}
+{"id": "no-032", "kind": "project", "older": "The Nightowl Hotels contract runs for 12 months.", "newer": "The Paywell contract runs for 24 months.", "update": false}
+{"id": "no-033", "kind": "project", "older": "The Android beta has 300 testers.", "newer": "The podcast beta has 40 testers.", "update": false}
+{"id": "no-034", "kind": "project", "older": "Snoozly Kids has 2,000 subscribers.", "newer": "Snoozly has 31,000 subscribers.", "update": false}
+{"id": "no-035", "kind": "project", "older": "Phase 1 covers 10 clinics.", "newer": "Phase 2 covers 40 clinics.", "update": false}
+{"id": "no-036", "kind": "project", "older": "Snoozly Kids needs a parent account.", "newer": "Snoozly Kids has a parent dashboard.", "update": false}
+{"id": "no-037", "kind": "period", "older": "September churn was 4 percent.", "newer": "October churn was 5 percent.", "update": false}
+{"id": "no-038", "kind": "period", "older": "Revenue in 2025 was £310,000.", "newer": "Revenue in 2026 was £540,000.", "update": false}
+{"id": "no-039", "kind": "period", "older": "Q2 sign-ups were 8,000.", "newer": "Q3 sign-ups were 11,000.", "update": false}
+{"id": "no-040", "kind": "period", "older": "In June 2026 we ran 3 experiments.", "newer": "In August 2026 we ran 5 experiments.", "update": false}
+{"id": "no-041", "kind": "period", "older": "Week 1 of the course covers caffeine.", "newer": "Week 2 of the course covers light.", "update": false}
+{"id": "no-042", "kind": "event", "older": "We met Dana Pell on 3 March.", "newer": "We met Dana Pell on 14 April.", "update": false}
+{"id": "no-043", "kind": "event", "older": "Version 2.1 shipped on 4 May.", "newer": "Version 2.2 shipped on 1 June.", "update": false}
+{"id": "no-044", "kind": "event", "older": "Farid visited the Bristol studio in May.", "newer": "Farid visited the Cardiff studio in July.", "update": false}
+{"id": "no-045", "kind": "event", "older": "The outage on 3 June lasted 40 minutes.", "newer": "The outage on 9 August lasted 12 minutes.", "update": false}
+{"id": "no-046", "kind": "event", "older": "Rina spoke at a sleep conference in March 2026.", "newer": "Rina spoke at a design conference in October 2026.", "update": false}
+{"id": "no-047", "kind": "event", "older": "The press covered the pillow launch on 6 June.", "newer": "The press covered the podcast launch on 8 September.", "update": false}
+{"id": "no-048", "kind": "same", "older": "The free trial is 7 days long.", "newer": "The free trial lasts 7 days.", "update": false}
+{"id": "no-049", "kind": "same", "older": "Greta leads the design team.", "newer": "The design team is led by Greta.", "update": false}
+{"id": "no-050", "kind": "same", "older": "Backups run nightly.", "newer": "Backups run every night at the same time.", "update": false}
+{"id": "no-051", "kind": "detail", "older": "The studio is in Bristol.", "newer": "The studio is near the harbour.", "update": false}
+{"id": "no-052", "kind": "detail", "older": "Support uses Trackly.", "newer": "Support answers in English and Welsh.", "update": false}
+{"id": "no-053", "kind": "detail", "older": "The pillow is made of latex.", "newer": "The pillow ships in a cotton bag.", "update": false}
+{"id": "no-054", "kind": "detail", "older": "The design team has five people.", "newer": "The design team meets on Mondays.", "update": false}
+{"id": "no-055", "kind": "detail", "older": "The app needs iOS 17 or later.", "newer": "The app needs 200 MB of space.", "update": false}
+{"id": "no-056", "kind": "detail", "older": "The office has 14 desks.", "newer": "The office has 2 meeting rooms.", "update": false}
+{"id": "no-057", "kind": "detail", "older": "Podcast episodes are 20 minutes long.", "newer": "Podcast episodes come out on Thursdays.", "update": false}
+{"id": "no-058", "kind": "detail", "older": "The board has 5 members.", "newer": "The board meets 4 times a year.", "update": false}
+{"id": "no-059", "kind": "detail", "older": "The referral reward is 5 pounds.", "newer": "The referral reward is paid within 30 days.", "update": false}
+{"id": "no-060", "kind": "detail", "older": "The newsletter goes out on Tuesdays.", "newer": "The newsletter has 9,000 subscribers.", "update": false}
+{"id": "no-061", "kind": "detail", "older": "Farid approves refunds over 100 pounds.", "newer": "Farid approves discounts over 20 percent.", "update": false}
+{"id": "no-062", "kind": "detail", "older": "Customer data is stored in Dublin.", "newer": "Customer data is deleted after 90 days.", "update": false}
+{"id": "no-063", "kind": "detail", "older": "Stories are recorded in Cardiff.", "newer": "Stories are edited in Leeds.", "update": false}
+{"id": "no-064", "kind": "detail", "older": "Push notifications go out at 20:00.", "newer": "Push notifications have a 12 percent open rate.", "update": false}
+{"id": "no-065", "kind": "detail", "older": "The launch budget is 9,000 pounds.", "newer": "The launch target is 3,000 downloads.", "update": false}
+{"id": "no-066", "kind": "detail", "older": "The course has 6 lessons.", "newer": "The course has 2 teachers.", "update": false}
+{"id": "no-067", "kind": "rule", "older": "Expenses over 50 pounds need a receipt.", "newer": "Expenses over 500 pounds need sign-off.", "update": false}
+{"id": "no-068", "kind": "rule", "older": "Do not call customers before 9am.", "newer": "Do not email customers after 8pm.", "update": false}
+{"id": "no-069", "kind": "rule", "older": "Never use emoji in legal copy.", "newer": "Never use exclamation marks in legal copy.", "update": false}
+{"id": "no-070", "kind": "rule", "older": "Text must be at least 16 pixels.", "newer": "Buttons must be at least 44 pixels.", "update": false}
