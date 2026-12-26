@@ -255,23 +255,85 @@ export class UpdateFinder {
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const PLANNED = /\b(?:will|until|due|target|planned|launch(?:es)?|closes?|closing|starts?|expires?|deadline|by)\b/i;
-const OVER = /\b(?:was|were|had|ran|ended|closed|completed|joined|left|launched|filed|called|signed|took|since|raised|moved|changed|renamed)\b/i;
+const WEEKDAY_NAME = "(?:mon|tues|wednes|thurs|fri|satur|sun)day";
+/** Something still to come. "By" is not here: it says who did a thing far more often than when it is due. */
+const PLANNED = /\b(?:will|until|due|planned|starts?|expires?|closes|(?:target|launch|launches|close|closing|deadline)(?!\s+(?:customers?|market|audience|users?|group|budget|price|team|plan)\b))\b/gi;
+/** "by 3 March", "by the end of March": the text up to the date. */
+const DUE_BY = new RegExp(`\\bby(?:\\s+(?:the|end|start|beginning|middle|of|early|mid|late|about|around|on|${WEEKDAY_NAME},?))*[\\s-]*$`, "i");
+/** A date after one of these says when a thing was decided or written down. "Must be approved" is still a plan, and so is "set for". */
+const RECORDED = new RegExp(
+  "\\b(?:(?<!\\bbe\\s|-)(?:approved|agreed|decided|chosen|picked|hired|appointed|founded|built|written|made|introduced|confirmed|recorded|noted|dated|updated|reviewed|checked|measured|announced|set(?!\\s+(?:for|to)\\b))|decision|according to|as of)\\b",
+  "gi",
+);
+/** The thing happened, wherever the line says so. */
+const OVER = /\b(?<!\bbe\s)(?:was|were|had|ran|ended|closed|completed|joined|left|launched|filed|called|signed|took|since|raised|moved|changed|renamed|shipped|passed|delivered|finished|opened|started)\b/i;
 
-/** The day a plan in this line fell due, when that day is before `today` and nothing says it happened. */
+function lastMatch(re: RegExp, text: string): { from: number; to: number } | null {
+  const m = [...text.matchAll(re)].at(-1);
+  return m ? { from: m.index, to: m.index + m[0].length } : null;
+}
+
+/** Whether the words around a date say something falls due then. The nearest one decides. */
+function isDue(before: string, after: string): boolean {
+  const recorded = lastMatch(RECORDED, before);
+  const by = DUE_BY.exec(before);
+  // "Approved by the end of March 2026" is over; "the report is due by" and "to be agreed by" are not.
+  if (by) return !recorded || before.slice(recorded.to, by.index).trim() !== "";
+  const plan = lastMatch(PLANNED, before);
+  if (plan) return !recorded || plan.from > recorded.from;
+  // "On 1 June 2026 the shop will open."
+  const opening = new RegExp(`^\\s*(?:(?:on|in|from|${WEEKDAY_NAME}),?\\s+)*$`, "i").test(before);
+  const next = opening ? after.search(PLANNED) : -1;
+  return next >= 0 && after.slice(0, next).search(RECORDED) < 0;
+}
+
+/** The day a plan in this line fell due, when every date in it is before `today` and nothing says it happened. */
 export function passedDate(text: string, today: string): string | null {
-  if (!PLANNED.test(text) || OVER.test(text)) return null;
+  if (OVER.test(text)) return null;
   let latest = "";
+  let due = "";
   for (const m of text.matchAll(DATE)) {
-    if (m[4]) {
-      latest = [latest, m[0]].sort()[1]!;
-      continue;
+    let iso = m[0];
+    if (!m[4]) {
+      const month = MONTHS.indexOf(m[2]!.slice(0, 3).toLowerCase()) + 1;
+      // A month with no day is over when the month is. Day 0 of the next month is its last day.
+      const day = m[1] ? Number(m[1]) : new Date(Date.UTC(Number(m[3]), month, 0)).getUTCDate();
+      iso = `${m[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     }
-    const month = MONTHS.indexOf(m[2]!.slice(0, 3).toLowerCase()) + 1;
-    // A month with no day is over when the month is.
-    const day = m[1] ? Number(m[1]) : 31;
-    const iso = `${m[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     if (iso > latest) latest = iso;
+    // Only the date's own sentence counts.
+    const before = text.slice(0, m.index).split(/[.;!?]\s/).at(-1)!;
+    const after = text.slice(m.index + m[0].length).split(/[.;!?](?:\s|$)/, 1)[0]!;
+    if (iso > due && isDue(before, after)) due = iso;
   }
-  return latest && latest < today ? latest : null;
+  return due && latest < today ? due : null;
+}
+
+/** Who has a job is said with these in every file, so sharing one does not make two lines about one thing. */
+const ROLE = new Set(tokenise("run runs lead leads own owns owner manage manages handle handles"));
+
+/**
+ * Lines with one topic key, split into sets that are about one thing. A key with a dot names its
+ * subject ("hiring.open-roles"). A bare one ("owner") may be used in any file, so across files the
+ * lines must also share words that are not the key itself.
+ */
+export function splitByKey(index: LineIndex, docs: RetrievalDoc[]): RetrievalDoc[][] {
+  const key = docs[0]?.key ?? "";
+  if (key.includes(".")) return [docs];
+  const keyWords = new Set(tokenise(key));
+  const topic = (d: RetrievalDoc): string[] => [...(index.prepared.get(d)?.content ?? [])].filter((t) => !keyWords.has(t) && !ROLE.has(t) && !UNITS.has(t) && !CHANGE.has(t));
+  const topics = new Map(docs.map((d) => [d, topic(d)]));
+  const place = (d: RetrievalDoc): string => keyScope(d.path) ?? d.path;
+  const same = (a: RetrievalDoc, b: RetrievalDoc): boolean => {
+    if (place(a) === place(b)) return true;
+    const [ta, tb] = [topics.get(a)!, topics.get(b)!];
+    const shared = ta.filter((t) => tb.includes(t)).length;
+    return shared > 0 && shared * 2 >= Math.min(ta.length, tb.length);
+  };
+  let sets: RetrievalDoc[][] = [];
+  for (const d of docs) {
+    const joins = sets.filter((s) => s.some((o) => same(d, o)));
+    sets = [...sets.filter((s) => !joins.includes(s)), [...joins.flat(), d]];
+  }
+  return sets;
 }

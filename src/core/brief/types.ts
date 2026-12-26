@@ -17,6 +17,8 @@ export interface BriefItem {
   stale: boolean;
   /** Heading above the line, kept only when it says the line is about the past ("History"). */
   section?: string;
+  /** The day a plan in this line fell due, when that day has gone by. Absent in check_first, which says so in its own words. */
+  date_passed?: string;
 }
 
 export interface BriefSection {

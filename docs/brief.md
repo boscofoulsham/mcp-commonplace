@@ -55,9 +55,9 @@ The weights are in `WEIGHTS` in `gather.ts`.
 
 Lines closed with `until`, or marked `superseded_by`, never appear. `check_first` covers what nobody closed:
 
-- `same_key`: two current lines with one topic key. The same key in two projects, or in two people's files, is not a disagreement.
+- `same_key`: two current lines with one topic key. The same key in two projects, or in two people's files, is not a disagreement. A bare key such as `owner` may be used in any file, so across other files it counts only when the lines share words besides the key; a dotted key (`hiring.open-roles`) always counts.
 - `looks_replaced`: two lines with different dates, about the same thing, with a different amount, time, date or person, matched on shared words. "The pilot runs until 31 December 2026" and "The Wellway pilot has been extended to 28 February 2027" pair up; a monthly and a yearly price do not, nor do two lines that each name someone or something the other does not (the rent in Leeds, the rent in Hull).
-- `date_passed`: a line written as a plan ("will", "until", "due") whose date is before today.
+- `date_passed`: a line written as a plan ("will", "until", "due", "by 3 March") whose date is before today. The word nearest the date decides, so "approved by Jonah on 12 May 2026" is a record and not a plan. A plan that does not fit under Check first stays with the other facts, marked "planned for 2026-05-12, which has passed".
 
 An older value is taken out of the normal sections even when its pair is not shown; `left_out` then names it. This works on words, so it misses updates worded quite differently, and it can pair two lines that are both true. That is why both values are shown and nothing is changed.
 
@@ -103,5 +103,6 @@ Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 
 ## Limits
 
 - The association list, the filler words and most rule words are English. Other languages work through plain word matching, file names and the embedding model. For text without spaces between words (Japanese, Chinese, Thai) it compares pairs of characters.
+- Plans are recognised by English words close to a date with a year. "Ends 3 March 2026", or a plan in another language, is not flagged; an unusual way to record a past decision can still be.
 - Naming every guidance line that is not shown costs about 70 tokens in a full 2,000-token brief over the Snoozly corpus, and showing more of them takes room from facts. On the dev tasks that lost 1.6 points of needed facts with keywords and up to 3.6 with the embedding model; on the fresh tasks, nothing with keywords and up to 3.3.
 - All 14 dev and fresh briefs at 2,000 tokens carry two or three "read before acting" entries, because the guidance files do not fit next to the facts. An agent that opens them reads more; a larger `max_tokens` shows them at once.

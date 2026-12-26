@@ -141,6 +141,28 @@ describe("check_first", () => {
     const r = await run({ "areas/shop.md": file("shop", ["- [stated] The Snoozly shop will open in October 2026. <!-- by:a at:2026-05-01 -->"]) }, { task: "the shop" });
     expect(r.check_first).toMatchObject([{ kind: "date_passed", items: [{ text: "The Snoozly shop will open in October 2026." }] }]);
   });
+
+  it("treats a dated decision as a plain fact, at any budget", async () => {
+    const lines = ["The ads budget is £40,000, approved by Jonah on 12 May 2026.", "Decision by Alex on 4 June 2026: no paid ads on TikTok.", "Ads run on Meta and Google."];
+    const files = { "areas/marketing.md": file("Marketing", lines.map((l) => `- [stated] ${l} <!-- by:a at:2026-06-04 -->`)) };
+    for (const max_tokens of [500, 2000]) {
+      const r = await run(files, { task: "Plan next month's ads", max_tokens });
+      expect(r.check_first).toEqual([]);
+      expect(r.sections.flatMap((s) => s.items).map((i) => i.text).sort()).toEqual([...lines].sort());
+    }
+  });
+
+  it("keeps a passed plan among the facts, marked, when check first has no room for it", async () => {
+    const lines = Array.from({ length: 12 }, (_, i) => `The Hull shop will get delivery number ${i} from the depot on ${i + 1} October 2026.`);
+    const r = await run({ "areas/shop.md": file("shop", lines.map((l) => `- [stated] ${l} <!-- by:a at:2026-05-01 -->`)) }, { task: "the Hull shop deliveries", max_tokens: 2000 });
+    const facts = r.sections.flatMap((s) => s.items);
+    expect(r.check_first.length).toBeGreaterThan(0);
+    expect([...r.check_first.flatMap((c) => c.items), ...facts].map((i) => i.text).sort()).toEqual([...lines].sort());
+    for (const i of facts) {
+      expect(i.date_passed).toMatch(/^2026-10-\d\d$/);
+      expect(r.brief).toContain(`${i.text} [${i.path}:${i.line}, ${i.id}, stated 2026-05-01, planned for ${i.date_passed}, which has passed *]`);
+    }
+  });
 });
 
 describe("what it finds", () => {
@@ -370,6 +392,20 @@ describe("standing lines never depend on their wording", () => {
 });
 
 describe("one key in different places", () => {
+  const areas = (key: string, a: string, b: string): Record<string, string> => ({
+    "areas/finance.md": file("Finance", [said(a, "2026-03-01", `key:${key}`), said("The finance budget closes on the 25th.", "2026-03-01")]),
+    "areas/support.md": file("Support", [said(b, "2026-06-01", `key:${key}`)]),
+  });
+
+  it("does not pair a bare key in two areas unless the lines share a subject", async () => {
+    const task = "finance question about the budget";
+    const r = await run(areas("owner", "Finance is run by Martin.", "Priya runs support."), { task });
+    expect(r.check_first).toEqual([]);
+    expect(r.sections.flatMap((s) => s.items).map((i) => i.text)).toContain("Finance is run by Martin.");
+    expect((await run(areas("owner", "Finance is run by Martin.", "Finance is run by Priya."), { task })).check_first).toMatchObject([{ kind: "same_key" }]);
+    expect((await run(areas("finance.owner", "Finance is run by Martin.", "Priya has it."), { task })).check_first).toMatchObject([{ kind: "same_key" }]);
+  });
+
   it("is not one value for two projects or two people, but is within one", async () => {
     const files = (a: string, b: string): Record<string, string> => ({
       [a]: file("alpha", [said("The build is in beta testing.", "2026-05-01", "key:status")]),

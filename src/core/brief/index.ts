@@ -7,7 +7,7 @@ import { DATA_NOTICE, type RetrievalDeps, type RetrievalDoc, type Snapshot } fro
 import { applies, FLOOR, gather, isGuidance, isPastSection, type Candidate, type Group } from "./gather.ts";
 import { keyScope, lineIndex, type LineIndex } from "./lines.ts";
 import type { BriefItem, BriefRequest, BriefResult, BriefRun, BriefSection, CheckFirst, LeftOut, OpenRunsProvider } from "./types.ts";
-import { lineDate, passedDate, UpdateFinder } from "./updates.ts";
+import { lineDate, passedDate, splitByKey, UpdateFinder } from "./updates.ts";
 
 export type * from "./types.ts";
 
@@ -26,7 +26,7 @@ function oneLine(text: string, max = 300): string {
   return t.length <= max ? t : `${t.slice(0, max - 3).trimEnd()}...`;
 }
 
-function item(doc: RetrievalDoc, why: string): BriefItem {
+function item(doc: RetrievalDoc, why: string, datePassed?: string): BriefItem {
   return {
     text: doc.text,
     path: doc.path,
@@ -37,6 +37,7 @@ function item(doc: RetrievalDoc, why: string): BriefItem {
     why,
     stale: doc.stale,
     ...(isPastSection(doc.section) ? { section: doc.section! } : {}),
+    ...(datePassed ? { date_passed: datePassed } : {}),
   };
 }
 
@@ -58,7 +59,7 @@ function ranges(lines: number[]): string {
 }
 
 function sourced(i: BriefItem): string {
-  const facts = [`${i.path}:${i.line}`, i.id, [i.tag, i.at].filter(Boolean).join(" "), i.section ? `under ${oneLine(i.section, 20)}` : ""].filter(Boolean);
+  const facts = [`${i.path}:${i.line}`, i.id, [i.tag, i.at].filter(Boolean).join(" "), i.section ? `under ${oneLine(i.section, 20)}` : "", i.date_passed ? `planned for ${i.date_passed}, which has passed` : ""].filter(Boolean);
   return `${i.text} [${facts.join(", ")}${i.stale ? " *" : ""}]`;
 }
 
@@ -74,6 +75,8 @@ function runLine(r: BriefRun): string {
 
 interface Check {
   entry: CheckFirst;
+  /** The day a plan fell due, for a line on its own. */
+  passed?: string;
   /** One of the lines is close to the task itself. */
   direct: boolean;
   docs: RetrievalDoc[];
@@ -94,11 +97,12 @@ function findChecks(index: LineIndex, candidates: Candidate[], today: string): C
   const checks: Check[] = [];
   const used = new Set<RetrievalDoc>();
   const about = (d: RetrievalDoc): string => d.key ?? index.files.get(d.path)?.name ?? d.path;
-  const add = (docs: RetrievalDoc[], kind: CheckFirst["kind"], why: string): void => {
+  const add = (docs: RetrievalDoc[], kind: CheckFirst["kind"], why: string, passed?: string): void => {
     const shown = docs.slice(0, MAX_VALUES_PER_CHECK);
     for (const d of docs) used.add(d);
     checks.push({
       entry: { about: about(docs.find((d) => d.key) ?? docs[0]!), kind, why, items: shown.map((d, i) => item(d, i === 0 && docs.length > 1 ? "newest value" : kind === "date_passed" ? "its date has passed" : "older value")) },
+      ...(passed ? { passed } : {}),
       docs,
       direct: docs.some((d) => direct.has(d)),
       value: Math.max(...docs.map((d) => value.get(d) ?? 0)),
@@ -113,7 +117,8 @@ function findChecks(index: LineIndex, candidates: Candidate[], today: string): C
   const sameThing = [...byKey.values()].flatMap((docs) => {
     const scopes = new Set(docs.map((d) => keyScope(d.path)));
     scopes.delete(null);
-    return scopes.size < 2 ? [docs] : [...scopes, null].map((s) => docs.filter((d) => keyScope(d.path) === s));
+    const groups = scopes.size < 2 ? [docs] : [...scopes, null].map((s) => docs.filter((d) => keyScope(d.path) === s));
+    return groups.flatMap((g) => splitByKey(index, g));
   });
   for (const docs of sameThing) {
     if (docs.length < 2 || new Set(docs.map((d) => d.text)).size < 2) continue;
@@ -157,7 +162,7 @@ function findChecks(index: LineIndex, candidates: Candidate[], today: string): C
   for (const { doc } of pool) {
     if (used.has(doc)) continue;
     const day = passedDate(doc.text, today);
-    if (day) add([doc], "date_passed", `written as a plan, and ${day} has passed`);
+    if (day) add([doc], "date_passed", `written as a plan, and ${day} has passed`, day);
   }
   return checks.sort((a, b) => b.value - a.value || newestFirst(a.docs[0]!, b.docs[0]!));
 }
@@ -245,7 +250,10 @@ export async function buildMemoryBrief(
 
   const shown = new Set<RetrievalDoc>();
   const droppedRules: RetrievalDoc[] = [];
-  const lineCost = (c: Candidate): number => sourced(item(c.doc, c.why)).length + 3;
+  // Plans whose day has gone by. They stay ordinary facts, marked as such, unless "check first" shows them.
+  const passed = new Map<RetrievalDoc, string>();
+  const itemOf = (c: Candidate): BriefItem => item(c.doc, c.why, passed.get(c.doc));
+  const lineCost = (c: Candidate): number => sourced(itemOf(c)).length + 3;
   // Only an exact copy is skipped. Similar wording is no proof: "Germany" and "France" make two rules.
   const copies = new Set<string>();
   const show = (d: RetrievalDoc): void => {
@@ -260,7 +268,8 @@ export async function buildMemoryBrief(
   const old = new Set<RetrievalDoc>();
   let spent = 0;
   for (const c of checks) {
-    for (const d of c.docs.slice(c.entry.kind === "date_passed" ? 0 : 1)) old.add(d);
+    if (c.passed) passed.set(c.docs[0]!, c.passed);
+    for (const d of c.docs.slice(1)) old.add(d);
     const cost = checkLines(c.entry).join("\n").length + 1;
     if (!c.direct || c.value < CHECK_FLOOR || spent + cost > room * SHARE.check) continue;
     spent += cost;
@@ -399,7 +408,7 @@ export async function buildMemoryBrief(
 
   function layout(ix: LineIndex, main: string[], top: string[], cs: Check[], rs: BriefRun[], picks: Candidate[], ns: string[]): Parts {
     const of = (g: Group): Candidate[] => picks.filter((c) => c.group === g);
-    const items = (list: Candidate[]): BriefItem[] => list.map((c) => item(c.doc, c.why));
+    const items = (list: Candidate[]): BriefItem[] => list.map(itemOf);
     const sections: BriefSection[] = [];
     const add = (title: string, list: Candidate[]): void => {
       if (list.length > 0) sections.push({ title, items: items(list) });
