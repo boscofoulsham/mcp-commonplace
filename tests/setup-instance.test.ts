@@ -60,6 +60,24 @@ describe("setup.sh", () => {
     }
   });
 
+  it("adds the nightly schedule to a config written before there was one, once, and leaves the owner's own alone", () => {
+    expect(setup(...MAIN).status).toBe(0);
+    const path = join(box.repo, "wrangler.local.toml");
+    const crons = (t: string): string[] => t.split("\n").filter((l) => /^(\[triggers\]|crons)/.test(l));
+    const wanted = ["[triggers]", 'crons = ["17 3 * * *"]'];
+    expect(crons(box.config())).toEqual(wanted);
+    const old = box.config().replace(/^\[triggers\]\n.*\n/m, "");
+    expect(crons(old)).toEqual([]);
+    writeFileSync(path, old);
+    for (let i = 0; i < 2; i++) {
+      expect(setup().status).toBe(0);
+      expect(crons(box.config())).toEqual(wanted);
+    }
+    writeFileSync(path, box.config().replace('crons = ["17 3 * * *"]', "crons = []"));
+    expect(setup().status).toBe(0);
+    expect(crons(box.config())).toEqual(["[triggers]", "crons = []"]);
+  });
+
   it("is safe to run again: nothing new is created, secrets are not asked twice, edits survive", () => {
     expect(setup(...MAIN).status).toBe(0);
     appendFileSync(join(box.repo, "wrangler.local.toml"), "\n# my own note\n");

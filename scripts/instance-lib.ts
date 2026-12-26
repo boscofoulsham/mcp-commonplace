@@ -9,7 +9,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_REDIRECT_HOSTS } from "../src/worker/config.ts";
 import { parseHosts } from "../src/worker/allowlist.ts";
-import { allValues, getNote, getValue, real, removeBinding, setNote, setTop, setVar, upsertBinding, withObjects } from "./toml-config.ts";
+import { allValues, getNote, getValue, real, removeBinding, setNote, setTop, setVar, upsertBinding, withObjects, withTriggers } from "./toml-config.ts";
 
 export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export const MAIN_WORKER = "mcp-commonplace";
@@ -131,9 +131,10 @@ export class ConfigFile {
     this.update((t) => setNote(t, key, value));
   }
 
-  /** Add the memory object to a config written before there was one (src/worker/engine.ts). */
-  addObjects(): void {
-    this.update((t) => withObjects(t, readFileSync(this.#template, "utf8")));
+  /** Add the memory object (src/worker/engine.ts) and the nightly schedule to a config written before there were any. */
+  addNewParts(): void {
+    const template = readFileSync(this.#template, "utf8");
+    this.update((t) => withTriggers(withObjects(t, template), template));
   }
 
   /** Take out template bindings that were never filled in, so Wrangler does not see placeholders. */
@@ -285,7 +286,7 @@ export function provision(w: Wrangler, cfg: ConfigFile, plan: Plan, opts: { kvId
     cfg.update((t) => upsertBinding(t, { table: "ai", binding: "AI", values: {} }));
   }
   cfg.dropUnfilled();
-  cfg.addObjects();
+  cfg.addNewParts();
 }
 
 /** The Worker's URL: given, already in the config, or learnt from a first deploy. */

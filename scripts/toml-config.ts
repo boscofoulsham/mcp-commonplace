@@ -149,3 +149,14 @@ export function withObjects(text: string, template: string): string {
     .map((b) => lines.slice(b.start, b.end).filter((l) => l.trim() !== "" && !l.trimStart().startsWith("#")).join("\n"));
   return `${text.replace(/\n*$/, "")}\n\n${wanted.join("\n\n")}\n`;
 }
+
+/**
+ * Copies the template's nightly schedule into a config without a [triggers] table, as older ones are. A config that has
+ * one is left alone, also when its list of crons is empty: that is how the owner turns the schedule off.
+ */
+export function withTriggers(text: string, template: string): string {
+  const block = find(template, "triggers");
+  if (find(text, "triggers") || /^\s*triggers\s*[.=]/m.test(text) || !block) return text;
+  const crons = template.split("\n").slice(block.start, block.end).find((l) => /^\s*crons\s*=/.test(l));
+  return crons ? `${text.replace(/\n*$/, "")}\n\n[triggers]\n${crons}\n` : text;
+}
