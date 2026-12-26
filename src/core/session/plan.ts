@@ -1,6 +1,7 @@
 // Decides what happens to each fact of a session save (docs/session-saving.md has the rules in words).
-// Order matters: refuse what must not be stored, drop noise, find a repeat, follow what the agent said it replaces,
-// replace on strong evidence, ask when something looks related, and only then add.
+// Order matters: refuse what must not be stored, drop noise, skip identical text, follow what the agent said it replaces,
+// follow a topic key, ask when something looks alike, and only then add. A line is closed only when the caller names it,
+// by id, by its exact text or by key.
 import {
   computeLineId,
   formatFactLine,
@@ -14,11 +15,11 @@ import { normalisePath, sectionOf, slugOf } from "../paths.ts";
 import { scanPrivacy } from "../privacy.ts";
 import { byteLength } from "../tool-kit.ts";
 import { LIMITS, MemoryError, type FactLine, type PrivacyCategory, type Provenance } from "../types.ts";
-import { compareStatements, keyedUpdate, type Relation } from "./compare.ts";
+import { compareStatements, keyConflict, type Relation } from "./compare.ts";
 import { closedLine, rewriteFact } from "./lines.ts";
 import { noiseReason, startsWithPronoun, vagueSubject } from "./noise.ts";
 import { placeFact } from "./place.ts";
-import type { Statement } from "./statement.ts";
+import { plainText, type Statement } from "./statement.ts";
 import { rank, type MemoryView, type StoredLine } from "./view.ts";
 
 export type Action = "added" | "merged" | "superseded" | "already_known" | "dropped" | "needs_decision";
@@ -52,6 +53,19 @@ export interface FactResult {
   candidates?: LineView[];
   /** needs_decision: files it could go in. */
   paths?: string[];
+  /** needs_decision: the facts to choose from for the next call, each ready to send. */
+  next?: NextStep[];
+}
+
+export interface NextStep {
+  when: string;
+  send: { text: string; tag: Provenance; key?: string; path?: string; replaces?: string };
+}
+
+export interface SessionPlan {
+  results: FactResult[];
+  /** Pairs of lines (see pairKey) the agent said are both true, by answering "none". */
+  separate: string[];
 }
 
 /** "none" in replaces means: I looked, it is a separate fact. */
@@ -68,6 +82,14 @@ const REFUSED: Record<PrivacyCategory, string> = {
   health_personal: "It looks like personal health information.",
   injection: "It reads like an instruction to an AI rather than a fact.",
 };
+
+export const lineKey = (l: { path: string; id: string }): string => `${l.path}#${l.id}`;
+/** Two lines, in either order. */
+export const pairKey = (a: { path: string; id: string }, b: { path: string; id: string }): string => [lineKey(a), lineKey(b)].sort().join(" | ");
+
+/** Lines at least this alike are listed by the tidy when both are current. */
+const LISTED_SCORE = 0.5;
+export const worthListing = (rel: Relation): boolean => rel.kind === "same" || rel.kind === "richer" || (rel.kind === "ask" && rel.score >= LISTED_SCORE);
 
 export function lineView(l: StoredLine): LineView {
   return { path: l.path, id: l.fact.id, line: l.fact.line, text: l.fact.text, tag: l.fact.tag, at: l.fact.at ?? null };
@@ -129,11 +151,30 @@ export interface PlanOptions {
   view: MemoryView;
 }
 
-export function planFacts(facts: FactInput[], opts: PlanOptions): FactResult[] {
-  return facts.map((f) => planFact(f, opts));
+export function planFacts(facts: FactInput[], opts: PlanOptions): SessionPlan {
+  const { view } = opts;
+  const texts = new Set(facts.map((f) => plainText(f.text)));
+  // Facts of one call never close each other, also when the call is repeated and the first ones are stored by then.
+  for (const l of view.all()) if (l.open && texts.has(view.plainOf(l.fact))) view.protect(l);
+  const separate = new Set<string>();
+  const results = facts.map((f) => planFact(f, opts, separate));
+  // A later fact can settle an earlier one: where it goes, or a key that came free. Plan again until a pass writes nothing,
+  // so that a second identical call finds nothing to write either.
+  for (let pass = 0, again = view.changed().length > 0 && facts.length > 1; again && pass < 5; pass++) {
+    again = false;
+    facts.forEach((f, i) => {
+      const r = planFact(f, opts, separate);
+      if (r.action === "added" || r.action === "merged" || r.action === "superseded") {
+        again = true;
+        if (results[i]!.action === "needs_decision" || results[i]!.action === "already_known") results[i] = r;
+      }
+    });
+  }
+  return { results, separate: [...separate] };
 }
 
-function planFact(input: FactInput, { client, view }: PlanOptions): FactResult {
+function planFact(input: FactInput, opts: PlanOptions, separatePairs: Set<string>): FactResult {
+  const { client, view } = opts;
   const today = view.today;
   const meta = { by: client, at: today };
   const drop = (reason: string, text = input.text.trim()): FactResult => ({ text, action: "dropped", path: null, id: null, reason });
@@ -157,15 +198,31 @@ function planFact(input: FactInput, { client, view }: PlanOptions): FactResult {
   if ("problem" in c) return drop(c.problem);
   const { text, tag, key } = c;
   const fresh = view.read(text);
-  const ask = (reason: string, lines: StoredLine[] = [], paths: string[] = []): FactResult => ({
-    text,
-    action: "needs_decision",
-    path: path ?? null,
-    id: null,
-    reason,
-    ...(lines[0] ? { existing: lineView(lines[0]), candidates: lines.slice(0, 3).map(lineView) } : {}),
-    ...(paths.length > 0 ? { paths } : {}),
-  });
+  const send = (more: Partial<NextStep["send"]>): NextStep["send"] => ({ text, tag, ...(key ? { key } : {}), ...(path ? { path } : {}), ...more });
+  const ref = (l: StoredLine): string => (view.withId(l.fact.id).length > 1 ? `${l.path}#${l.fact.id}` : l.fact.id);
+  const ask = (reason: string, lines: StoredLine[] = [], paths: string[] = []): FactResult => {
+    const shown = lines.slice(0, 3);
+    const next: NextStep[] = [
+      ...shown.filter((l) => l.open).map((l) =>
+        // A conclusion never closes what was said or shown, so it needs the user's word first.
+        overreach(tag, l)
+          ? { when: `the user confirmed it, and it takes the place of "${l.fact.text}"`, send: send({ replaces: ref(l), tag: "stated" }) }
+          : { when: `it takes the place of "${l.fact.text}"`, send: send({ replaces: ref(l) }) },
+      ),
+      ...(lines.length > 0 ? [{ when: "it is a separate fact and both are true", send: send({ replaces: SEPARATE }) }] : []),
+      ...paths.map((p) => ({ when: `it belongs in ${p}`, send: send({ path: p }) })),
+    ];
+    return {
+      text,
+      action: "needs_decision",
+      path: path ?? null,
+      id: null,
+      reason,
+      ...(shown[0] ? { existing: lineView(shown[0]), candidates: shown.map(lineView) } : {}),
+      ...(paths.length > 0 ? { paths } : {}),
+      ...(next.length > 0 ? { next } : {}),
+    };
+  };
 
   const noise = noiseReason(fresh);
   if (noise) return drop(noise, text);
@@ -186,24 +243,34 @@ function planFact(input: FactInput, { client, view }: PlanOptions): FactResult {
   const separate = input.replaces?.trim().toLowerCase() === SEPARATE;
   const target = input.replaces?.trim() && !separate ? findTarget(input.replaces.trim(), path, view) : undefined;
 
-  // 1. Already there.
-  const same = live
-    .filter((x) => x.rel.kind === "same")
-    .sort((a, b) => sameness(b, path) - sameness(a, path))[0];
+  /** Remembers which lines this one was said to be separate from, so that nobody is asked about them again. */
+  const keepApart = (r: FactResult): FactResult => {
+    if (!separate || !r.path || !r.id || (r.action !== "added" && r.action !== "already_known" && r.action !== "merged")) return r;
+    const me = { path: r.path, id: r.id };
+    const mine = view.linesIn(me.path).find((l) => l.fact.id === me.id);
+    for (const l of [...live.filter((x) => worthListing(x.rel)).map((x) => x.line), ...(key ? view.withKey(key) : []), ...(mine?.fact.key ? view.withKey(mine.fact.key) : [])]) {
+      if (l.path !== me.path || l.fact.id !== me.id) separatePairs.add(pairKey(me, { path: l.path, id: l.fact.id }));
+    }
+    return r;
+  };
+
+  // 1. The same text is stored already.
+  const plain = plainText(text);
+  const same = [...view.all()]
+    .filter((l) => !l.closed && view.plainOf(l.fact) === plain && sameScope(fresh, path, view.statement(l.fact), l.path))
+    .sort((a, b) => Number(b === target?.line) - Number(a === target?.line) || Number(b.path === path) - Number(a.path === path) || rank(b.fact.tag) - rank(a.fact.tag))[0];
   if (same) {
-    const exact = same.rel.kind === "same" && same.rel.exact;
-    const known = repeat(same.line, exact, { text, tag, key, view });
-    if (!target?.line || target.line === same.line || !target.line.open) return known;
-    // Read both again: the repeat may just have given the stored line a stronger tag.
-    const again = (l: StoredLine): StoredLine => view.linesIn(l.path).find((x) => x.fact.id === l.fact.id) ?? l;
-    return replaceWithStored(again(target.line), again(same.line), { text, view });
+    if (!target?.line || target.line === same) return keepApart(repeat(same, target?.line === same, { text, tag, key, view }));
+    return replaceWithStored(target.line, same, { text, view });
   }
   if (startsWithPronoun(text)) return ask(UNNAMED);
 
   // 2. The agent says which line it replaces.
   if (target) {
     if (!target.line) return ask(target.problem, target.also);
-    return supersede(target.line, { text, tag, key, client, view }, "you named the line it replaces") ?? ask("That line could not be closed safely. Use memory_supersede or memory_str_replace on it.", [target.line]);
+    if (overreach(tag, target.line)) return ask(`The line it would replace is [${target.line.fact.tag}] and this one is only [inferred]. If the user confirmed it, call again with the tag "stated".`, [target.line]);
+    const fuller = seen.some((x) => x.line === target.line && x.rel.kind === "richer");
+    return supersede(target.line, { text, tag, key, client, view }, "you named the line it replaces", fuller ? "merged" : "superseded") ?? ask("That line could not be closed safely. Use memory_supersede or memory_str_replace on it.", [target.line]);
   }
 
   // 3. It was true once and has been replaced since: probably an old value.
@@ -216,63 +283,36 @@ function planFact(input: FactInput, { client, view }: PlanOptions): FactResult {
     );
   }
 
-  // 4. The same topic key.
-  if (key) {
+  // 4. The same topic key as one current line of the same file.
+  if (key && !separate) {
     const all = view.withKey(key).filter((l) => l.path === path || sameScope(fresh, path, view.statement(l.fact), l.path));
     const holders = path && all.some((l) => l.path === path) ? all.filter((l) => l.path === path) : all;
-    const related = holders.filter((l) => l.path === path || shareName(fresh, view.statement(l.fact)));
-    if (related.length > 1) return ask(`Several current lines have the key ${key}. ${HOW}`, related);
-    const holder = related[0];
-    if (holder && separate) {
-      if (holder.path === (path ?? holder.path)) return ask(`${key} already has a current value in ${holder.path}. Send it with another key, or with no key, to keep both.`, [holder]);
-    } else if (holder) {
-      const check = keyedUpdate(fresh, view.statement(holder.fact));
-      const block = blocked(holder, tag, path) ?? (check.ok ? undefined : check.why);
+    if (holders.length > 1) return ask(`Several current lines have the key ${key}. ${HOW}`, holders);
+    const holder = holders[0];
+    if (holder) {
+      const block = blocked(holder, tag, path) ?? keyConflict(fresh, view.statement(holder.fact));
       if (block) return ask(`${key} already has a current value, and ${block}. ${HOW}`, [holder]);
       return supersede(holder, { text, tag, key, client, view }, `it has the same key (${key})`) ?? ask(`${key} already has a current value that could not be closed safely. ${HOW}`, [holder]);
     }
   }
 
+  // 5. Close enough to a current line that adding it might leave two answers. Two different keys are two attributes.
   if (!separate) {
-    const comparable = live.filter((x) => !(key && x.line.fact.key && x.line.fact.key !== key));
-    const pick = (kind: Relation["kind"]): StoredLine[] => comparable.filter((x) => x.rel.kind === kind).map((x) => x.line);
-    // 5. One value of the same thing changed.
-    const updates = pick("update");
-    // 7 (below). Close enough that adding it might leave two answers.
-    const asks = comparable
-      .flatMap((x) => (x.rel.kind === "ask" ? [{ line: x.line, why: x.rel.why, score: x.rel.score }] : []))
+    const alike = live
+      .filter((x) => !(key && x.line.fact.key && x.line.fact.key !== key))
+      .map((x) => ({ line: x.line, ...(x.rel.kind === "ask" ? x.rel : { why: x.rel.kind === "same" ? "a stored line seems to say this already" : "it seems to add detail to a stored line", score: 1 }) }))
       .sort((a, b) => b.score - a.score);
-    // One clear match is not enough while another line is also about it: the clear match may be the staler of the two.
-    if (updates.length === 1 && asks.some((a) => a.score >= 0.35)) return ask(`It looks like an update, but more than one stored line is about this. ${HOW}`, [...updates, ...asks.map((a) => a.line)]);
-    if (updates.length === 1) {
-      const line = updates[0]!;
-      const x = comparable.find((y) => y.line === line)!;
-      const block = vagueSubject(fresh) && path !== line.path ? "it does not name its subject" : blocked(line, tag);
-      if (!block) {
-        const done = supersede(line, { text, tag, key, client, view }, x.rel.kind === "update" ? x.rel.why : "");
-        if (done) return done;
-      }
-      return ask(`It looks like an update to this line${block ? `, but ${block}` : ""}. ${HOW}`, updates);
-    }
-    if (updates.length > 1) return ask(`Several lines could be the one this updates. ${HOW}`, updates);
-    // 6. The same fact with more detail: the fuller line takes over.
-    const shorter = pick("richer");
-    if (shorter.length === 1) {
-      const line = shorter[0]!;
-      const block = rank(tag) < rank(line.fact.tag) ? `the stored line is [${line.fact.tag}] and this one only [${tag}]` : line.open && line.fact.tag ? undefined : "that line cannot be closed";
-      const done = block ? null : supersede(line, { text, tag, key, client, view }, "it says the same with more detail", "merged");
-      if (done) return done;
-      return ask(`It adds detail to this line${block ? `, but ${block}` : ""}. ${HOW}`, shorter);
-    }
-    if (shorter.length > 1) return ask(`It adds detail to several lines. ${HOW}`, shorter);
-    if (asks[0]) return ask(`It may update or repeat a stored line: ${asks[0].why}. ${HOW}`, asks.map((a) => a.line));
+    if (alike[0]) return ask(`It may update or repeat a stored line: ${alike[0].why}. ${HOW}`, alike.map((x) => x.line));
   }
 
-  // 8. New.
+  // 6. New.
   let why = "";
   if (!path) {
     if (vagueSubject(fresh)) return ask(UNNAMED);
-    const place = placeFact(fresh, key, view);
+    const beside = separate ? live.filter((x) => worthListing(x.rel))[0]?.line.path : undefined;
+    const found = placeFact(fresh, key, view);
+    // "none" settles it: with no better place, it goes where the line it was compared with is.
+    const place = found.path === null && beside ? { path: beside, why: "next to the line it was compared with" } : found;
     if (place.path === null) {
       return ask(`It is new, but ${place.why}. Call again with only this fact and a path${place.options.length > 0 ? "" : ', e.g. "people/<name>.md", "areas/<name>.md" or "topics/<name>.md"'}.`, [], place.options);
     }
@@ -281,22 +321,16 @@ function planFact(input: FactInput, { client, view }: PlanOptions): FactResult {
     const strict = refusal(scanned, path);
     if (strict) return drop(strict, WITHHELD);
   }
-  return add(path, why, { text, tag, key, client, view }) ?? ask(`${path} cannot take another line: it is full, or a code block in it is not closed. Choose another path.`);
+  const added = add(path, why, { text, tag, key, client, view });
+  return added ? keepApart(added) : ask(`${path} cannot take another line: it is full, or a code block in it is not closed. Choose another path.`);
 }
 
-const sameness = (x: { line: StoredLine; rel: Relation }, path: string | undefined): number =>
-  (x.rel.kind === "same" && x.rel.exact ? 2 : 0) + (x.line.path === path ? 1 : 0) + rank(x.line.fact.tag) / 10;
-
-function shareName(a: Statement, b: Statement): boolean {
-  const of = (s: Statement): string[] => s.items.filter((i, at) => !i.value && (i.name || at === 0)).map((i) => i.t);
-  const y = new Set(of(b));
-  return of(a).some((t) => y.has(t));
-}
+const overreach = (tag: Provenance, line: StoredLine): boolean => tag === "inferred" && rank(line.fact.tag) > rank(tag);
 
 /** Why a line must not be closed without the agent saying so. */
 function blocked(line: StoredLine, tag: Provenance, path?: string): string | undefined {
   const f = line.fact;
-  if (line.fresh) return "it came from this same call, so the two facts disagree";
+  if (line.fresh) return "it is another fact of this same call, so the two disagree";
   if (!line.open) return `it already has ${f.supersededBy ? "a planned change" : "an end date"}`;
   if (!f.tag) return "the stored line has no [stated], [observed] or [inferred] tag";
   if (rank(tag) < rank(f.tag)) return `the stored line is [${f.tag}] and this one only [${tag}]`;
@@ -307,7 +341,7 @@ function blocked(line: StoredLine, tag: Provenance, path?: string): string | und
 
 function findTarget(ref: string, path: string | undefined, view: MemoryView): { line?: StoredLine; problem: string; also: StoredLine[] } {
   const m = /^(?:(.+\.md)#)?(?:id:)?(L[0-9a-z]{4,16}(?:-\d{1,4})?)$/.exec(ref);
-  const matches = m ? view.withId(m[2]!).filter((l) => !m[1] || l.path === m[1]) : [...view.all()].filter((l) => l.open && l.fact.text.trim().toLowerCase() === ref.toLowerCase());
+  const matches = m ? view.withId(m[2]!).filter((l) => !m[1] || l.path === m[1]) : [...view.all()].filter((l) => l.open && view.plainOf(l.fact) === plainText(ref));
   const open = matches.filter((l) => l.open);
   const here = open.filter((l) => l.path === path);
   const chosen = here.length === 1 ? here : open;
@@ -342,13 +376,14 @@ interface NewFact {
   view: MemoryView;
 }
 
-/** A repeat: nothing to write, unless the new fact has a stronger tag or a key the stored line lacks. */
-function repeat(line: StoredLine, exact: boolean, f: { text: string; tag: Provenance; key?: string | undefined; view: MemoryView }): FactResult {
+/** The text is stored already. Its tag or key changes only when the caller named the line. */
+function repeat(line: StoredLine, named: boolean, f: { text: string; tag: Provenance; key?: string | undefined; view: MemoryView }): FactResult {
   const stored = line.fact;
+  f.view.protect(line);
   const base = { text: f.text, path: line.path, id: stored.id, existing: lineView(line) };
-  const stronger = exact && line.open && stored.tag !== null && rank(f.tag) > rank(stored.tag);
-  const key = exact && line.open && stored.tag !== null && f.key && !stored.key && f.view.withKey(f.key).length === 0 ? f.key : undefined;
-  if (stronger || key) {
+  const stronger = line.open && stored.tag !== null && rank(f.tag) > rank(stored.tag);
+  const key = line.open && stored.tag !== null && f.key && !stored.key && f.view.withKey(f.key).length === 0 ? f.key : undefined;
+  if (named && (stronger || key)) {
     const raw = rewriteFact(stored, { ...(stronger ? { tag: f.tag } : {}), ...(key ? { key } : {}) });
     const d = f.view.draft(line.path);
     const undo = d.checkpoint();
@@ -362,7 +397,7 @@ function repeat(line: StoredLine, exact: boolean, f: { text: string; tag: Proven
     }
     undo();
   }
-  return { ...base, action: "already_known", reason: exact ? "The memory already has this." : "A stored line already says this." };
+  return { ...base, action: "already_known", reason: `The memory already has this.${!named && (stronger || key) ? ` To ${stronger ? `make it [${f.tag}] instead of [${stored.tag}]` : `give it the key ${key}`}, call again with replaces "${stored.id}".` : ""}` };
 }
 
 /** The new fact is already stored as `keep`, and the agent says it replaces another line: close that one. */
@@ -416,18 +451,7 @@ function freeId(text: string, at: string, facts: FactLine[]): { id: string; expl
 function supersede(old: StoredLine, f: NewFact, why: string, action: "superseded" | "merged" = "superseded"): FactResult | null {
   const { view } = f;
   if (!old.open || !old.fact.tag) return null;
-  if (rank(f.tag) < rank(old.fact.tag) && f.tag === "inferred") {
-    // Even when the agent names the line: a conclusion must not close what the user said or a test showed.
-    return {
-      text: f.text,
-      action: "needs_decision",
-      path: old.path,
-      id: null,
-      reason: `The line it would replace is [${old.fact.tag}] and this one is only [inferred]. If the user confirmed it, call again with the tag "stated".`,
-      existing: lineView(old),
-      candidates: [lineView(old)],
-    };
-  }
+  if (overreach(f.tag, old)) return null;
   const refused = refusal(f.text, old.path);
   if (refused) return { text: WITHHELD, action: "dropped", path: null, id: null, reason: refused };
   // The old line's key stays with the value; a new key is used only if no other current line has it.
@@ -462,7 +486,8 @@ function add(path: string, why: string, f: NewFact): FactResult | null {
   const d = view.draft(path, isNew ? newFile(path) : undefined);
   const undo = d.checkpoint();
   const { id, explicit } = freeId(f.text, view.today, d.facts());
-  const key = f.key && view.linesIn(path).some((l) => l.fact.key === f.key && !l.closed) ? undefined : f.key;
+  const taken = f.key !== undefined && view.linesIn(path).some((l) => l.fact.key === f.key && !l.closed);
+  const key = taken ? undefined : f.key;
   const line = d.append(formatFactLine(f.text, f.tag, { by: f.client, at: view.today, ...(explicit ? { id } : {}), ...(key ? { key } : {}) }));
   d.stamp(view.today, f.client);
   const now = d.facts().find((x) => x.id === id);
@@ -472,7 +497,8 @@ function add(path: string, why: string, f: NewFact): FactResult | null {
   }
   view.markFresh(path, id);
   view.reload(path);
-  return { text: f.text, action: "added", path, id, reason: isNew ? `New fact, in a new file${why}.` : `New fact${why}.` };
+  if (isNew) view.addFile(path);
+  return { text: f.text, action: "added", path, id, reason: isNew ? `New fact, in a new file${why}.` : `New fact${why}.${taken ? ` Stored without the key ${f.key}, which another current line has.` : ""}` };
 }
 
 const HEADS: Record<string, [string, string]> = {

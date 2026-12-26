@@ -7,7 +7,7 @@ import { isMemoryPath, slugOf } from "../paths.ts";
 import { isLiveAt } from "../temporal.ts";
 import type { FactLine, StoredFile } from "../types.ts";
 import { Draft, factsOf, headOf } from "./lines.ts";
-import { readStatement, roughKeys, USER, type Entity, type EntityIndex, type Statement } from "./statement.ts";
+import { plainText, readStatement, roughKeys, USER, type Entity, type EntityIndex, type Statement } from "./statement.ts";
 
 export interface StoredLine {
   path: string;
@@ -16,7 +16,7 @@ export interface StoredLine {
   open: boolean;
   /** Under a "## History" heading, or no longer true. */
   closed: boolean;
-  /** Written earlier in this same change. */
+  /** One of the facts of this same call, written by it or stored before. */
   fresh?: true;
 }
 
@@ -46,7 +46,8 @@ export class MemoryView {
   /** Word stem to the lines that have it; built when first needed, which the tidy never does. */
   private postings: Map<string, Set<StoredLine>> | undefined;
   private readonly stems = new Map<string, string[]>();
-  private readonly statements = new WeakMap<FactLine, Statement>();
+  private statements = new WeakMap<FactLine, Statement>();
+  private readonly plain = new WeakMap<FactLine, string>();
   private readonly freshIds = new Set<string>();
 
   constructor(files: StoredFile[], today: string) {
@@ -91,6 +92,16 @@ export class MemoryView {
     let keys = this.stems.get(text);
     if (!keys) this.stems.set(text, (keys = roughKeys(text)));
     return keys;
+  }
+
+  /** A file this change created: its name counts from now on, as it will for the next call. */
+  addFile(path: string): void {
+    this.heads.push({ path, ...headOf(this.content(path) ?? "") });
+    // Snapshot order, so that this call and the next one read names the same way.
+    this.heads.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    this.entities.clear();
+    this.addEntities();
+    this.statements = new WeakMap();
   }
 
   private addEntities(): void {
@@ -143,6 +154,13 @@ export class MemoryView {
     return s;
   }
 
+  /** The line's text for comparing whole texts. */
+  plainOf(fact: FactLine): string {
+    let p = this.plain.get(fact);
+    if (p === undefined) this.plain.set(fact, (p = plainText(fact.text)));
+    return p;
+  }
+
   linesIn(path: string): StoredLine[] {
     return this.lines.get(path) ?? [];
   }
@@ -192,6 +210,12 @@ export class MemoryView {
 
   markFresh(path: string, id: string): void {
     this.freshIds.add(`${path}#${id}`);
+  }
+
+  /** The line is one of the facts of this call, so another fact of the same call must not close it unasked. */
+  protect(line: StoredLine): void {
+    this.markFresh(line.path, line.fact.id);
+    line.fresh = true;
   }
 
   reload(path: string): void {

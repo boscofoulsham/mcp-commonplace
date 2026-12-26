@@ -4,10 +4,12 @@
 //   B. an undo loses nothing for good: a line it takes out is still in the records under evals/saves/;
 //   C. no line stops being current without a successor that exists (seeded history aside);
 //   D. an undo straight after a change restores every byte, and a refused call changes nothing;
-//   E. an [inferred] line never closes a [stated] or [observed] one, and nothing is saved twice.
+//   F. a save closes no line that was not named by id, by its exact text or by key, and a tidy only one whose text is kept;
+//   E. an [inferred] line never closes a [stated] or [observed] one, and the same call twice changes nothing.
 // Each seed is fixed, so a failure reproduces; the failing sequence is printed. Fictional data only.
 import { describe, expect, it } from "vitest";
 import { parseMemoryFile } from "../src/core/format.ts";
+import { plainText } from "../src/core/session/statement.ts";
 import { runTidy } from "../src/core/session/tidy.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import { MemoryError, type FactLine, type ToolContext } from "../src/core/types.ts";
@@ -62,6 +64,9 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
       `${subject} launches on ${n} March 2027.`,
       `${subject} has ${n} beta testers.`,
       `${subject} leads ${pick(["support", "design", "support in Leeds"])}.`,
+      `${subject} has a plan at ${n} pounds a month.`,
+      `${subject} ${pick(["has", "is"])} a manager${pick(["", " in Leeds", " of trains"])}.`,
+      `${subject} uses ${pick(["C++", "C#", "C++ and C#", "C++ or C#"])}.`,
       `${subject} prefers ${pick(["morning meetings", "meetings in the morning"])}.`,
       `${subject}'s launch moved from ${n} March 2027 to ${n + 1} March 2027.`,
     ]);
@@ -71,7 +76,7 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
       tag: pick(["stated", "stated", "observed", "inferred"]),
       ...(next() < 0.2 ? { path: pick(["areas/snoozly.md", "areas/tideglow.md", "people/dana-wray.md", "topics/new.md"]) } : {}),
       ...(next() < 0.2 ? { key: pick(["snoozly.launch", "snoozly.price", "tideglow.price"]) } : {}),
-      ...(next() < 0.3 ? { replaces: next() < 0.3 ? "none" : pick(lines).f.id } : {}),
+      ...(next() < 0.3 ? { replaces: next() < 0.3 ? "none" : pick([pick(lines).f.id, pick(lines).f.text]) } : {}),
     };
   };
 
@@ -81,20 +86,21 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
     const roll = next();
     let op = "";
     let undo = false;
+    let sent: Array<Record<string, unknown>> = [];
     let changed: string | null = null;
     try {
       if (roll < 0.5) {
         const facts = await Promise.all(Array.from({ length: 1 + Math.floor(next() * 3) }, fact));
+        sent = facts;
         op = `save ${JSON.stringify(facts)}`;
         const out = (await call("memory_save_session", { facts })).data as { save_id: string | null; results: Array<{ action: string }> };
         op += ` -> ${out.results.map((r) => r.action).join(",")}`;
         count.superseded += out.results.filter((r) => r.action === "superseded").length;
         changed = out.save_id;
         const after = await all();
-        const again = (await call("memory_save_session", { facts: facts.filter((_, i) => ["added", "already_known"].includes(out.results[i]!.action) && !facts[i]!.replaces && !facts[i]!.key).concat([{ text: "Thanks!", tag: "stated" }]) })).data as { save_id: string | null };
-        // E. The same facts again change nothing (their tag can only go up once).
-        if (out.results.every((r) => r.action === "added")) expect(again.save_id, op).toBeNull();
-        if (again.save_id) await call("memory_undo", { save_id: again.save_id });
+        // E. The same call again changes nothing, whatever was in it.
+        const again = (await call("memory_save_session", { facts })).data as { commit: string | null; results: Array<{ action: string }> };
+        expect(again.commit, `${op} then ${again.results.map((r) => r.action).join(",")}\n${log.join("\n")}`).toBeNull();
         expect(await all(), op).toEqual(after);
         if (changed) count.saves++;
       } else if (roll < 0.7) {
@@ -136,6 +142,8 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
       if (total(now_, x) < total(was, x) && !(undo && records.includes(JSON.stringify(x.f.text).slice(1, -1)))) problems.push(`lost: ${x.path} ${x.f.raw}`);
       const y = now_.find((z) => z.path === x.path && z.f.id === x.f.id);
       if (isOpen(x.f) && y && !isOpen(y.f)) {
+        const named = roll < 0.5 ? sent.some((s) => s.replaces === y.f.id || (s.replaces !== undefined && plainText(s.replaces as string) === plainText(y.f.text)) || (s.key !== undefined && s.key === x.f.key)) : undo || now_.some((z) => z.f.id === y.f.supersededBy && plainText(z.f.text) === plainText(y.f.text));
+        if (!named) problems.push(`closed without being named: ${y.f.raw}`);
         const successor = now_.filter((z) => z.f.id === y.f.supersededBy && !(z.path === y.path && z.f.line === y.f.line));
         if (successor.length === 0) problems.push(`closed without a successor: ${y.f.raw}`);
         else if (!undo && y.f.tag !== "inferred" && successor.every((z) => z.f.tag === "inferred")) problems.push(`closed by an inferred line: ${y.f.raw}`);

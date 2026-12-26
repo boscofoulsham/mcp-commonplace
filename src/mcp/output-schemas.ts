@@ -274,6 +274,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
         existing: storedLine.optional(),
         candidates: z.array(storedLine).optional(),
         paths: z.array(z.string()).optional(),
+        next: z.array(z.looseObject({ when: z.string(), send: z.looseObject({ text: z.string(), tag: provenance }) })).optional(),
       }),
     ),
     undo: z.looseObject({ tool: z.literal("memory_undo"), save_id: z.string() }).nullable(),

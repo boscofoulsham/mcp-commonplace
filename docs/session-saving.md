@@ -4,9 +4,9 @@ Two tools and one scheduled job keep the memory current without anyone filing fa
 
 - `memory_save_session` takes the facts an agent picked out of a conversation and puts each one where it belongs.
 - `memory_undo` reverses one save, one tidy or one earlier undo.
-- The nightly tidy folds repeated lines and lists lines that disagree.
+- The nightly tidy folds identical lines and lists lines that disagree or look alike.
 
-The server never calls a model. The agent picks the facts, because it has read the conversation; the server decides what to do with each, by rules that are written down here. The code is in `src/core/session/`.
+The server never calls a model. The agent picks the facts, because it has read the conversation; the server checks each against the whole memory. It never closes a line by guessing: it asks, and the agent decides. The code is in `src/core/session/`.
 
 ## Saving a session
 
@@ -15,33 +15,36 @@ Input: `{ summary, facts: [{ text, tag, path?, key?, replaces? }], dry_run? }`, 
 | Action | Meaning |
 | --- | --- |
 | `added` | New, and written. |
-| `superseded` | Written, and the older line it replaces is closed and stays as history. |
-| `merged` | A stored line now says it better: a fuller line took over, or the same line got a stronger tag or a key. |
-| `already_known` | Stored already. Nothing written. |
+| `superseded` | Written, and the line it replaces is closed and stays as history. Only for a line the caller named, or one with the same `key`. |
+| `merged` | The same for a line that was named: a fuller text took over, or the same text got a stronger tag or a key. |
+| `already_known` | The same text is stored. Nothing written. |
 | `dropped` | Not kept: private data, an instruction, noise, or not one plain line. |
-| `needs_decision` | Nothing written. `candidates` has the lines it may update, `paths` the files it may go in. |
+| `needs_decision` | Nothing written for this fact. `candidates` has the lines it resembles, `paths` the files it may go in, and `next` the facts to choose from for the next call. |
 
-To settle a `needs_decision`, call again with only that fact and one of:
+The other facts of the call are saved, not held back. To settle a `needs_decision`, call again with one of the facts in `next`:
 
-- `replaces`: the id of the line it replaces (`<path>#<id>` if the id is in two files);
-- `replaces: "none"`: it is a separate fact, keep both;
+- `replaces` with the id of the line it replaces (`<path>#<id>` if the id is in two files), or that line's exact text;
+- `replaces: "none"`: it is a separate fact and both are true. It is saved, and the pair is noted in `evals/tidy/keep.json`, so neither a save nor the tidy asks about it again;
 - `path`: the file for a new fact.
 
-Everything a call writes is one commit. The same call again changes nothing. If something else writes at the same moment, the server reads again and plans again, up to four times; it never overwrites. `dry_run` returns the same plan and writes nothing.
+Everything a call writes is one commit. The same call again changes nothing: stored text is checked first, and facts of one call never close each other unasked. If something else writes at the same moment, the server reads again and plans again, up to four times; it never overwrites. `dry_run` returns the same plan and writes nothing.
 
-### When a line is replaced without asking
+### When a line is closed
 
-Closing the wrong line is much worse than one more question, so all of this must hold:
+Only in these two cases:
 
-1. Both lines have the same known subject, from the file's `name` and `aliases` or the same first word. A first name on its own counts only if one person file has it.
-2. Either every meaningful word is the same and exactly one value differs, after the same present-tense verb ("costs 4 pounds a month", "costs 5 pounds a month"); or the new fact names the stored value as the old one ("moved from 3 March 2027 to 14 April 2027"); or both have the same `key` and values of the same kind.
-3. The value has the same unit. Pounds and dollars, or a price per month and one per year, are a question.
-4. Neither line is negated. The stored line is not about the past. The new one is not a plan, a guess or a report ("might", "will", "plans to", "says").
-5. It is not about something that can happen many times, such as a meeting, an invoice or a release.
-6. No other current line is close enough to be the one meant.
-7. The new fact's tag is at least as strong as the stored one (`stated`, then `observed`, then `inferred`). An `[inferred]` fact never closes a `[stated]` or `[observed]` line, even with `replaces`.
+1. The caller named it in `replaces`, by id or by its exact text.
+2. The new fact has the same `key` as exactly one current line in the same file. The key is the caller's word that both are the same attribute, so never give one key to two things that can both be true, such as two meetings or a launch in two countries.
 
-A different answer in words ("works at Globex", "works at Acme") is always a question.
+The server still asks when a keyed pair plainly does not match: the values have different units or periods (pounds and dollars, a month and a year), one line is negated, one is about the past, the new one is a possibility ("might", "will"), the subjects differ, the new tag is weaker, or both facts came in the same call.
+
+An `[inferred]` fact never closes a `[stated]` or `[observed]` line, even with `replaces`.
+
+### What counts as stored already
+
+The same text, apart from case, spacing, the final full stop and curly quotes. Symbols and small words count: "C++" is not "C#", and "has a manager" is not "is a manager". A repeat with a stronger tag or a new key changes the stored line only if `replaces` names it; the reason says so.
+
+Everything else that looks alike, also "£4 per month" and "4 pounds a month", is a question. Shared words cannot tell a new value from another true fact ("a plan at 4 pounds", "a plan at 9 pounds"), so the similarity code in `compare.ts` only finds candidates.
 
 ### Which file
 
@@ -49,7 +52,7 @@ The file the subject's name belongs to; then `preferences.md` for how the user l
 
 ### Noise
 
-Requests made in the session, steps taken, small talk, questions, moods, test results and things that are over in a day are dropped with a reason. A standing rule is kept however it is worded ("asked me to always ...").
+Requests made in the session, steps taken, small talk, questions, moods, test results and things that are over in a day are dropped with a reason. A standing rule is kept however it is worded ("asked me to always ..."), and so is a test or build result that says why or when it happens ("fails on Node 18 because of ...").
 
 ## The record of a change
 
@@ -70,10 +73,10 @@ The record holds memory text, so removing something from the memory for good mea
 
 `[triggers]` in `wrangler.toml` runs it at 03:17 UTC. It uses the comparison above on the whole memory.
 
-- **Folds** lines that say exactly the same, also in other notation ("£4 per month", "4 pounds a month"). It keeps the one with the stronger tag, then with a key, then the newer. The other stays in its file, closed and pointing at the kept line. Lines that do not name their subject are folded only under the same heading of one file. At most 20 a night.
-- **Lists** current lines that share a key, and lines that look like an update nobody recorded. It never settles these. The next `memory_save_session` returns up to five as `open_decisions`.
+- **Folds** lines with the same text, by the rule above. It keeps the one with the stronger tag, then with a key, then the newer. The other stays in its file, closed and pointing at the kept line. Lines that do not name their subject are folded only under the same heading of one file. At most 20 a night.
+- **Lists** current lines that share a key, and lines that look like two answers to one thing or the same thing said twice. It never settles these. The next `memory_save_session` returns up to five as `open_decisions`. If both are true, sending one of them with `replaces: "none"` takes the pair off the list. That is a commit with no `save_id`, because no line changed.
 
-Each run that finds something is one commit and one line in `evals/tidy/<yyyy-mm>.jsonl`, and can be undone. Lines brought back by an undo are listed in `evals/tidy/keep.json` and are not folded again.
+Each run that finds something is one commit and one line in `evals/tidy/<yyyy-mm>.jsonl`, and can be undone. Lines brought back by an undo are listed in `evals/tidy/keep.json` too, and are not folded again.
 
 It skips the night when anything was committed in the last 30 minutes, when its own commit is still the newest, when there is nothing to do, or when something is written while it runs. To turn it off, set `TIDY = "off"` under `[vars]`.
 
@@ -81,22 +84,23 @@ Two folded copies with the same text and date in different files have the same l
 
 ## Cost on Cloudflare
 
-Requests to GitHub: a save makes 3 (snapshot, commit, tidy log), an undo 3 and a tidy 6. With the vector index on, a save also updates the index for up to three of its files, at up to 11 requests a file; other files are indexed on a later search. That stays under the free plan's 50.
+Requests to GitHub: a save makes 3 (snapshot, commit, tidy log), and up to 2 more to read `keep.json` when a fact says `replaces: "none"` or a decision is open; an undo makes 3 and a tidy 6. With the vector index on, a save also updates the index for up to three of its files, at up to 11 requests a file; other files are indexed on a later search. That stays under the free plan's 50.
 
 CPU time in Node 22 on a shared 4-core machine, which is not a Worker, with the fictional benchmark memory (41 files, 474 lines) and larger copies of it. Median of 15 runs in a warm process:
 
 | Memory | Save, 1 fact | Save, 10 facts | Tidy |
 | --- | --- | --- | --- |
-| 474 lines | 10 to 14 ms | about 32 ms | 7 to 12 ms |
-| 1,554 lines | 21 ms | 48 ms | 28 ms |
-| 2,994 lines | 39 ms | 60 ms | 54 ms |
+| 474 lines | 14 ms | 31 ms | 7 ms |
+| 1,554 lines | 18 ms | 38 ms | 17 ms |
+| 2,994 lines | 37 ms | 56 ms | 35 ms |
 
-The first call in a new process took 120 to 210 ms, most of it compiling code. Network time is not included.
+Measured before the last change to the rules: the first call in a new process took 120 to 210 ms, most of it compiling code. Network time is not included.
 
 Cloudflare's free plan allows 10 ms of CPU per request and per scheduled run. These numbers are over that for anything but a small memory, so on the free plan a save or a tidy may be stopped. A stopped run writes nothing, because the only write is the one commit at the end. The paid plan allows 30 seconds per request.
 
 ## Limits
 
-- The rules read English. A fact in another language is compared by its words and numbers only, so more of them become questions.
+- The rules read English. A fact in another language is compared by its words and numbers only, so it finds fewer candidates.
 - The server cannot tell a paraphrase from a new fact when few words are shared ("runs support", "is in charge of the help desk"). Both lines then stay.
+- A key is trusted. If an agent gives one key to two different things, the second closes the first; `memory_undo` brings it back.
 - `memory_save_session` does not check whether a fact is true.

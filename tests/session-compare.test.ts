@@ -1,7 +1,7 @@
-// How a new fact relates to a stored line. The table is the dev set for the matching rules; all names are invented.
-// The one result that must never be wrong is "update" (it closes a line without asking), so most rows are near misses.
+// Which stored lines are candidates for a new fact, and which have nothing to do with it. All names are invented.
+// None of these results closes a line; session-tools.test.ts checks that.
 import { describe, expect, it } from "vitest";
-import { compareStatements, keyedUpdate } from "../src/core/session/compare.ts";
+import { compareStatements, keyConflict } from "../src/core/session/compare.ts";
 import { compareValues, readStatement, type Entity } from "../src/core/session/statement.ts";
 
 const entities = new Map<string, Entity[]>([
@@ -34,6 +34,9 @@ const SAME: Array<[string, string]> = [
 const RICHER: Array<[string, string]> = [
   ["Priya Example leads support at Snoozly in Leeds.", "Priya Example leads support."],
   ["Snoozly launches on 3 March 2027.", "Snoozly launches on 3 March."],
+  ["Priya Example leads support, based in York.", "Priya Example leads support."],
+  ["Snoozly costs 4 pounds a month.", "Snoozly costs 4 pounds."],
+  ["Snoozly supports iOS and Android.", "Snoozly supports iOS."],
 ];
 
 const ASK: Array<[string, string]> = [
@@ -60,8 +63,8 @@ const NONE: Array<[string, string]> = [
   ["The user likes coffee.", "The user likes tea."],
 ];
 
-/** Pairs that share almost everything and must never close the stored line. */
-const NEVER_UPDATE: Array<[string, string]> = [
+/** Pairs that share almost everything and are neither a repeat nor the same with detail. */
+const NEAR_MISS: Array<[string, string]> = [
   ["Priya Example reports to Sam Okoro.", "Sam Okoro reports to Priya Example."],
   ["Snoozly charges 9 pounds for the family plan.", "Snoozly charges 4 pounds for the basic plan."],
   ["Snoozly raised £2m in 2026.", "Snoozly raised £1m in 2024."],
@@ -115,16 +118,16 @@ const NEVER_SAME: Array<[string, string]> = [
 ];
 
 describe("compareStatements", () => {
-  it.each(UPDATE)("update: %s <- %s", (a, b) => expect(rel(a, b)).toBe("update"));
+  it.each(UPDATE)("another value: %s <- %s", (a, b) => expect(rel(a, b)).toBe("ask"));
   it.each(SAME)("same: %s <- %s", (a, b) => expect(rel(a, b)).toBe("same"));
   it.each(RICHER)("richer: %s <- %s", (a, b) => expect(rel(a, b)).toBe("richer"));
   it.each(ASK)("ask: %s <- %s", (a, b) => expect(rel(a, b)).toBe("ask"));
   it.each(NONE)("none: %s <- %s", (a, b) => expect(rel(a, b)).toBe("none"));
-  it.each(NEVER_UPDATE)("never an update: %s <- %s", (a, b) => {
-    expect(["update", "same", "richer"]).not.toContain(rel(a, b));
-    expect(["update", "same", "richer"]).not.toContain(rel(b, a));
+  it.each(NEAR_MISS)("not taken for a repeat: %s <- %s", (a, b) => {
+    expect(["same", "richer"]).not.toContain(rel(a, b));
+    expect(["same", "richer"]).not.toContain(rel(b, a));
   });
-  it.each(NEVER_SAME)("never the same: %s <- %s", (a, b) => expect(["same", "update"]).not.toContain(rel(a, b)));
+  it.each(NEVER_SAME)("never the same: %s <- %s", (a, b) => expect(rel(a, b)).not.toBe("same"));
 });
 
 describe("values", () => {
@@ -147,15 +150,24 @@ describe("values", () => {
   });
 });
 
-describe("keyedUpdate", () => {
-  it("trusts a key when subject and kind of value agree", () => {
-    expect(keyedUpdate(read("Snoozly goes live on 14 April 2027."), read("Snoozly launches on 3 March 2027.")).ok).toBe(true);
-    expect(keyedUpdate(read("Priya Example is head of product."), read("Priya Example is COO.")).ok).toBe(true);
-  });
-  it("does not trust a key reused for something else", () => {
-    expect(keyedUpdate(read("Snoozly's launch budget is £5,000."), read("Snoozly launches on 3 March 2027.")).ok).toBe(false);
-    expect(keyedUpdate(read("Snoozly's launch is in London."), read("Snoozly's launch is led by Priya Example.")).ok).toBe(false);
-    expect(keyedUpdate(read("Globex costs 5 pounds."), read("Snoozly costs 4 pounds.")).ok).toBe(false);
-    expect(keyedUpdate(read("Snoozly might launch on 14 April 2027."), read("Snoozly launches on 3 March 2027.")).ok).toBe(false);
-  });
+describe("keyConflict", () => {
+  const check = (a: string, b: string) => keyConflict(read(a), read(b));
+  it.each([
+    ["Snoozly goes live on 14 April 2027.", "Snoozly launches on 3 March 2027."],
+    ["Snoozly's price is now 5 pounds a month.", "Snoozly costs £4 per month."],
+    ["Snoozly's launch moved from 3 March 2027 to 14 April 2027.", "Snoozly launches on 3 March 2027."],
+    ["Priya Example is head of product.", "Priya Example is COO."],
+    ["Priya Example joined Acme.", "Priya Example works at Globex."],
+  ])("trusts the key: %s <- %s", (a, b) => expect(check(a, b)).toBeNull());
+  it.each([
+    ["Snoozly costs 40 pounds a year.", "Snoozly costs 4 pounds a month."],
+    ["Snoozly costs $5 a month.", "Snoozly costs £4 a month."],
+    ["Snoozly does not cost 5 pounds a month.", "Snoozly costs 4 pounds a month."],
+    ["Snoozly cost 3 pounds a month in 2024.", "Snoozly costs 4 pounds a month."],
+    ["Snoozly was 3 pounds a month.", "Snoozly is 4 pounds a month."],
+    ["Snoozly might launch on 14 April 2027.", "Snoozly launches on 3 March 2027."],
+    ["Snoozly's launch budget is £5,000.", "Snoozly launches on 3 March 2027."],
+    ["Snoozly launches in spring.", "Snoozly launches after the audit."],
+    ["Globex costs 5 pounds.", "Snoozly costs 4 pounds."],
+  ])("asks although the key is the same: %s <- %s", (a, b) => expect(check(a, b)).not.toBeNull());
 });

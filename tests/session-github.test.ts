@@ -72,7 +72,7 @@ function setup() {
 describe("on GitHub", () => {
   it("saves with three requests and undoes with three", async () => {
     const { gh, call } = setup();
-    const out = await call("memory_save_session", { facts: [{ text: "Snoozly launches on 14 April 2027.", tag: "stated" }] });
+    const out = await call("memory_save_session", { facts: [{ text: "Snoozly launches on 14 April 2027.", tag: "stated", replaces: "Snoozly launches on 3 March 2027." }] });
     expect(out.data).toMatchObject({ commit: "h2", results: [{ action: "superseded" }] });
     expect(gh.requests).toEqual(["snapshot", "commit", `get ${tidyLogPath(NOW)}`]);
     expect(gh.subject).toMatch(/^memory: memory_save_session sv_2026-12-10_[0-9a-f]{8} \(1 fact\)$/);

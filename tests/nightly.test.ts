@@ -15,12 +15,12 @@ const SEED: Record<string, string> = {
   "areas/snoozly.md":
     head("Snoozly") +
     line("stated", "Snoozly costs 4 pounds a month.", "2026-11-02", " key:snoozly.price") +
-    line("inferred", "Snoozly costs £4 per month.", "2026-11-20") +
+    line("inferred", "Snoozly costs 4 pounds a month", "2026-11-20") +
     line("stated", "Snoozly launches on 3 March 2027.", "2026-11-02") +
     line("stated", "Snoozly launches on 14 April 2027.", "2026-12-01") +
     line("stated", "Snoozly has 40 beta testers.", "2026-11-02", " key:snoozly.testers") +
     line("stated", "Snoozly has 55 beta testers.", "2026-11-09", " key:snoozly.testers"),
-  "topics/pricing.md": head("Pricing") + line("inferred", "Snoozly costs 4 pounds per month.", "2026-10-01") + line("stated", "The app is free for students.", "2026-10-01"),
+  "topics/pricing.md": head("Pricing") + line("inferred", "Snoozly costs 4  pounds a month.", "2026-10-01") + line("stated", "The app is free for students.", "2026-10-01"),
   "topics/plans.md": head("Plans") + line("stated", "The app is free for students.", "2026-10-02"),
 };
 
@@ -65,6 +65,36 @@ describe("runTidy", () => {
     const out = await save.handler(t.ctx, { facts: [{ text: "Snoozly has a web app.", tag: "stated" }] });
     expect(out.data!.open_decisions).toHaveLength(2);
     expect(out.text).toContain("lines that disagree");
+  });
+
+  it("folds only lines that say exactly the same", async () => {
+    const texts = ["Snoozly supports C++ plugins.", "Snoozly supports C# plugins.", "Tideglow is a competitor.", "Tideglow has a competitor.", "Snoozly supports iOS and Android.", "Snoozly supports iOS or Android.", "Snoozly costs 4 pounds a month.", "Snoozly costs £4 PER month", "snoozly costs 4 pounds a month"];
+    const t = await setup({ "areas/snoozly.md": head("Snoozly") + texts.map((x) => line("stated", x, "2026-11-02")).join("") });
+    const out = await runTidy({ store: t.store, now: NIGHT });
+    if (out.status !== "done") throw new Error(out.why);
+    const closed = parseMemoryFile((await t.all())["areas/snoozly.md"]!).facts.filter((f) => f.until);
+    expect(closed.map((f) => f.text)).toEqual(["snoozly costs 4 pounds a month"]);
+  });
+
+  it("does not list two lines again once an agent said both are true", async () => {
+    const [a, b] = ["Snoozly has a plan at 4 pounds a month.", "Snoozly has a plan at 9 pounds a month."];
+    const t = await setup({ "areas/snoozly.md": head("Snoozly") + line("stated", a, "2026-11-02") + line("stated", b, "2026-11-03") });
+    const tidy = async (day: string) => runTidy({ store: t.store, now: new Date(`${day}T03:17:00Z`) });
+    expect(await tidy("2026-12-10")).toMatchObject({ status: "done", plan: { decisions: [{ kind: "probable_update" }] } });
+    const save = async (facts: unknown[]) => (await TOOLS.find((x) => x.name === "memory_save_session")!.handler(t.ctx, { facts })).data!;
+    expect((await save([{ text: "Snoozly has a web app.", tag: "stated" }])).open_decisions).toHaveLength(1);
+    const answered = await save([{ text: a, tag: "stated", replaces: "none" }]);
+    expect(answered).toMatchObject({ save_id: null, undo: null, results: [{ action: "already_known" }] });
+    expect(answered.commit).not.toBeNull();
+    expect(answered).not.toHaveProperty("open_decisions");
+    expect((await save([{ text: a, tag: "stated", replaces: "none" }])).commit).toBeNull();
+    expect(await save([{ text: "Snoozly has a watch app.", tag: "stated" }])).not.toHaveProperty("open_decisions");
+    expect(await tidy("2026-12-11")).toEqual({ status: "skipped", why: "nothing to tidy" });
+    // The pair is settled, not the lines: a third plan is a new question.
+    await save([{ text: "Snoozly has a plan at 20 pounds a month.", tag: "stated", replaces: "none" }]);
+    expect(await tidy("2026-12-12")).toEqual({ status: "skipped", why: "nothing to tidy" });
+    await t.store.seed({ "areas/snoozly.md": `${(await t.all())["areas/snoozly.md"]!}${line("stated", "Snoozly has a plan at 30 pounds a month.", "2026-12-12")}` });
+    expect(await tidy("2026-12-13")).toMatchObject({ status: "done", plan: { folded: [], decisions: [{}, {}, {}] } });
   });
 
   it("makes at most maxEdits edits and carries on the next night", async () => {

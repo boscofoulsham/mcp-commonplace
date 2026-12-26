@@ -1,17 +1,14 @@
-// How a new fact relates to a stored line. The rule throughout: every difference between the two must be
-// accounted for before anything happens without asking. Closing the wrong line is much worse than one more
-// question, so "update" needs the same subject, the same attribute and a value of the same unit; anything
-// that merely looks related is "ask".
+// How a new fact relates to a stored line. This only finds candidates and says why each one is worth a look; it never
+// decides anything. Shared words cannot tell "the same thing, new value" from "another true fact", so the calling
+// agent, which has read the conversation, makes that judgement (docs/v3-contracts.md, contract D).
 import { compareValues, sameUnit, type Item, type Statement, type ValueRelation } from "./statement.ts";
 
 export type Relation =
-  /** The stored line already says all of it. */
+  /** It seems to say no more than the stored line. Exact: no less either. */
   | { kind: "same"; exact: boolean }
   /** The new fact is the stored line with detail added. */
   | { kind: "richer" }
-  /** Same subject and attribute, one value of the same unit changed. */
-  | { kind: "update"; why: string }
-  /** Related, but not provably a repeat or an update. */
+  /** Related: perhaps an update, perhaps another fact. */
   | { kind: "ask"; why: string; score: number }
   | { kind: "none" };
 
@@ -19,9 +16,6 @@ const NONE: Relation = { kind: "none" };
 
 /** Words after a shared start that narrow the claim, so the shorter line is not simply a part of the longer one. */
 const NARROWING = /^[^\p{L}\p{N}]*(?:for|if|unless|except|only|when|while|during|until|but|or|without|before|after)(?![\p{L}\p{N}])/iu;
-/** Things that happen on a date and can each have their own: two dates are two events, not a change. */
-const EVENT =
-  /\b(?:meetings?|calls?|flights?|visits?|appointments?|interviews?|workshops?|sessions?|trips?|demos?|holidays?|lunch|dinner|part(?:y|ies)|events?|webinars?|talks?|conferences?|invoices?|payments?|orders?|deliver(?:y|ies)|trains?|hearings?|exams?|class(?:es)?|lessons?|match(?:es)?|games?|shifts?|reviews?|milestones?|phases?|sprints?|rounds?|versions?|releases?|batch(?:es)?|parts?|steps?)\b/i;
 /** Predicates that normally have one answer at a time, so a different answer is probably an update. */
 const ONE_ANSWER =
   /\b(?:works? (?:at|for|in|from)|working (?:at|for)|lives? in|living in|based (?:in|at)|located (?:in|at)|reports? to|reporting to|married to|led by|run by|owned by|managed by|built (?:with|in|on)|hosted (?:on|by|in|at)|written in|runs on|moved to|name is|called|known as|status is|deadline is|owner is|lead is|provider is|address is|title is|role is|favourite [\p{L} ]+ is|favorite [\p{L} ]+ is)\b/iu;
@@ -33,10 +27,6 @@ const LEFT_BEHIND = /\b(?:left|leaves|leaving|no longer|moved (?:from|to)|moves 
 function roleOf(text: string): string | undefined {
   return /\b(?:(?:head|director|vp) of \p{L}+(?: \p{L}+)?(?=\s+(?:at|for|and|on|since|from|in)\b|[.,;]|$)|c[a-z]o(?![\p{L}])|managing director)/iu.exec(text)?.[0].toLowerCase();
 }
-
-/** Attribute words that only say what kind of value follows. */
-const ATTRIBUTE_FILLER = new Set(["dat", "date", "day", "tim", "time", "pric", "price", "cost", "rat", "rate", "fee", "number", "siz", "size", "count", "target", "schedul", "schedule", "deadlin", "deadline"]);
-const CHANGE_WORDS = new Set(["mov", "move", "chang", "change", "switch", "instead", "rescheduled", "reschedul", "postpon", "delay", "push", "updat", "update", "increas", "increase", "decreas", "decrease", "rais", "raise", "ros", "rose", "fell", "reduc", "reduce", "went", "up", "down", "back", "longer", "slip", "revis", "revise", "correct", "correction", "brought", "forward", "gon", "gone", "new"]);
 
 /** "a month" and "a year" are units: a price in the other one is still a price of the same thing. */
 const PERIOD = new Set(["hour", "day", "week", "month", "quarter", "year"]);
@@ -178,11 +168,7 @@ export function compareStatements(fresh: Statement, stored: Statement): Relation
     }
   }
 
-  // 2. An update with strong evidence.
-  const strong = otherName ? null : strongUpdate(fresh, stored, { wholeSame, different, valuePairs, onlyA, onlyB, subject });
-  if (strong) return { kind: "update", why: strong };
-
-  // 3. Related enough to ask.
+  // 2. Related enough to ask.
   const namesShared = overlap(names(fresh), names(stored)).shared > 0;
   if (subject === "no" && !namesShared) {
     // Two names from one file, e.g. "Snoozly" and its alias "the app".
@@ -273,78 +259,32 @@ function oneAnswer(s: Statement, item?: Item): boolean {
   return ROLE.test(between) && s.verbAt >= 0 && item.start > s.verbAt;
 }
 
-function strongUpdate(
-  fresh: Statement,
-  stored: Statement,
-  d: { wholeSame: boolean; different: Pair[]; valuePairs: Pair[]; onlyA: number[]; onlyB: number[]; subject: "yes" | "maybe" | "no" },
-): string | null {
-  if (d.subject !== "yes") return null;
-  if (fresh.negated || stored.negated || stored.past) return null;
-  if (!subset(fresh.hedges, stored.hedges)) return null;
-  const dated = [...fresh.items, ...stored.items].some((i) => i.value && ["date", "weekday", "time"].includes(i.value.type));
-  if (EVENT.test(fresh.text) || EVENT.test(stored.text)) return null;
-  // "has a trial on 3 March", "has a trial on 5 March": there can be two.
-  if (dated && /\b(?:has|have)\b/i.test(stored.text)) return null;
-
-  // a. Word for word the same, and one value after the verb changed.
-  if (d.wholeSame && d.different.length === 1 && !fresh.past && !directionsClash(fresh, stored)) {
-    const { a, b } = d.different[0]!;
-    if (!sameUnit(a.value!, b.value!) || b.value!.type === "version") return null;
-    if (d.valuePairs.some((p) => p.rel === "less" || p.rel === "more")) return null;
-    if (stored.verbAt < 0 || fresh.verbAt < 0 || a.start < fresh.verbAt || b.start < stored.verbAt) return null;
-    if (verbWord(fresh) !== verbWord(stored)) return null;
-    // "works on Mondays", "works on Tuesdays": there can be two such days.
-    if (b.value!.type === "weekday" && (verbWord(stored) !== "is" || /days\b/i.test(`${fresh.text} ${stored.text}`))) return null;
-    // A value straight after the verb of a plain word subject, e.g. "Room 3 is ...", never gets here: it sits before the verb.
-    return "same subject and wording, only the value changed";
-  }
-
-  // b. The new line names the old value ("moved from 3 March to 14 April") and the stored line has exactly that one.
-  if (fresh.cited.size === 1) {
-    const cited = [...fresh.cited][0]!;
-    const rest = fresh.items.filter((i) => i.value && i !== cited && i.t === cited.t);
-    const old = stored.items.filter((i) => i.value && i.t === cited.t);
-    if (rest.length !== 1 || old.length !== 1 || stored.verbAt < 0) return null;
-    const next = rest[0]!;
-    if (!sameUnit(next.value!, cited.value!) || !sameUnit(cited.value!, old[0]!.value!)) return null;
-    if (compareValues(cited.value!, old[0]!.value!) === "different" || compareValues(next.value!, cited.value!) !== "different") return null;
-    if (fresh.items.filter((i) => i.value).length !== 2 || stored.items.filter((i) => i.value).length !== 1) return null;
-    const x = setOf(words(fresh));
-    const y = setOf(words(stored));
-    const extra = [...x].filter((t) => !y.has(t) && !ATTRIBUTE_FILLER.has(t) && !CHANGE_WORDS.has(t));
-    const missing = [...y].filter((t) => !x.has(t) && !ATTRIBUTE_FILLER.has(t));
-    const attribute = words(stored).filter((i) => !i.name && i !== stored.items[0] && x.has(i.t));
-    if (extra.length === 0 && missing.length === 0 && attribute.length > 0) return "the new fact names this line's value as the old one";
-  }
-  return null;
-}
-
 function verbWord(s: Statement): string {
   const w = /^[a-z]+/i.exec(s.text.slice(s.verbAt))?.[0].toLowerCase() ?? "";
   return w === "are" ? "is" : w === "have" ? "has" : w.replace(/s$/, "");
 }
 
+/** What a price or count is measured over: "a month", "per year", "weekly". */
+function rate(s: Statement): string {
+  const out = new Set<string>();
+  for (const m of s.text.toLowerCase().matchAll(/(?:\b(?:an?|per|each|every)\s+|\/\s?)(hour|day|week|month|quarter|year)\b|\b(hourly|daily|weekly|monthly|quarterly|yearly|annually)\b/g)) {
+    out.add(m[1] ?? (m[2] === "daily" ? "day" : m[2] === "annually" ? "year" : m[2]!.replace(/ly$/, "")));
+  }
+  return [...out].sort().join(" ");
+}
+
 /**
- * Whether a fact with the same topic key replaces its current line. The key is the calling agent's own claim that
- * the subject and attribute match; this checks that the texts do not contradict that claim, because a key such
- * as "snoozly.launch" is easily reused for a different thing about the launch.
+ * Why a fact with the same topic key must not replace its current line without a question, or null. The key is the
+ * caller's own word that both are one attribute. Only plain contradictions stop it: another subject, one side negated,
+ * past or a mere possibility, or values of different units.
  */
-export function keyedUpdate(fresh: Statement, stored: Statement): { ok: true } | { ok: false; why: string } {
-  const nameHit = overlap(names(fresh), names(stored)).shared > 0;
-  if (sameSubject(fresh, stored) === "no" && !nameHit) return { ok: false, why: "the two lines have the same key but name different subjects" };
-  if (!subset(fresh.hedges, stored.hedges)) return { ok: false, why: "the new fact reads as a plan or a possibility, not a settled change" };
-  if (EVENT.test(fresh.text) !== EVENT.test(stored.text)) return { ok: false, why: "the two lines have the same key but look like different things" };
+export function keyConflict(fresh: Statement, stored: Statement): string | null {
+  if (sameSubject(fresh, stored) === "no" && overlap(names(fresh), names(stored)).shared === 0) return "the two lines name different subjects";
+  if (fresh.negated !== stored.negated) return "one of the two lines says that something is not so";
+  if (!subset(fresh.hedges, stored.hedges)) return "the new fact reads as a plan or a possibility, not a settled change";
+  if (fresh.past !== stored.past && fresh.cited.size === 0 && !fresh.change) return "one is about now and the other about the past";
   const x = fresh.items.filter((i) => i.value && !fresh.cited.has(i));
   const y = stored.items.filter((i) => i.value);
-  if ((x.length === 0) !== (y.length === 0)) return { ok: false, why: "only one of the two lines with this key has a value" };
-  if (x.length > 0) {
-    return x.some((i) => y.some((j) => sameUnit(i.value!, j.value!))) ? { ok: true } : { ok: false, why: "the two lines with this key have values of different kinds" };
-  }
-  const shape = (s: Statement): string => {
-    if (s.verbAt < 0) return "";
-    const next = /^\S+\s+(?:now\s+|currently\s+)?(\S+)/.exec(s.text.slice(s.verbAt))?.[1]?.toLowerCase() ?? "";
-    return `${verbWord(s)} ${/^(?:in|at|on|by|for|with|from)$|ed$|^(?:led|run|built|made|written)$/.test(next) ? next : ""}`.trim();
-  };
-  if (shape(fresh) === "" || shape(fresh) !== shape(stored)) return { ok: false, why: "the two lines have the same key but say different kinds of thing" };
-  return { ok: true };
+  if (x.length !== y.length || !x.every((i, k) => sameUnit(i.value!, y[k]!.value!)) || (x.length > 0 && rate(fresh) !== rate(stored))) return "their values are of different kinds or units";
+  return null;
 }

@@ -110,22 +110,27 @@ export async function commitChange(store: MemoryStore, snap: Snapshot, change: C
 
 /**
  * Plans and commits, planning again from a fresh read when something else wrote in between, so another agent's edit is
- * never overwritten. `plan` returns null when there is nothing to write.
+ * never overwritten. `plan` returns no change when there is nothing to store, and `logs` when there is only something to note.
  */
 export async function withRetry<T>(
   store: MemoryStore,
   saveId: string,
-  plan: (snap: Snapshot) => Promise<{ change: Change | null; result: T }>,
+  plan: (snap: Snapshot) => Promise<{ change: Change | null; result: T; logs?: FileChange[] }>,
   meta: { tool: string; actor: Actor },
 ): Promise<{ result: T; committed: Committed | null }> {
   let last: T | undefined;
   for (let attempt = 1; ; attempt++) {
     const snap = await store.snapshot();
-    const { change, result } = await plan(snap);
+    const { change, result, logs } = await plan(snap);
     // The commit can have landed although the answer was lost (GitHub said 5xx). Then a second plan finds all of it stored.
     if (attempt > 1 && last !== undefined && (await store.get(recordPath(saveId)))) return { result: last, committed: { commit: null, saved: [] } };
-    if (!change) return { result, committed: null };
+    if (!change && !logs?.length) return { result, committed: null };
     try {
+      if (!change) {
+        // Only a note for the tidy: there is no line to undo, so no record.
+        const out = store.commitMany && snap.head ? await store.commitMany(logs!, snap.head, meta, "two lines are both true") : null;
+        return { result, committed: out && { commit: out.commit ?? null, saved: [] } };
+      }
       return { result, committed: await commitChange(store, snap, change, meta.tool, meta.actor) };
     } catch (err) {
       if (errorCode(err) !== "VERSION_CONFLICT" || attempt >= MAX_ATTEMPTS) throw err;

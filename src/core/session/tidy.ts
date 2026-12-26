@@ -1,12 +1,11 @@
 // The nightly tidy: the same comparison and the same write path as a session save, run over the whole memory. It folds
-// repeats and nothing else. Lines that disagree, and lines that look like an update nobody recorded, are listed for a
-// decision, never guessed. A folded line stays in its file, closed and pointing at the line that was kept.
+// identical lines and nothing else. Lines that disagree or look alike are listed for a decision, never guessed. A folded line stays in its file, closed and pointing at the line that was kept.
 import { scanPrivacy } from "../privacy.ts";
 import { errorCode } from "../tool-kit.ts";
 import type { Actor, FileChange, MemoryStore } from "../types.ts";
 import { compareStatements } from "./compare.ts";
 import { sameSection } from "./lines.ts";
-import { closeInto, lineView, sameScope, standsAlone, type LineView } from "./plan.ts";
+import { closeInto, lineKey, lineView, pairKey, sameScope, standsAlone, worthListing, type LineView } from "./plan.ts";
 import { commitChange, fileRecord, newSaveId, SAVE_SCHEMA_ID } from "./record.ts";
 import { roughKeys } from "./statement.ts";
 import { MemoryView, rank, type StoredLine } from "./view.ts";
@@ -14,7 +13,10 @@ import { MemoryView, rank, type StoredLine } from "./view.ts";
 export const TIDY_TOOL = "nightly_tidy";
 export const TIDY_MAX_EDITS = 20;
 export const TIDY_QUIET_MINUTES = 30;
-/** Lines a person kept by undoing a tidy; they are not folded again. */
+/**
+ * What was settled, so that it does not come up again: a line brought back by undoing a tidy ("path#id"), and two lines
+ * that are both true ("path#id | path#id"), because an agent answered "none".
+ */
 export const KEEP_PATH = "evals/tidy/keep.json";
 const MAX_DECISIONS = 20;
 /** Lines compared with each other within one group; more alike lines than this are a list, not a mistake. */
@@ -44,7 +46,6 @@ export interface TidyLogEntry {
 }
 
 export const tidyLogPath = (now: Date): string => `evals/tidy/${now.toISOString().slice(0, 7)}.jsonl`;
-export const lineKey = (l: { path: string; id: string }): string => `${l.path}#${l.id}`;
 
 const MONTH = /^(?:jan(?:uary|uari)?|feb(?:ruary|ruari)?|march|april|june?|july?|august|sept(?:ember)?|october|november|december|one|two|three|four|five|six|seven|eight|nine|ten)$/;
 
@@ -58,6 +59,17 @@ function plainValues(text: string): string {
         .replace(/(\d)(?:st|nd|rd|th)\b/g, "$1")
     : text;
 }
+
+const BOTH_TRUE = 'If both are true, send one of them to memory_save_session with replaces "none", and this is not listed again.';
+
+const lineKeyed = (l: StoredLine): { path: string; id: string } => ({ path: l.path, id: l.fact.id });
+
+/** The lines that still have another line among them they were not said to be separate from. */
+export function unsettled<T extends { path: string; id: string }>(lines: T[], keep: ReadonlySet<string>): T[] {
+  return lines.filter((a) => lines.some((b) => b !== a && !keep.has(pairKey(a, b))));
+}
+
+export const keepFile = (keep: Iterable<string>): { path: string; content: string } => ({ path: KEEP_PATH, content: `${JSON.stringify([...new Set(keep)].sort(), null, 1)}\n` });
 
 function dateOf(l: StoredLine): string {
   return l.fact.from ?? l.fact.at ?? "";
@@ -90,10 +102,9 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
   const push = (m: Map<string, StoredLine[]>, k: string, l: StoredLine): void => void (m.get(k)?.push(l) ?? m.set(k, [l]));
   for (const l of view.all()) {
     if (!l.open) continue;
+    push(repeats, view.plainOf(l.fact), l);
     const words = roughKeys(plainValues(l.fact.text)).sort();
-    if (words.length < 2) continue;
-    push(repeats, words.join(" "), l);
-    push(frames, words.filter((w) => !/\d/.test(w) && !MONTH.test(w)).join(" "), l);
+    if (words.length > 1) push(frames, words.filter((w) => !/\d/.test(w) && !MONTH.test(w)).join(" "), l);
     if (l.fact.key) push(keys, l.fact.key, l);
   }
 
@@ -107,8 +118,8 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
       const keep = lines.slice(0, i).find((k) => {
         if (gone.has(k) || !k.fact.tag || rank(k.fact.tag) < rank(old.fact.tag)) return false;
         if (old.fact.key && old.fact.key !== k.fact.key) return false;
-        const rel = compareStatements(view.statement(old.fact), view.statement(k.fact));
-        return rel.kind === "same" && rel.exact && sameMeaningHere(old, k, view);
+        if (opts.keep?.has(pairKey(lineKeyed(old), lineKeyed(k)))) return false;
+        return sameMeaningHere(old, k, view);
       });
       if (!keep || [old, keep].some((l) => scanPrivacy(l.fact.text, { path: l.path }).length > 0)) continue;
       if (plan.folded.length >= maxEdits) {
@@ -122,7 +133,9 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
   }
 
   const listed = new Set<string>();
-  const list = (kind: TidyDecision["kind"], lines: StoredLine[], why: string, key?: string): void => {
+  const list = (kind: TidyDecision["kind"], found: StoredLine[], why: string, key?: string): void => {
+    const lines = unsettled(found.map((l) => ({ ...lineKeyed(l), line: l })), opts.keep ?? new Set()).map((x) => x.line);
+    if (lines.length < 2) return;
     const id = lines.map((l) => lineKey({ path: l.path, id: l.fact.id })).sort().join(" ");
     if (listed.has(id) || plan.decisions.length >= MAX_DECISIONS) return;
     listed.add(id);
@@ -133,7 +146,7 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
     const first = lines[0];
     if (!first) continue;
     const others = lines.filter((l) => l !== first && sameScope(view.statement(l.fact), l.path, view.statement(first.fact), first.path));
-    if (others.length > 0) list("same_key", [first, ...others].slice(0, 5), `More than one current line has the key ${key}. Keep the right one with memory_supersede, or change the key of a line that is about something else.`, key);
+    if (others.length > 0) list("same_key", [first, ...others].slice(0, 5), `More than one current line has the key ${key}. Keep the right one with memory_supersede, or change the key of a line that is about something else. ${BOTH_TRUE}`, key);
   }
   for (const [frame, group] of frames) {
     if (group.length < 2 || group.length > MAX_GROUP || frame === "") continue;
@@ -143,9 +156,11 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
         const [newer, older] = [lines[i]!, lines[j]!];
         if (newer.fact.key && older.fact.key) continue;
         if (!sameMeaningHere(newer, older, view)) continue;
+        // The same text twice is here only because someone undid folding it.
+        if (view.plainOf(newer.fact) === view.plainOf(older.fact) && [newer, older].some((l) => opts.keep?.has(lineKey(lineKeyed(l))))) continue;
         const rel = compareStatements(view.statement(newer.fact), view.statement(older.fact));
-        if (rel.kind === "update" || (rel.kind === "ask" && rel.score >= 0.5)) {
-          list("probable_update", [newer, older], "They say the same thing with different values. If the first replaces the second, record it with memory_supersede; if both are true, leave them.");
+        if (worthListing(rel)) {
+          list("probable_update", [newer, older], `They may be two answers to the same thing, or say it twice. If one is out of date or a repeat, close it with memory_supersede. ${BOTH_TRUE}`);
         }
       }
     }
@@ -175,9 +190,9 @@ export async function runTidy(opts: TidyOptions): Promise<TidyOutcome> {
   }
   const snap = await store.snapshot();
   const logPath = tidyLogPath(now);
-  const [log, keepFile] = [await store.get(logPath), await store.get(KEEP_PATH)];
+  const [log, settled] = [await store.get(logPath), await store.get(KEEP_PATH)];
   const view = new MemoryView(snap.files, now.toISOString().slice(0, 10));
-  const plan = planTidy(view, { ...(opts.maxEdits !== undefined ? { maxEdits: opts.maxEdits } : {}), keep: new Set(parseKeep(keepFile?.content)) });
+  const plan = planTidy(view, { ...(opts.maxEdits !== undefined ? { maxEdits: opts.maxEdits } : {}), keep: new Set(parseKeep(settled?.content)) });
 
   const previous = lastEntry(log?.content);
   const news = plan.decisions.length > 0 && JSON.stringify(plan.decisions) !== JSON.stringify(previous?.decisions);

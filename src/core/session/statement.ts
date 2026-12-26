@@ -153,6 +153,9 @@ export function wordKey(lower: string): string {
   return w;
 }
 
+/** The text without what never matters: case, spacing, the final full stop and curly quotes. Everything else counts. */
+export const plainText = (s: string): string => s.trim().replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s?\.$/, "").toLowerCase();
+
 /** Meaningful word stems of a text, for finding candidate lines quickly. Values appear as their digits. */
 export function roughKeys(text: string): string[] {
   const out: string[] = [];

@@ -8,7 +8,12 @@ const STANDING = /\b(?:always|never|every|each|whenever|from now on|by default|i
 
 const PERSON = "(?:the\\s+)?(?:user|client|customer|assistant|agent|claude|chatgpt|model|he|she|they|we|i)";
 
-const RULES: Array<{ re: RegExp; reason: string; evenIfStanding?: boolean }> = [
+/** Why or when a build fails is a lesson; that it failed just now is not. */
+const CAUSE = /\b(?:because|due to|only|unless|must|until|when(?:ever)?|if|without|needs?|requires?|on \p{L}[\p{L}.]* v?\d[\d.]*)\b/iu;
+/** "Checked that the tests must run locally": what was found out, not the step. */
+const FINDING = /^\P{L}*(?:\p{L}+\s+){1,4}that\b.*\b(?:because|due to|only|unless|must|cannot|can't|needs?|requires?|fails?|does not|doesn't)\b/iu;
+
+const RULES: Array<{ re: RegExp; reason: string; evenIfStanding?: boolean; unless?: RegExp }> = [
   { re: /\?\s*$/, reason: "It is a question, not a fact.", evenIfStanding: true },
   {
     re: new RegExp(`^${PERSON}\\s+(?:just\\s+|then\\s+|also\\s+)?(?:asked|wanted|requested|told|instructed)\\s+(?:me|us|you|for|to|about|whether|if|how|what|why|(?:the\\s+)?(?:assistant|agent|claude|chatgpt|model))\\b`, "i"),
@@ -22,6 +27,7 @@ const RULES: Array<{ re: RegExp; reason: string; evenIfStanding?: boolean }> = [
       "i",
     ),
     reason: "It records a step taken in this session. If it left something lasting behind, say what is now true and name the subject.",
+    unless: FINDING,
   },
   { re: /\b(?:in|during|for|of|at the (?:start|end) of) (?:this|the current|today's) (?:session|chat|conversation|thread|task)\b/i, reason: "It is only about this session.", evenIfStanding: true },
   { re: /^(?:next steps?|to-?do|reminder|note to self|let me|let's|i(?:'ll| will)|we(?:'ll| will) now|now (?:let|i|we))\b/i, reason: "It is a working note for this session, not a fact." },
@@ -31,7 +37,7 @@ const RULES: Array<{ re: RegExp; reason: string; evenIfStanding?: boolean }> = [
     re: /\b(?:meeting|call|lunch|dinner|catch-?up|appointment|stand-?up|demo|flight|train|delivery|interview)\b.*\b(?:today|tomorrow|tonight)\b|\b(?:today|tomorrow|tonight)\b.*\b(?:meeting|call|lunch|dinner|catch-?up|appointment|stand-?up|demo|flight|train|delivery|interview)\b/i,
     reason: "It is a one-off that is over in a day.",
   },
-  { re: /\b(?:tests?|build|lint(?:er)?|typecheck|ci|pipeline)\s+(?:all\s+|now\s+|is\s+|are\s+)*(?:pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|green|red)\b/i, reason: "It is a test or build result, which goes in log_handback (tests_run)." },
+  { re: /\b(?:tests?|build|lint(?:er)?|typecheck|ci|pipeline)\s+(?:all\s+|now\s+|is\s+|are\s+)*(?:pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|green|red)\b/i, reason: "It is a test or build result, which goes in log_handback (tests_run). If there is a lesson in it, say what causes it.", unless: CAUSE },
   { re: /\b(?:weather|raining|sunny|snowing)\b.*\b(?:today|outside|now)\b|\bit(?:'s| is) (?:raining|sunny|snowing|cold|hot)\b/i, reason: "It is a passing state." },
 ];
 
@@ -43,7 +49,7 @@ export function noiseReason(s: Statement): string | null {
   const text = s.text.trim();
   if (s.items.length < 2) return "It is too short to mean anything on its own: write a full sentence that names the subject.";
   const standing = STANDING.test(text);
-  for (const r of RULES) if ((r.evenIfStanding || !standing) && r.re.test(text)) return r.reason;
+  for (const r of RULES) if ((r.evenIfStanding || !standing) && r.re.test(text) && !r.unless?.test(text)) return r.reason;
   return null;
 }
 
