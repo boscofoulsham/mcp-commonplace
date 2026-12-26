@@ -57,6 +57,8 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 - `check_first` holds facts that look out of date or contradict each other, with both values.
 - Works with no `RUNS_DB` (empty `open_runs`) and with no vector index (lexical only).
 
+**Guesses about age are hints, never verdicts** (added by the lead on 26 December 2026, after review: wording rules keep misreading ordinary lines). A guess made from wording (a passed date, a line that looks replaced) must not take a line out of its normal section, shorten it, or state as fact that it is out of date. Show the line as usual and at most mark it "mentions <date>, which has passed: may be out of date". A plan word counts only when it sits directly before the date it governs. Only explicit marks (closed, `until:`, superseded, or the same dotted `key:` in one file) may demote a line.
+
 ## D. Session saving
 
 `memory_save_session { summary, facts, dry_run }`: the calling agent, in any app, passes the facts it thinks are durable. The server decides what happens to each one, writes everything in one commit and says what it did.
