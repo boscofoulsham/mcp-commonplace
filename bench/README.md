@@ -83,20 +83,20 @@ Saved documents (`memory_save_document`) are searched with memory facts, and a l
 - **Questions about a document** (`bench/queries/documents.jsonl`, `d-` ids): is the right document in the top 5?
 - **Topic questions** (`t-` ids): a memory file answers them while the documents talk about the topic at length. Is a line of that file in the top 5?
 
-Each is measured with `memory_search`'s cap of 3 hits per document and without it. A local run on 13 December 2026 (`node bench/run.ts --suite documents --split all --no-embed`):
+Each is measured with `memory_search`'s cap of 3 hits per document and without it. A local run on 26 December 2026 (`node bench/run.ts --suite documents --split all --no-embed`):
 
 3 long synthetic documents (16 files) on the corpus's own topics are added to the snapshot. Lexical search, as a Worker without the AI bindings serves it. "Capped" is memory_search as shipped (at most 3 hits per document); "uncapped" is the same search without the cap.
 
 | Split | Queries | Fact recall@5 alone | With documents, capped | With documents, uncapped | Kept, capped | Kept, uncapped |
 | --- | --- | --- | --- | --- | --- | --- |
-| dev | 36 | 0.528 | 0.500 | 0.500 | 0.947 | 0.947 |
+| dev | 36 | 0.528 | 0.514 | 0.514 | 0.974 | 0.974 |
 | test | 81 | 0.660 | 0.642 | 0.642 | 0.972 | 0.972 |
 
 Questions about a document (12): recall@5 0.000 without the documents, 1.000 with them capped, 1.000 uncapped.
 
-Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 0.833 with them capped, 0.500 uncapped. Missed when capped: t-007, t-012.
+Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 0.917 with them capped, 0.583 uncapped. Missed when capped: t-012.
 
-The cap is what keeps topic facts visible: 0.833 with it, 0.500 without. Two topic questions (t-007, Wellway buyer feedback; t-012, Sleep Coach clinical sign-off) still lose their fact to a document.
+The cap is what keeps topic facts visible: 0.917 with it, 0.583 without. One topic question (t-012, Sleep Coach clinical sign-off) still loses its fact to a document.
 
 With hybrid search, on 26 December 2026 with the v3 pipeline and all models. The v2 row is CI's log for commit 0e6940e (13 December 2026, test split):
 
@@ -104,12 +104,12 @@ With hybrid search, on 26 December 2026 with the v3 pipeline and all models. The
 | --- | --- | --- | --- | --- | --- | --- |
 | v2, test | 81 | 0.667 | 0.722 | 0.698 | 1.083 | 1.046 |
 | v3, test | 81 | 0.846 | 0.852 | 0.840 | 1.007 | 0.993 |
-| v3, dev | 36 | 0.792 | 0.750 | 0.722 | 0.947 | 0.912 |
+| v3, dev | 36 | 0.792 | 0.764 | 0.736 | 0.965 | 0.930 |
 
 | Pipeline | Document questions (12), capped | Uncapped | Topic questions (12), capped | Uncapped |
 | --- | --- | --- | --- | --- |
 | v2 | 0.833 | 0.917 | 1.000 | 0.500 |
-| v3 | 1.000 | 1.000 | 1.000 | 0.583 |
+| v3 | 1.000 | 1.000 | 1.000 | 0.667 |
 
 A small rise with the documents saved is not a gain: nothing in them answers those queries. Read it as "no loss". The cap keeps every topic fact.
 

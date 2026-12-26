@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-26T17:00:28.078Z
-- Commit: f24e3f50159a54d8cdfa57288f3c9c3953ad22f9 (uncommitted changes)
+- Date: 2026-12-26T17:52:25.019Z
+- Commit: 572b5c622eec592108781ccae12b947e9c4b0af6
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.24.0
@@ -22,9 +22,9 @@
 | hybrid+rerank | 36 | 0.639 | 0.494 | 0.567 |
 | v3-lexical | 36 | 0.528 | 0.440 | 0.480 |
 | v3-lexical+also | 36 | 0.847 | 0.653 | 0.731 |
-| v3-hybrid | 36 | 0.792 | 0.598 | 0.669 |
-| v3-hybrid+also | 36 | 0.875 | 0.840 | 0.863 |
-| v3-hybrid+rerank | 36 | 0.792 | 0.634 | 0.702 |
+| v3-hybrid | 36 | 0.792 | 0.607 | 0.674 |
+| v3-hybrid+also | 36 | 0.875 | 0.842 | 0.864 |
+| v3-hybrid+rerank | 36 | 0.806 | 0.644 | 0.702 |
 
 Queries where a gold line was folded under a newer line with the same key: v3-lexical 0, v3-lexical+also 0, v3-hybrid 0, v3-hybrid+also 0, v3-hybrid+rerank 0.
 
@@ -39,7 +39,7 @@ By query type (dev):
 | alias | hybrid+rerank | 4 | 0.875 | 0.313 | 0.483 |
 | alias | v3-lexical | 4 | 1.000 | 0.708 | 0.752 |
 | alias | v3-lexical+also | 4 | 1.000 | 0.875 | 0.888 |
-| alias | v3-hybrid | 4 | 1.000 | 0.521 | 0.658 |
+| alias | v3-hybrid | 4 | 1.000 | 0.542 | 0.675 |
 | alias | v3-hybrid+also | 4 | 1.000 | 1.000 | 0.980 |
 | alias | v3-hybrid+rerank | 4 | 1.000 | 0.875 | 0.913 |
 | entity | v1 | 2 | 0.500 | 0.238 | 0.417 |
@@ -69,9 +69,9 @@ By query type (dev):
 | multihop | hybrid+rerank | 2 | 0.250 | 0.571 | 0.409 |
 | multihop | v3-lexical | 2 | 0.500 | 0.563 | 0.535 |
 | multihop | v3-lexical+also | 2 | 0.750 | 0.417 | 0.588 |
-| multihop | v3-hybrid | 2 | 0.750 | 0.625 | 0.557 |
-| multihop | v3-hybrid+also | 2 | 0.750 | 0.625 | 0.571 |
-| multihop | v3-hybrid+rerank | 2 | 0.250 | 0.321 | 0.502 |
+| multihop | v3-hybrid | 2 | 0.750 | 0.750 | 0.619 |
+| multihop | v3-hybrid+also | 2 | 0.750 | 0.667 | 0.592 |
+| multihop | v3-hybrid+rerank | 2 | 0.500 | 0.417 | 0.456 |
 | paraphrase | v1 | 18 | 0.167 | 0.107 | 0.134 |
 | paraphrase | bm25 | 18 | 0.167 | 0.134 | 0.173 |
 | paraphrase | dense | 18 | 0.444 | 0.310 | 0.371 |
@@ -81,7 +81,7 @@ By query type (dev):
 | paraphrase | v3-lexical+also | 18 | 0.778 | 0.586 | 0.675 |
 | paraphrase | v3-hybrid | 18 | 0.667 | 0.399 | 0.519 |
 | paraphrase | v3-hybrid+also | 18 | 0.833 | 0.804 | 0.854 |
-| paraphrase | v3-hybrid+rerank | 18 | 0.722 | 0.426 | 0.535 |
+| paraphrase | v3-hybrid+rerank | 18 | 0.722 | 0.435 | 0.540 |
 | temporal | v1 | 5 | 0.400 | 0.247 | 0.376 |
 | temporal | bm25 | 5 | 1.000 | 0.767 | 0.826 |
 | temporal | dense | 5 | 1.000 | 1.000 | 1.000 |
@@ -104,9 +104,9 @@ By query type (dev):
 | hybrid+rerank | 81 | 0.802 | 0.692 | 0.726 |
 | v3-lexical | 81 | 0.660 | 0.603 | 0.615 |
 | v3-lexical+also | 81 | 0.846 | 0.748 | 0.786 |
-| v3-hybrid | 81 | 0.846 | 0.751 | 0.784 |
+| v3-hybrid | 81 | 0.846 | 0.751 | 0.785 |
 | v3-hybrid+also | 81 | 0.932 | 0.855 | 0.880 |
-| v3-hybrid+rerank | 81 | 0.883 | 0.802 | 0.825 |
+| v3-hybrid+rerank | 81 | 0.870 | 0.813 | 0.834 |
 
 Queries where a gold line was folded under a newer line with the same key: v3-lexical 0, v3-lexical+also 0, v3-hybrid 0, v3-hybrid+also 0, v3-hybrid+rerank 0.
 
@@ -161,9 +161,9 @@ By query type (test):
 | paraphrase | hybrid+rerank | 37 | 0.676 | 0.585 | 0.621 |
 | paraphrase | v3-lexical | 37 | 0.378 | 0.285 | 0.313 |
 | paraphrase | v3-lexical+also | 37 | 0.784 | 0.639 | 0.705 |
-| paraphrase | v3-hybrid | 37 | 0.824 | 0.653 | 0.702 |
+| paraphrase | v3-hybrid | 37 | 0.824 | 0.654 | 0.702 |
 | paraphrase | v3-hybrid+also | 37 | 0.986 | 0.890 | 0.910 |
-| paraphrase | v3-hybrid+rerank | 37 | 0.892 | 0.728 | 0.777 |
+| paraphrase | v3-hybrid+rerank | 37 | 0.865 | 0.754 | 0.795 |
 | temporal | v1 | 11 | 0.909 | 0.447 | 0.565 |
 | temporal | bm25 | 11 | 1.000 | 0.955 | 0.966 |
 | temporal | dense | 11 | 1.000 | 0.848 | 0.887 |
@@ -297,23 +297,23 @@ Gold: 21 duplicate pairs and 8 same-key conflicts. The duplicate thresholds were
 
 | Split | Queries | Fact recall@5 alone | With documents, capped | With documents, uncapped | Kept, capped | Kept, uncapped |
 | --- | --- | --- | --- | --- | --- | --- |
-| dev | 36 | 0.528 | 0.500 | 0.500 | 0.947 | 0.947 |
+| dev | 36 | 0.528 | 0.514 | 0.514 | 0.974 | 0.974 |
 | test | 81 | 0.660 | 0.642 | 0.642 | 0.972 | 0.972 |
 
 Questions about a document (12): recall@5 0.000 without the documents, 1.000 with them capped, 1.000 uncapped.
 
-Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 0.833 with them capped, 0.500 uncapped. Missed when capped: t-007, t-012.
+Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 0.917 with them capped, 0.583 uncapped. Missed when capped: t-012.
 
 ### Hybrid (BM25F + dense)
 
 | Split | Queries | Fact recall@5 alone | With documents, capped | With documents, uncapped | Kept, capped | Kept, uncapped |
 | --- | --- | --- | --- | --- | --- | --- |
-| dev | 36 | 0.792 | 0.750 | 0.722 | 0.947 | 0.912 |
+| dev | 36 | 0.792 | 0.764 | 0.736 | 0.965 | 0.930 |
 | test | 81 | 0.846 | 0.852 | 0.840 | 1.007 | 0.993 |
 
 Questions about a document (12): recall@5 0.000 without the documents, 1.000 with them capped, 1.000 uncapped.
 
-Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 1.000 with them capped, 0.583 uncapped.
+Topic questions a memory file answers while the documents discuss the same topic (12): recall@5 1.000 without the documents, 1.000 with them capped, 0.667 uncapped.
 
 ## Suite 6: similar lines
 

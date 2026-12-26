@@ -26,6 +26,7 @@ Search (`src/core/retrieval/*`):
 
 - **Score fusion** replaces reciprocal rank fusion: `0.8 * cosine + 0.2 * (BM25 score / the best BM25 score this query could get)`. Words the memory does not hold count towards that best score, so a question in unusual words trusts BM25 less by itself. `fusion: "rrf"` still runs the old way.
 - **The file's description is embedded with every line** and read by the reranker (`embeddingText`, `describedPassageText`), cut at 200 characters, left out when it is the "TODO" placeholder.
+- **A project's folder name counts as a name of the files in it** (`projectNameOf`), unless the file's name already says it. "Alpha budget" used to rank `projects/beta/overview.md` first, because nothing said that `projects/alpha/overview.md` is about Alpha. The folder name has the weight of the file's own name in the keyword index, and stands before it in the embedded text and in what the reranker reads. The brief uses it as a name of the file too.
 - **`also`** on `memory_search`: up to 4 other phrasings from the calling agent. All are embedded in one call, each costs one more vector query. The user's own words count 1, each phrasing 0.5.
 - **Rerank blends** instead of replacing: half the reranker's score, half the fused score. Still opt-in.
 - **Similar lines name each other.** When two current lines may be an old and a new value of one fact, both stay in their ranked places as full results. Each carries a note: `similar line, newer: path:line (at date); compare before relying on this`, or `older` on the other one. In the data it is `results[].compare_with`, a list of `{ age, path, line, text, tag, from, at, line_id }`, newest first and 5 at most. When the other line is not among the results, the note quotes it. The calling agent judges.
@@ -105,6 +106,8 @@ Against what I expected:
 
 From `bench/results/latest.md`. "v2" rows run the v2 pipeline and the v2 embedded text, and are the "before". Giving up folds on wording moved the v3 rows by at most one query: v3 hybrid went from 0.858 to 0.846 recall@5 and MRR from 0.752 to 0.751. Older lines now take places that folded ones did not, though one query is also within the batching noise below.
 
+**The folder name of a project moved little here**, as expected: only 4 files of the corpus (28 of 515 embedded texts) have a name that does not say their project's folder, and the queries are older than this change. On test, v3 lexical and v3 hybrid kept their recall@5 and MRR. v3 hybrid + rerank lost one query of recall@5 (0.883 to 0.870) and gained MRR (0.802 to 0.813). On dev, v3 hybrid went from 0.598 to 0.607 MRR, and with rerank from 0.792 to 0.806 recall@5. All of this is within a query or two. The case it is for is covered by tests.
+
 **These rows move with batching.** The local model is quantised, so a line's vector depends slightly on which lines are embedded with it. With the earlier check, the same code gave v3 hybrid 0.858 as the benchmark runs it, and 0.833 (MRR 0.738 and 0.754, paraphrases 0.797) with two other batchings. v2 hybrid stayed at 0.667 in all three, "v3 hybrid + also" at 0.932. Read v3 hybrid as 0.82 to 0.86.
 
 | System | recall@5 | MRR | nDCG@10 | Paraphrase recall@5 (37) |
@@ -113,9 +116,9 @@ From `bench/results/latest.md`. "v2" rows run the v2 pipeline and the v2 embedde
 | v2 hybrid + rerank | 0.802 | 0.692 | 0.726 | 0.676 |
 | v3 lexical (no model) | 0.660 | 0.603 | 0.615 | 0.378 |
 | v3 lexical + also | 0.846 | 0.748 | 0.786 | 0.784 |
-| **v3 hybrid (default)** | **0.846** | **0.751** | **0.784** | **0.824** |
+| **v3 hybrid (default)** | **0.846** | **0.751** | **0.785** | **0.824** |
 | v3 hybrid + also | 0.932 | 0.855 | 0.880 | 0.986 |
-| v3 hybrid + rerank | 0.883 | 0.802 | 0.825 | 0.892 |
+| v3 hybrid + rerank | 0.870 | 0.813 | 0.834 | 0.865 |
 
 Updates recorded with `memory_supersede`, 25 test queries: the current line comes first for 0.920 with v3 hybrid, 0.800 with v2 hybrid, and neither shows an old one.
 

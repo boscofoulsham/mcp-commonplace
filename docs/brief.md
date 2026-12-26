@@ -9,7 +9,7 @@ memory_brief { task, also?, max_tokens?, repo?, project? }
 - `task`: what the user asked for, in their words, up to 10,000 characters.
 - `also`: up to 5 other ways to say it, written by the calling agent. This is where a language model helps, and the server never needs one. It is the input that makes the most difference on a vague task (see the numbers).
 - `max_tokens`: 300 to 12,000, default 2,000. `tokens` in the result is characters / 4, rounded up, and never exceeds it.
-- `repo`: puts the open runs for that repository first.
+- `repo`: puts the open runs for that repository first, and helps to find its facts. `x/app`, `x/app/`, `https://github.com/x/app.git` and `git@github.com:x/app.git` are the same repository: only the last part counts.
 - `project`: brings in that project's files and rules. It matches the project's folder, or the name or an alias in its `profile.md`, `index.md` or `overview.md`. A name that only contains one of these ("Linden website") also works, and a note says which project was used. When it fits no project, or several, a note says so and no project's rules are taken from it.
 
 The text result is complete. Every fact ends with `[path:line "heading", line id, how it is known and when]`, with "may be replaced by <path:line>" when a newer line looks like a newer value, and a `*` when the line is past its review date. The brief gives today's date once, at the top. `structuredContent` holds the same facts as data, with `why` for each one.
@@ -60,7 +60,7 @@ Everything is deterministic: the same memory, input and day give the same brief.
 
 1. **Searches.** The task's meaningful words, the whole task, each `also`, its separate parts, and a short list of everyday associations ("trip" also looks for hotel and expenses). They use the normal search engine. When the server has an embedder and an index, the whole task and each `also` are searched by meaning too, which costs one embedding and one index query each (6 at most). With fewer than 8 hits a fixed score stands in for the usual one, because the middle of a few hits says little. The reranker is not used. If that search fails, the brief falls back to keywords and says so.
 2. **Second round.** The words of the four best lines are searched as well: "updates lead with ARR and burn" leads to both numbers.
-3. **Files.** A file scores for being named in the task (file name, alias, project; a name many files mention counts for less), for its best lines and for its description. The best two that fit well are given whole when there is room.
+3. **Files.** A file scores for being named in the task (file name, alias, its project's folder name; a name many files mention counts for less), for its best lines and for its description. The best two that fit well are given whole when there is room.
 4. **One hop.** People, projects and areas named in the best facts bring in their three most useful lines.
 5. **Packing.** Lines are taken by value until the budget is full. A fact is shown whole or not at all.
 
@@ -116,14 +116,14 @@ Measured on 26 December 2026 with the v3 retrieval ([retrieval-v3.md](retrieval-
 |---|---|---|---|---|---|
 | 8 dev | v2: search + 3 files | 45.4% | 52.2% | 2 + 0 / 2 + 0 | 2,622 |
 | 8 dev | v3 search + 3 files | 45.4% | 55.0% | 2 + 0 / 2 + 1 | 2,634 |
-| 8 dev | `memory_brief`, task only | 72.8% | 74.6% | 0 + 5 / 0 + 5 | 1,973 |
-| 8 dev | `memory_brief` with `also` | 80.3% | 85.5% | 1 + 5 / 1 + 6 | 1,982 |
+| 8 dev | `memory_brief`, task only | 72.8% | 74.6% | 0 + 5 / 0 + 5 | 1,974 |
+| 8 dev | `memory_brief` with `also` | 80.3% | 85.5% | 1 + 5 / 1 + 6 | 1,983 |
 | 6 fresh | v2: search + 3 files | 57.5% | 65.8% | 5 + 0 / 5 + 0 | 2,653 |
 | 6 fresh | v3 search + 3 files | 57.5% | 71.7% | 4 + 2 / 4 + 2 | 2,691 |
 | 6 fresh | `memory_brief`, task only | 85.0% | 88.3% | 3 + 3 / 3 + 3 | 1,992 |
 | 6 fresh | `memory_brief` with `also` | 92.5% | 92.5% | 3 + 3 / 3 + 3 | 1,991 |
 
-**What the v3 retrieval changed.** With v2's embedded text and search, the hybrid brief scored 71.5% and 84.0% on the dev tasks and 85.0% and 92.5% on the fresh ones. It is now 74.6%, 85.5%, 88.3% and 92.5%, with nothing in the brief retuned. The keyword brief did not change at all: it reads raw keyword scores, which v3 left alone. The gains are one or two facts per set. The brief reads each line as itself, so it switches off the one fold that search has and keeps its own rules for old and new values.
+**What the v3 retrieval changed.** With v2's embedded text and search, the hybrid brief scored 71.5% and 84.0% on the dev tasks and 85.0% and 92.5% on the fresh ones. It is now 74.6%, 85.5%, 88.3% and 92.5%, with nothing in the brief retuned. The keyword brief scored the same: it reads raw keyword scores, in which v3 changed only that a project's folder name counts as a name of its files. The gains are one or two facts per set. The brief reads each line as itself, so it switches off the one fold that search has and keeps its own rules for old and new values.
 
 Read these with care:
 
