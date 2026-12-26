@@ -63,7 +63,7 @@ sequenceDiagram
 | `src/core/` | Path rules, file format and line ids, temporal rules, v1 search (kept as the benchmark baseline), the v2 retrieval engine (`retrieval/`), consolidation (`consolidate/`), staleness, privacy filter, tool handlers (`tools.ts` for memory files, `doc-tools.ts` and `documents.ts` for saved documents, `file-tools.ts` and `files.ts` for stored files and their signed URLs, `tool-kit.ts` for what they share). No Workers or Node imports |
 | `src/store/` | `MemoryStore` implementations: GitHub (REST and one GraphQL snapshot), plus an in-memory and a filesystem store for tests and the CLI. `BlobStore` implementations for file bytes: R2 (`r2.ts`) and an in-memory fake (`blobs-memory.ts`). `index/`: embedders, vector indexes and incremental index sync |
 | `src/cli/` | `import`, `brief`, `stdio`, `reindex` and `consolidate` commands |
-| `bench/` | The benchmark: fictional corpus, gold labels, four suites, the markscheme suite |
+| `bench/` | The benchmark: fictional corpus, gold labels, five suites, the markscheme suite |
 
 Each MCP request builds its own `McpServer` and tool context from that request's token props, so nothing about one user or client can leak into another request. Only the GitHub store and its 30-second snapshot are reused across requests; they hold the storage token and no per-user state.
 
@@ -90,6 +90,7 @@ Access tokens last 8 hours and refresh tokens 30 days. The allowlist is re-check
 - **Own authorisation server.** GitHub OAuth apps lack discovery and dynamic registration, which MCP clients expect. The Worker is the authorisation server and GitHub is only the identity provider.
 - **Library consent helpers.** `workers-oauth-provider` 1.4.0 ships helpers that bind consent and upstream state to the browser and keep the request in server-side storage. Cloudflare's own demo still hand-rolls this, so we use the library.
 - **No client identity documents.** CIMD is off; clients register dynamically. The redirect host allowlist, not the client's claimed identity, is what stops codes reaching a stranger.
+- **Documents need tool calls only; file bytes need an HTTP client.** Everything about a document works from any MCP client, and a text too long for one call is saved in pieces (`append_to_version`). Uploading bytes needs something that can hash a file and send a PUT, and there is deliberately no base64 tool for clients that cannot: a model would have to write out every byte, and one wrong character corrupts the file. [clients.md](clients.md#documents-and-files) lists what each kind of client can do.
 - **Signed URLs for bytes.** A tool call is the wrong pipe for a 20 MB PDF, and an agent's shell has no OAuth token. So the tools hand out short-lived URLs signed with HMAC-SHA256 over their claims (operation, one storage key, size, type, SHA-256, expiry, GitHub id), and the Worker checks them, plus the allowlist, on every use. R2 presigned S3 URLs were the alternative; they would need separate R2 API credentials and could not re-check the allowlist.
 - **Tool result sizes.** Results are capped at 45,000 characters and paginated, so they stay inline in Claude Code (which moves text over 50,000 characters to a file) and well below claude.ai's roughly 150,000-character limit.
 

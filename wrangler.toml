@@ -15,6 +15,11 @@ main = "src/worker/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Stops a bare `npx wrangler deploy` of this placeholder file; `wrangler dev`, `--dry-run` and `-c <your copy>` still work.
+# On Windows the guard cannot read Wrangler's flags and refuses all of these but dev: delete this block from your copy.
+[build]
+command = "node scripts/guard-deploy.ts"
+
 [vars]
 # The exact URL clients connect to; every token is bound to it.
 MCP_RESOURCE = "https://mcp-commonplace.<your-subdomain>.workers.dev/mcp"
@@ -30,8 +35,11 @@ MEMORY_BRANCH = "main"
 # Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default: it was within
 # noise on the benchmark's dev split, where the decision was made (see the README).
 # RERANK = "on"
-# The nightly tidy (see [triggers]) folds repeated facts and lists ones that disagree. "off" turns it off.
+# The nightly tidy (see [triggers]) folds repeated facts and lists similar ones. "off" turns it off.
 # TIDY = "off"
+
+# Live run state dashboards on other origins (docs/runs.md): exact https origins, comma-separated. Default none.
+# DASHBOARD_ORIGINS = "https://dashboard.example.com"
 
 # Once a night, 03:17 UTC. Every tidy is one commit that memory_undo can reverse. See docs/session-saving.md.
 [triggers]
@@ -65,6 +73,14 @@ enabled = true
 # [[kv_namespaces]]
 # binding = "INDEX_KV"
 # id = "<index-kv-namespace-id>"
+
+# Live run state (optional, v3, docs/runs.md). Without it the run_* tools answer NOT_CONFIGURED and all else works.
+# Create the database with: npx wrangler d1 create mcp-commonplace-runs
+# then uncomment, put in the database_id it printed and redeploy. The Worker creates its own tables.
+# [[d1_databases]]
+# binding = "RUNS_DB"
+# database_name = "mcp-commonplace-runs"
+# database_id = "<runs-database-id>"
 
 # File storage (optional): the bytes of PDFs, images and Office files that agents store with memory_request_upload.
 # Git keeps only each file's metadata (files/<slug>.md). Without this binding and the FILE_URL_SECRET secret the

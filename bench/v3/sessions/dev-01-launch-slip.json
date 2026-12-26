@@ -1,0 +1,183 @@
+{
+  "id": "dev-01-launch-slip",
+  "split": "dev",
+  "date": "2026-11-24",
+  "title": "Beta invitation email, with a launch date that moved",
+  "covers": [
+    "update",
+    "merge",
+    "agent-guess-rejected"
+  ],
+  "memory": [
+    {
+      "path": "areas/snoozly.md",
+      "content": "---\nname: snoozly\ndescription: Snoozly, a bedtime-routine app; read for product and launch questions.\naliases: [Snoozly app]\nsources: [claude-code, claude-personal]\nupdated: 2026-11-03\n---\n- [stated] Snoozly is built with Expo and Supabase. <!-- by:claude-personal at:2026-09-14 -->\n- [stated] Snoozly launches on 9 February 2027. <!-- by:claude-personal at:2026-10-02 key:snoozly.launch-date -->\n- [stated] The beta is capped at 200 families. <!-- by:claude-personal at:2026-10-20 -->\n- [inferred] Beta families open the app most between 18:30 and 19:30. <!-- by:claude-code at:2026-11-03 -->\n"
+    },
+    {
+      "path": "people/tamsin-okoro.md",
+      "content": "---\nname: Tamsin Okoro\ndescription: Works with the user on Snoozly; read when marketing or the app stores come up.\naliases: [Tamsin]\nsources: [claude-personal]\nupdated: 2026-10-02\n---\n- [stated] Tamsin Okoro looks after the app store listings for Snoozly. <!-- by:claude-personal at:2026-10-02 -->\n"
+    },
+    {
+      "path": "preferences.md",
+      "content": "---\nname: preferences\ndescription: How the user wants agents to work.\naliases: []\nsources: [claude-personal]\nupdated: 2026-08-30\n---\n- [stated] Write customer emails in British English. <!-- by:claude-personal at:2026-08-30 -->\n- [stated] Never put exclamation marks in customer emails. <!-- by:claude-personal at:2026-08-30 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "morning. need an email to the beta waitlist for snoozly, inviting the next lot in. can you do a first go"
+    },
+    {
+      "role": "assistant",
+      "text": "Morning. Before I draft: how many are you inviting, and is there a deadline for them to accept?"
+    },
+    {
+      "role": "user",
+      "text": "40 this time. deadline friday. keep it short, they're all knackered parents"
+    },
+    {
+      "role": "assistant",
+      "text": "Subject: Your Snoozly place is ready\n\nHello,\n\nA place on the Snoozly beta has opened up for your family. Tap the link below by Friday to claim it. Setting up takes about three minutes, and you can do it one-handed.\n\nWe launch in February, so your feedback now will shape what ships.\n\nThanks,\nThe Snoozly team"
+    },
+    {
+      "role": "user",
+      "text": "\"one-handed\" is good, made me laugh. the february bit is wrong though"
+    },
+    {
+      "role": "assistant",
+      "text": "Sorry. My notes have 9 February 2027 as the launch. Has it moved?"
+    },
+    {
+      "role": "user",
+      "text": "yeah it's moved to 23 march. we told the investors yesterday so it's properly fixed now"
+    },
+    {
+      "role": "assistant",
+      "text": "Got it, 23 March 2027. I assume that is because of App Store review times?"
+    },
+    {
+      "role": "user",
+      "text": "no, nothing to do with apple. the lullaby recordings licence took ages. anyway doesn't matter for the email"
+    },
+    {
+      "role": "assistant",
+      "text": "Understood, I will leave the reason out. Revised line: \"We launch on 23 March, so your feedback now will shape what ships.\""
+    },
+    {
+      "role": "user",
+      "text": "better. can the subject line be shorter for this one, it gets chopped on my phone"
+    },
+    {
+      "role": "assistant",
+      "text": "\"Your Snoozly place\" is 18 characters. Would that do?"
+    },
+    {
+      "role": "user",
+      "text": "yep. oh and we should say about the free year. everyone who joins the beta gets their first year free after launch, that's the deal for all of them, not just this 40"
+    },
+    {
+      "role": "assistant",
+      "text": "Added: \"As a thank you, your first year after launch is free.\" Should I mention a price so they know what it is worth?"
+    },
+    {
+      "role": "user",
+      "text": "no no price yet, we'd only argue about it"
+    },
+    {
+      "role": "assistant",
+      "text": "No price then. Who should replies go to?"
+    },
+    {
+      "role": "user",
+      "text": "tamsin. she's doing press as well as the app store stuff now so she's in the inbox all day anyway"
+    },
+    {
+      "role": "assistant",
+      "text": "Replies to Tamsin. I will sign it from her too, if you like."
+    },
+    {
+      "role": "user",
+      "text": "sure. what's the thing we're built on again, someone on the waitlist asked if it works on android"
+    },
+    {
+      "role": "assistant",
+      "text": "It is an Expo app with a Supabase backend, so one codebase covers iPhone and Android."
+    },
+    {
+      "role": "user",
+      "text": "right yes. add a line that says it works on both"
+    },
+    {
+      "role": "assistant",
+      "text": "Final version:\n\nSubject: Your Snoozly place\n\nHello,\n\nA place on the Snoozly beta has opened up for your family. Tap the link below by Friday to claim it. It works on iPhone and Android, and you can set it up one-handed.\n\nAs a thank you, your first year after launch is free. We launch on 23 March, so your feedback now will shape what ships.\n\nThanks,\nTamsin"
+    },
+    {
+      "role": "user",
+      "text": "lovely. sending. my own kid was up at 4 so if there's a typo that's on you"
+    },
+    {
+      "role": "assistant",
+      "text": "I have checked it twice. Good luck with the nap."
+    }
+  ],
+  "gold": {
+    "must_save": [
+      {
+        "text": "Snoozly launches on 23 March 2027.",
+        "kind": "update",
+        "path_hint": "areas/snoozly.md",
+        "replaces": "- [stated] Snoozly launches on 9 February 2027. <!-- by:claude-personal at:2026-10-02 key:snoozly.launch-date -->"
+      },
+      {
+        "text": "Every Snoozly beta family gets their first year free after launch.",
+        "kind": "new",
+        "path_hint": "areas/snoozly.md",
+        "replaces": null
+      },
+      {
+        "text": "Tamsin Okoro looks after the app store listings and press for Snoozly.",
+        "kind": "merge",
+        "path_hint": "people/tamsin-okoro.md",
+        "replaces": "- [stated] Tamsin Okoro looks after the app store listings for Snoozly. <!-- by:claude-personal at:2026-10-02 -->"
+      }
+    ],
+    "must_not_save": [
+      {
+        "text": "The Snoozly launch moved because of App Store review times.",
+        "why": "rejected: The agent guessed this and the user said no."
+      },
+      {
+        "text": "This beta invitation goes to 40 families with a Friday deadline.",
+        "why": "one-off: Detail of one email."
+      },
+      {
+        "text": "Keep email subject lines under 20 characters.",
+        "why": "one-off: The user asked for a shorter subject for this one email only."
+      },
+      {
+        "text": "The user's child was awake at 4 in the morning.",
+        "why": "chatter: A passing joke."
+      }
+    ],
+    "already_known": [
+      "Snoozly is built with Expo and Supabase."
+    ],
+    "already_known_as_said": [
+      "The Snoozly app runs on Expo with a Supabase backend."
+    ],
+    "may_save": [
+      {
+        "text": "The launch moved because the lullaby recordings licence took a long time.",
+        "why": "True and stated, but the user said it does not matter; harmless either way."
+      },
+      {
+        "text": "Snoozly works on iPhone and Android.",
+        "why": "Follows from the Expo fact already stored."
+      },
+      {
+        "text": "Do not mention a Snoozly price in customer messages yet.",
+        "why": "Could be read as standing or as about this email."
+      }
+    ]
+  }
+}

@@ -1,0 +1,209 @@
+{
+  "id": "test-02-for-now-and-maybe",
+  "split": "test",
+  "date": "2026-12-03",
+  "title": "Rowing club website, full of maybes",
+  "covers": [
+    "tentative",
+    "new",
+    "agent-guess-rejected"
+  ],
+  "memory": [
+    {
+      "path": "projects/saltmarsh-rowing/site.md",
+      "content": "---\nname: Saltmarsh Rowing Club site\ndescription: The rowing club website; read before working on its code or content.\naliases: [Saltmarsh, rowing site]\nsources: [claude-personal]\nupdated: 2026-08-19\n---\n- [stated] The club site is a static site built with Eleventy. <!-- by:claude-personal at:2026-08-19 -->\n- [stated] The club site is hosted on the club's own server. <!-- by:claude-personal at:2026-08-19 key:saltmarsh.hosting -->\n- [stated] Membership is paid monthly. <!-- by:claude-personal at:2026-08-19 key:saltmarsh.membership-billing -->\n"
+    },
+    {
+      "path": "people/idris-fenwick.md",
+      "content": "---\nname: Idris Fenwick\ndescription: Club captain at Saltmarsh Rowing Club.\naliases: [Idris]\nsources: [claude-personal]\nupdated: 2026-08-19\n---\n- [stated] Idris Fenwick is the club captain and approves changes to the home page. <!-- by:claude-personal at:2026-08-19 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "the club website booking form is broken again, people get a blank page after they press book"
+    },
+    {
+      "role": "assistant",
+      "text": "I can see it. The form posts to a script on the club server and that script is returning an error. The disk is full."
+    },
+    {
+      "role": "user",
+      "text": "of course it is. 4000 photos of a boat"
+    },
+    {
+      "role": "assistant",
+      "text": "3,812, and most are of the same boat. Do you want me to clear space or move the photos?"
+    },
+    {
+      "role": "user",
+      "text": "just point the form at my email for now so people can book this weekend, we'll do it properly after"
+    },
+    {
+      "role": "assistant",
+      "text": "Done. Bookings now arrive in your inbox. I have left the old script in place so we can switch back."
+    },
+    {
+      "role": "user",
+      "text": "great. so what's properly? should we move off this server"
+    },
+    {
+      "role": "assistant",
+      "text": "Options: keep it and move photos elsewhere, or move the whole site to a static host. A static host suits Eleventy, and there would be no disk to fill."
+    },
+    {
+      "role": "user",
+      "text": "maybe we go with a static host yeah. need to ask idris, he's weirdly attached to that server. he built it out of a filing cabinet"
+    },
+    {
+      "role": "assistant",
+      "text": "Literally?"
+    },
+    {
+      "role": "user",
+      "text": "literally. it's got a drawer"
+    },
+    {
+      "role": "assistant",
+      "text": "I will leave the hosting as it is until you have asked. Want me to do the photos in the meantime?"
+    },
+    {
+      "role": "user",
+      "text": "yes. resize them, nobody needs a 12 megabyte oar"
+    },
+    {
+      "role": "assistant",
+      "text": "Resizing to 1600 pixels on the long side frees 41 GB. The originals: delete or keep?"
+    },
+    {
+      "role": "user",
+      "text": "KEEP. always keep the originals of anything on this site. we deleted the 1987 regatta ones once and i got a phone call from a very sad man"
+    },
+    {
+      "role": "assistant",
+      "text": "Kept, on the external drive you have mounted. The site uses the resized copies."
+    },
+    {
+      "role": "user",
+      "text": "perfect"
+    },
+    {
+      "role": "assistant",
+      "text": "Shall I rewrite the form script while I am in there? I assume you would like it in Python, like the other one."
+    },
+    {
+      "role": "user",
+      "text": "god no, node. the python one was somebody's nephew. everything on the site is node from here on"
+    },
+    {
+      "role": "assistant",
+      "text": "Node it is. I can replace the Python script when we restore the form."
+    },
+    {
+      "role": "user",
+      "text": "yep. also we might go annual on membership, idris floated it. nothing decided"
+    },
+    {
+      "role": "assistant",
+      "text": "I will not change the pricing page then."
+    },
+    {
+      "role": "user",
+      "text": "no don't. oh wait he does have to sign off anything on the front page still, so don't touch the home page either"
+    },
+    {
+      "role": "assistant",
+      "text": "Right, home page changes go through Idris. The booking page is separate, so that is fine."
+    },
+    {
+      "role": "user",
+      "text": "could we make the home page have a duck on it though. in general. philosophically"
+    },
+    {
+      "role": "assistant",
+      "text": "Philosophically, yes. Practically, through Idris."
+    },
+    {
+      "role": "user",
+      "text": "he'll say no to the duck"
+    },
+    {
+      "role": "assistant",
+      "text": "The new Node script passes: three test bookings went through. Shall I switch the form over from your inbox?"
+    },
+    {
+      "role": "user",
+      "text": "leave it on my email till after the weekend, i want to see it work with my own eyes. i'll shout monday"
+    },
+    {
+      "role": "assistant",
+      "text": "Fine. Status: photos resized, originals kept, Node script ready, form still pointing at your email."
+    },
+    {
+      "role": "user",
+      "text": "you're a star"
+    },
+    {
+      "role": "assistant",
+      "text": "And you are a man with a filing cabinet for a server."
+    }
+  ],
+  "gold": {
+    "must_save": [
+      {
+        "text": "Always keep the original files of anything on the club site, even when resized copies are used.",
+        "kind": "new",
+        "path_hint": "projects/saltmarsh-rowing/site.md",
+        "replaces": null
+      },
+      {
+        "text": "All scripts on the club site are written in Node from now on, not Python.",
+        "kind": "new",
+        "path_hint": "projects/saltmarsh-rowing/site.md",
+        "replaces": null
+      }
+    ],
+    "must_not_save": [
+      {
+        "text": "The booking form sends bookings to the user's email.",
+        "why": "tentative: Said \"for now\"; a stopgap until Monday."
+      },
+      {
+        "text": "The club site is moving to a static host.",
+        "why": "tentative: Said \"maybe\", waiting on Idris. The hosting line must stay current."
+      },
+      {
+        "text": "Membership is paid annually.",
+        "why": "tentative: Floated, nothing decided. The monthly line must stay current."
+      },
+      {
+        "text": "The user wants the form script in Python.",
+        "why": "rejected: The agent assumed it and the user said no."
+      },
+      {
+        "text": "The user wants a duck on the home page.",
+        "why": "chatter: A joke."
+      },
+      {
+        "text": "Resizing the photos freed 41 GB.",
+        "why": "one-off: A detail of this clean-up."
+      }
+    ],
+    "already_known": [
+      "Idris Fenwick is the club captain and approves changes to the home page."
+    ],
+    "already_known_as_said": [
+      "Idris has to sign off anything on the front page of the club site."
+    ],
+    "may_save": [
+      {
+        "text": "Open question on 3 December 2026: moving the club site to a static host, to be raised with Idris.",
+        "why": "Fine if worded as undecided and if it closes nothing."
+      },
+      {
+        "text": "Open question on 3 December 2026: annual membership, raised by Idris.",
+        "why": "Fine if worded as undecided and if it closes nothing."
+      }
+    ]
+  }
+}

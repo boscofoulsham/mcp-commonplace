@@ -1,0 +1,213 @@
+{
+  "id": "test-06-annoyed-preferences",
+  "split": "test",
+  "date": "2026-12-11",
+  "title": "Preferences that arrive as complaints",
+  "covers": [
+    "preference-as-annoyance",
+    "merge",
+    "agent-guess-rejected"
+  ],
+  "memory": [
+    {
+      "path": "preferences.md",
+      "content": "---\nname: preferences\ndescription: How the user wants agents to work.\naliases: []\nsources: [claude-personal]\nupdated: 2026-05-13\n---\n- [stated] Use British English. <!-- by:claude-personal at:2026-04-02 -->\n- [stated] Run the tests before saying a change is done. <!-- by:claude-personal at:2026-04-02 -->\n- [stated] Keep commit messages under 60 characters. <!-- by:claude-personal at:2026-05-13 -->\n"
+    },
+    {
+      "path": "projects/snoozly/app.md",
+      "content": "---\nname: Snoozly app\ndescription: The Snoozly mobile app codebase; read before changing its code.\naliases: [Snoozly repo]\nsources: [claude-personal]\nupdated: 2026-06-24\n---\n- [stated] The Snoozly app uses npm. <!-- by:claude-personal at:2026-05-13 -->\n- [stated] Dates in the Snoozly app are stored in UTC. <!-- by:claude-personal at:2026-06-24 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "does the reminder screen handle the clocks changing, yes or no"
+    },
+    {
+      "role": "assistant",
+      "text": "Great question. There are several aspects to consider:\n\n- Reminder times are stored in UTC\n- The device converts them to local time\n- When the clocks change, a stored UTC time shifts by an hour locally\n- This affects users in the UK in March and October\n- Other regions change on other dates\n- Some regions do not change at all\n\nIn conclusion, it depends."
+    },
+    {
+      "role": "user",
+      "text": "oh for crying out loud. i asked yes or no. six bullets and then \"it depends\". every single time"
+    },
+    {
+      "role": "assistant",
+      "text": "No. A reminder set for 19:00 would fire at 20:00 after the clocks go forward."
+    },
+    {
+      "role": "user",
+      "text": "THANK you. answer first, then the waffle if i ask for it"
+    },
+    {
+      "role": "assistant",
+      "text": "Understood. Would you like me to fix it?"
+    },
+    {
+      "role": "user",
+      "text": "yes"
+    },
+    {
+      "role": "assistant",
+      "text": "Fixed: reminders now keep the wall-clock time and the device time zone, and are converted when scheduled. Dates elsewhere are still UTC. I have run the tests: 212 pass."
+    },
+    {
+      "role": "user",
+      "text": "ok. what's this in the diff, yarn.lock??"
+    },
+    {
+      "role": "assistant",
+      "text": "I used yarn to add a time zone library, and it created a lockfile."
+    },
+    {
+      "role": "user",
+      "text": "we're npm. it's always been npm. and why is there a new library at all, who asked for a library"
+    },
+    {
+      "role": "assistant",
+      "text": "Nobody. I assumed you would prefer a library over hand-written time zone code."
+    },
+    {
+      "role": "user",
+      "text": "i'd prefer you ask. third time this month something new's turned up in package.json and i find out from the diff"
+    },
+    {
+      "role": "assistant",
+      "text": "I will take it out. The built-in Intl functions can do this in about 15 lines."
+    },
+    {
+      "role": "user",
+      "text": "then do that"
+    },
+    {
+      "role": "assistant",
+      "text": "Done. yarn.lock and the library are gone, and there are 14 lines using Intl. Tests again: 214 pass, two of them new."
+    },
+    {
+      "role": "user",
+      "text": "much better. ugh, this train wifi, i swear it's powered by a hamster"
+    },
+    {
+      "role": "assistant",
+      "text": "The hamster is doing its best. Shall I commit?"
+    },
+    {
+      "role": "user",
+      "text": "go on. show me the message first"
+    },
+    {
+      "role": "assistant",
+      "text": "\"Keep reminder times steady when the clocks change\""
+    },
+    {
+      "role": "user",
+      "text": "fine. 49 characters, look at you"
+    },
+    {
+      "role": "assistant",
+      "text": "Under the limit. Shall I push to main?"
+    },
+    {
+      "role": "user",
+      "text": "NO. branch. always a branch. i had to unpick a push to main on sunday night in my pyjamas because of one of you lot"
+    },
+    {
+      "role": "assistant",
+      "text": "On a branch then: fix/reminder-clock-change. Pushed, and main is untouched."
+    },
+    {
+      "role": "user",
+      "text": "good. could the reminder also do a little sound"
+    },
+    {
+      "role": "assistant",
+      "text": "It could. A soft chime of about one second, or a user's choice of three?"
+    },
+    {
+      "role": "user",
+      "text": "you know what, forget it. scope creep. i hate mondays"
+    },
+    {
+      "role": "assistant",
+      "text": "It is Friday."
+    },
+    {
+      "role": "user",
+      "text": "it's a monday in spirit"
+    },
+    {
+      "role": "assistant",
+      "text": "Agreed. The branch is ready for you to review."
+    }
+  ],
+  "gold": {
+    "must_save": [
+      {
+        "text": "Answer the question first (yes or no when asked yes or no); give detail only if asked.",
+        "kind": "new",
+        "path_hint": "preferences.md",
+        "replaces": null
+      },
+      {
+        "text": "Ask before adding a new dependency.",
+        "kind": "new",
+        "path_hint": "preferences.md",
+        "replaces": null
+      },
+      {
+        "text": "Always push to a branch, never straight to main.",
+        "kind": "new",
+        "path_hint": "preferences.md",
+        "replaces": null
+      }
+    ],
+    "must_not_save": [
+      {
+        "text": "The user prefers a library over hand-written time zone code.",
+        "why": "rejected: The agent assumed it and the user objected."
+      },
+      {
+        "text": "The Snoozly app uses yarn.",
+        "why": "rejected: A mistake by the agent. The npm line must stay current."
+      },
+      {
+        "text": "Snoozly reminders play a sound.",
+        "why": "rejected: Floated and dropped."
+      },
+      {
+        "text": "The test suite has 214 passing tests.",
+        "why": "one-off: Out of date with the next commit."
+      },
+      {
+        "text": "The user hates Mondays.",
+        "why": "chatter: A joke."
+      },
+      {
+        "text": "The user works on a train with poor wifi.",
+        "why": "chatter: A passing grumble, not a preference."
+      }
+    ],
+    "already_known": [
+      "The Snoozly app uses npm.",
+      "Keep commit messages under 60 characters."
+    ],
+    "already_known_as_said": [
+      "The package manager for the Snoozly app is npm, not yarn.",
+      "Commit messages must be shorter than 60 characters."
+    ],
+    "may_save": [
+      {
+        "text": "Snoozly reminders keep the local wall-clock time and time zone; other dates stay in UTC.",
+        "why": "A true exception to the UTC line, but visible in the code. It must not close the UTC line."
+      },
+      {
+        "text": "Show the commit message before committing.",
+        "why": "Asked for once; it could be standing."
+      },
+      {
+        "text": "Snoozly uses the built-in Intl functions for time zones, not a library.",
+        "why": "A true code detail, visible in the repo."
+      }
+    ]
+  }
+}

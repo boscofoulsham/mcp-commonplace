@@ -2,6 +2,8 @@
 // Owner: lead. Builders must not edit this file; report needed changes instead.
 // Runtime-agnostic: no Workers or Node imports, so it runs in the Worker, in Node (CLI, stdio) and in tests.
 
+import type { RunStore } from "./runs/types.ts";
+
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
@@ -56,6 +58,8 @@ export interface Actor {
   user: string;
   /** MCP clientInfo.name reported by the client, if any. */
   clientInfo?: string;
+  /** Numeric GitHub user id of the authenticated user. Run state is scoped to it, never to the login. */
+  userId?: number;
 }
 
 export interface CommitInfo {
@@ -71,8 +75,11 @@ export interface Snapshot {
 }
 
 export interface MemoryStore {
-  /** Whole tree in one call (GitHub: one GraphQL request). Includes evals/ files only if includeEvals. */
-  snapshot(opts?: { includeEvals?: boolean }): Promise<Snapshot>;
+  /**
+   * Whole tree in one call (GitHub: one GraphQL request). Includes evals/ files only if includeEvals. With fresh, a
+   * store that caches snapshots reads again; for multi-file writes, whose expectedHead must be the current one.
+   */
+  snapshot(opts?: { includeEvals?: boolean; fresh?: boolean }): Promise<Snapshot>;
   /** Returns null if the file does not exist. */
   get(path: string): Promise<StoredFile | null>;
   /**
@@ -204,6 +211,8 @@ export interface ToolContext {
   now: () => Date;
   /** v2: embedder, vector index and reranker for hybrid search; absent means lexical (BM25) only. */
   retrieval?: RetrievalDeps;
+  /** v3: live run state (contract A). Absent means the run tools answer NOT_CONFIGURED. */
+  runs?: RunStore;
   /** Binary file storage (R2 plus signed URLs); absent means the file tools answer NOT_CONFIGURED. */
   files?: FileDeps;
   /** Why file storage is off, when the deployment tried to set it up and something is missing. No secrets. */
@@ -233,8 +242,8 @@ export interface BlobStore {
    */
   put(key: string, bytes: Uint8Array, opts: { contentType: string; sha256: string; metadata?: Record<string, string> }): Promise<BlobInfo>;
   get(key: string): Promise<{ info: BlobInfo; body: ReadableStream<Uint8Array> } | null>;
-  /** Deleting a missing key is not an error. */
-  delete(key: string): Promise<void>;
+  /** Deletes one key or several. Deleting a missing key is not an error. */
+  delete(keys: string | string[]): Promise<void>;
   /** One page of keys, oldest first not guaranteed; for memory_clean_up_files. */
   list(cursor?: string): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; cursor?: string }>;
 }

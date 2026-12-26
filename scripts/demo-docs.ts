@@ -34,11 +34,11 @@ async function run(name: string, input: Record<string, unknown>): Promise<Record
 }
 
 await run("memory_save_document", {
-  title: "Stackfix round 2 prep",
-  description: "Prep notes for the Stackfix round 2 interview",
+  title: "Thornley round 2 prep",
+  description: "Prep notes for the Thornley round 2 interview",
   source_url: "https://docs.google.com/document/d/abc123/edit",
   source_type: "gdoc",
-  text: "# Stackfix round 2\n\nAsk about the procurement workflow.\nBring the pricing teardown.\n",
+  text: "# Thornley round 2\n\nAsk about the procurement workflow.\nBring the pricing teardown.\n",
 });
 const call = Array.from({ length: 6000 }, (_, i) => `Speaker ${i % 2 ? "B" : "A"}: turn ${i} about onboarding and churn in the pilot.`);
 call[4200] = "Speaker A: the procurement team signs off anything over 10k.";

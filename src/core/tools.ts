@@ -1,5 +1,6 @@
 // MCP tool definitions and handlers (DESIGN 2.4). Registered by src/mcp; runtime-agnostic.
 import { z } from "zod";
+import { BRIEF_TOOLS } from "./brief-tool.ts";
 import {
   bodyStartLine,
   computeLineId,
@@ -13,6 +14,7 @@ import {
   LONE_SURROGATE,
   UNPLAIN_CHAR,
   frontmatterStrings,
+  itemEnd,
   frontmatterProblem,
   type FrontmatterProblem,
   ODD_LINE_BREAK,
@@ -41,6 +43,7 @@ import { byteLength, commitInfo, defineTool, errorCode, normalisePrefix, notifyW
 import { assertNoPrivateData } from "./privacy.ts";
 import { SESSION_TOOLS } from "./session-tools.ts";
 import { searchMemory } from "./retrieval/index.ts";
+import { RUN_TOOLS } from "./run-tools.ts";
 import { snippetAround, tokenise } from "./search.ts";
 import { isFileStale } from "./staleness.ts";
 import { currentByKey, isCurrentAt, isIsoDate, isLiveAt } from "./temporal.ts";
@@ -844,7 +847,7 @@ const memorySearch = defineTool({
   description:
     "Search all memory files for facts matching the query. Ranking fuses keyword matching (BM25, with a file's name, aliases and description counting extra) " +
     "and, where the server has an embedder, meaning-based matching (mode \"hybrid\", the default then; mode \"lexical\" for keywords only). A file's name and aliases act as synonyms. " +
-    "Call this at the start of every task with the key people, projects and topics involved, so you work with what the user has already told other agents. " +
+    "At the start of every task call memory_brief first; use this for any question the brief does not answer, with the key people, projects and topics involved. " +
     "Only facts current today are returned; pass as_of (YYYY-MM-DD) to ask what was true on another date, or include_history=true to see superseded facts too. " +
     "Each result gives path:line, the provenance tag, the file version, a STALE marker for lines past their review date (confirm those with the user) and the line id (id:L...) to pass to memory_supersede. " +
     "Use memory_read for the full file. Hits in saved documents and in stored files' extracted text come back too, with type \"document\" or \"file\" (at most " +
@@ -1352,7 +1355,7 @@ const memorySupersede = defineTool({
   title: "Replace a fact that has changed",
   description:
     "Record that a fact changed: the launch date moved, someone changed role, a price went up. The old line stays as history, closed with until:<date> superseded_by:<new id>, " +
-    "and the new line goes directly after it with supersedes:<old id> and the same key, in one commit. Nothing is deleted. " +
+    "and the new line goes after it (and its wrapped lines) with supersedes:<old id> and the same key, in one commit. Nothing is deleted. " +
     "Pick the old fact by line_id (shown by memory_search as id:L... and in memory_read's facts) or by key (the file's one current line with that key). " +
     "Use memory_str_replace instead to fix a typo or wording when the fact itself has not changed. No version needed. " +
     "Errors: NOT_FOUND (no such line or key), NOT_UNIQUE (several current lines share the key; details.line_ids), INVALID_FORMAT (already superseded, missing tag, bad date), PRIVACY_REFUSED, TOO_LARGE. " +
@@ -1462,7 +1465,9 @@ const memorySupersede = defineTool({
       }
       const body = parsed.body.split("\n");
       const index = old.line - bodyStartLine(content);
-      body.splice(index, 1, closed, replacement);
+      // After everything that belongs to the old line, or the new one would take over its exceptions and sub-items.
+      const end = itemEnd(body, index);
+      body.splice(index, end - index, closed, ...body.slice(index + 1, end), replacement);
 
       assertExistingFrontmatterKept(path, content);
       const fm = parsed.frontmatter;
@@ -1643,6 +1648,8 @@ export const TOOLS: ToolDef[] = [
   memoryDelete,
   logHandback,
   logOutcome,
+  ...RUN_TOOLS,
+  ...BRIEF_TOOLS,
   memorySaveDocument,
   memoryReadDocument,
   memoryDeleteDocument,

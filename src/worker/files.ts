@@ -13,9 +13,9 @@
 //   received at a time in an isolate; across isolates two racing PUTs can only write the same bytes.
 // - Downloads are always attachments, with nosniff and a sandboxing CSP, so a stored file never runs
 //   as a page on the Worker's origin.
-import { ALLOWED_MIME_TYPES, baseMime, MIN_URL_SECRET_CHARS, tombstoneKey, verifyToken, type TokenProblem } from "../core/files.ts";
+import { ALLOWED_MIME_TYPES, baseMime, MAX_FILE_BYTES, MIN_URL_SECRET_CHARS, tombstoneKey, verifyToken, type TokenProblem } from "../core/files.ts";
 import { sha256Hex } from "../core/documents.ts";
-import { MemoryError, type BlobStore, type FileDeps } from "../core/types.ts";
+import { MemoryError, type BlobInfo, type BlobStore, type FileDeps } from "../core/types.ts";
 import { R2BlobStore, type R2Like } from "../store/r2.ts";
 
 export const FILES_PREFIX = "/files/";
@@ -93,8 +93,13 @@ async function readExactly(body: ReadableStream<Uint8Array> | null, size: number
   return at === size ? out : null;
 }
 
-/** Storage keys with an upload being received in this isolate. */
-const uploadsInFlight = new Set<string>();
+/** Storage keys with an upload being received in this isolate, and the size of each one's buffer. */
+const uploadsInFlight = new Map<string, number>();
+/**
+ * Most bytes those buffers may take together. An isolate has 128 MB for every request it is serving, and running out
+ * ends them all, including memory tool calls; this is room for two of the largest files.
+ */
+const MAX_BYTES_IN_FLIGHT = 2 * MAX_FILE_BYTES;
 
 function storageFailed(err: unknown): Response {
   console.error(`file storage failed (${err instanceof Error ? err.name : typeof err})`);
@@ -126,7 +131,13 @@ export async function handleFileRequest(request: Request, deps: FileRouteDeps): 
       return json(413, "wrong_size", `This URL accepts exactly ${c.size} bytes; the request says ${lengthHeader.trim().slice(0, 20)}.`);
     }
     if (uploadsInFlight.has(c.key)) return json(409, "upload_in_progress", "This upload URL is already receiving a file.");
-    uploadsInFlight.add(c.key);
+    const held = [...uploadsInFlight.values()].reduce((a, b) => a + b, 0);
+    if (held + c.size > MAX_BYTES_IN_FLIGHT) {
+      const busy = json(503, "busy", "Other uploads are in progress; send this one again in a few seconds.");
+      busy.headers.set("Retry-After", "5");
+      return busy;
+    }
+    uploadsInFlight.set(c.key, c.size);
     try {
       try {
         if (await deps.blobs.head(c.key)) return json(409, "already_uploaded", "This upload URL has already been used. Call memory_complete_upload, or request a new upload.");
@@ -170,10 +181,16 @@ export async function handleFileRequest(request: Request, deps: FileRouteDeps): 
   }
   const c = checked.claims;
   if (!deps.allowedGithubIds.has(c.gid)) return json(403, "forbidden", "This GitHub account is not allowed on this server.");
-  let got: Awaited<ReturnType<BlobStore["get"]>>;
+  let got: { info: BlobInfo; body: ReadableStream<Uint8Array> | null } | null = null;
   try {
     // A deleted file is gone even if a racing upload briefly put its bytes back.
-    got = (await deps.blobs.head(tombstoneKey(c.key))) ? null : await deps.blobs.get(c.key);
+    if (!(await deps.blobs.head(tombstoneKey(c.key)))) {
+      if (request.method === "GET") got = await deps.blobs.get(c.key);
+      else {
+        const info = await deps.blobs.head(c.key);
+        got = info && { info, body: null };
+      }
+    }
   } catch (err) {
     return storageFailed(err);
   }
@@ -187,9 +204,5 @@ export async function handleFileRequest(request: Request, deps: FileRouteDeps): 
     "Content-Disposition": `attachment; filename="${name}"`,
     "Content-Security-Policy": "default-src 'none'; sandbox",
   };
-  if (request.method === "HEAD") {
-    await got.body.cancel().catch(() => undefined);
-    return new Response(null, { status: 200, headers });
-  }
   return new Response(got.body, { status: 200, headers });
 }

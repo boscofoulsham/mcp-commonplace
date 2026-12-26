@@ -24,16 +24,16 @@ import { createMcpHandler } from "agents/mcp/server";
 import type { ToolContext } from "../core/types.ts";
 import { buildServer } from "../mcp/register.ts";
 import { GitHubStore } from "../store/github.ts";
+import { D1RunStore } from "../store/runs-d1.ts";
 import { retrievalDepsFromEnv } from "./retrieval.ts";
 import { DEFAULT_CLIENT_LABEL, isAllowed, isLoopbackHost, isValidClientLabel } from "./allowlist.ts";
 import { authHandler, SCOPE, type Props } from "./auth.ts";
 import { loadConfig, NOT_CONFIGURED_MESSAGE, type WorkerConfig } from "./config.ts";
 import { errorResponse } from "./consent-page.ts";
 import { nightly } from "./nightly.ts";
+import { isApiPath, runsApi } from "./runs-api.ts";
+import { VERSION } from "./version.ts";
 import { FILES_PREFIX, fileDepsFromEnv, fileRouteDepsFromEnv, handleFileRequest } from "./files.ts";
-
-/** Server version reported to MCP clients (serverInfo). Keep in step with package.json. */
-export const VERSION = "2.0.0";
 
 function jsonError(status: number, error: string, message: string): Response {
   return Response.json({ error, message }, { status, headers: { "Cache-Control": "no-store" } });
@@ -91,9 +91,10 @@ export const apiHandler = {
     const { files, problem: filesProblem } = fileDepsFromEnv(env, cfg.resource, props.githubId);
     const toolContext: ToolContext = {
       store,
-      actor: { client: props.client, user: props.login },
+      actor: { client: props.client, user: props.login, userId: Number(props.githubId) },
       now: () => new Date(),
       ...(retrieval ? { retrieval } : {}),
+      ...(env.RUNS_DB ? { runs: new D1RunStore(env.RUNS_DB) } : {}),
       ...(files ? { files } : {}),
       ...(filesProblem ? { filesProblem } : {}),
     };
@@ -108,11 +109,23 @@ export const apiHandler = {
   },
 };
 
+/** Everything that is not /mcp or an OAuth endpoint: the read-only run API, then the sign-in pages. */
+const defaultHandler = {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (isApiPath(new URL(request.url).pathname)) {
+      const result = loadConfig(env);
+      if (!result.ok) return jsonError(500, "server_not_configured", NOT_CONFIGURED_MESSAGE);
+      return runsApi(request, env, result.config, readProps);
+    }
+    return authHandler.fetch(request, env, ctx);
+  },
+};
+
 export function createProvider(resource: string): OAuthProvider<Env> {
   return new OAuthProvider<Env>({
     apiRoute: "/mcp",
     apiHandler,
-    defaultHandler: authHandler,
+    defaultHandler,
     authorizeEndpoint: "/authorize",
     tokenEndpoint: "/oauth/token",
     clientRegistrationEndpoint: "/oauth/register",
@@ -138,7 +151,7 @@ export default {
       const url = new URL(request.url);
       if (url.pathname === "/") return authHandler.fetch(request, env, ctx);
       console.error(`server not configured: ${result.problems.join("; ")}`);
-      return url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")
+      return url.pathname === "/mcp" || url.pathname.startsWith("/mcp/") || isApiPath(url.pathname)
         ? jsonError(500, "server_not_configured", NOT_CONFIGURED_MESSAGE)
         : errorResponse(NOT_CONFIGURED_MESSAGE, 500);
     }

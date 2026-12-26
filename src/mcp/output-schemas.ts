@@ -13,6 +13,7 @@
 //   outputSchema for it; tests/mcp-output-schemas.test.ts fails for any TOOLS entry without an
 //   explicit schema, so the fallback never ships silently for a real tool.
 import { z } from "zod";
+import { RUN_OUTPUT_SCHEMAS } from "./run-output-schemas.ts";
 
 const provenance = z.enum(["stated", "inferred", "observed"]).nullable();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -108,6 +109,22 @@ const evalLogResult = {
   record: z.looseObject({}),
 };
 
+const briefItem = z.looseObject({
+  text: z.string(),
+  path: z.string(),
+  line: lineNumber,
+  id: z.string(),
+  at: isoDate.nullable(),
+  tag: provenance,
+  why: z.string(),
+  stale: z.boolean(),
+  section: z.string().optional(),
+  until: isoDate.optional(),
+  planned: z.array(z.looseObject({ text: z.string(), from: isoDate, path: z.string(), line: lineNumber, id: z.string(), wrapped_text_may_belong_to: z.string().optional() })).optional(),
+  wrapped_text_may_belong_to: z.string().optional(),
+  may_be_replaced_by: z.string().optional(),
+});
+
 const documentMeta = {
   path: z.string(),
   slug: z.string(),
@@ -140,6 +157,20 @@ const storedFileMeta = {
 };
 
 export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
+  memory_brief: z.looseObject({
+    notice,
+    head: z.string(),
+    task: z.string(),
+    brief: z.string(),
+    tokens: count,
+    sections: z.array(z.looseObject({ title: z.string(), items: z.array(briefItem) })),
+    open_runs: z.array(z.looseObject({ id: z.string(), title: z.string(), status: z.string() })),
+    lessons: z.array(briefItem),
+    check_first: z.array(z.looseObject({ about: z.string(), kind: z.string(), why: z.string(), items: z.array(briefItem).min(1) })),
+    to_read: z.array(z.looseObject({ kind: z.enum(["document", "file"]), title: z.string(), description: z.string(), path: z.string(), line: lineNumber.optional() })),
+    left_out: z.array(z.looseObject({ path: z.string(), why: z.string(), lines: z.array(lineNumber).optional() })),
+    notes: z.array(z.string()),
+  }),
   memory_list: z.looseObject({
     notice,
     head: z.string(),
@@ -205,6 +236,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     ...documentMeta,
     replaced: z.boolean(),
     unchanged: z.boolean(),
+    appended: z.literal(true).optional(),
     previous_captured_at: z.string().optional(),
     cleanup_failed: z.array(z.string()).optional(),
   }),
@@ -248,6 +280,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     privacy_note: z.string(),
     extracted_text: z.string(),
     extracted_text_truncated: z.boolean(),
+    next_offset: count.optional(),
   }),
   memory_delete_file: z.looseObject({
     path: z.string(),
@@ -261,6 +294,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     orphan_bytes: count,
     markers: count,
     more: z.boolean(),
+    cursor: z.string().optional(),
   }),
   memory_save_session: z.looseObject({
     notice,
@@ -295,6 +329,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   }),
   log_handback: z.looseObject(evalLogResult),
   log_outcome: z.looseObject({ ...evalLogResult, handback_id: z.string() }),
+  ...RUN_OUTPUT_SCHEMAS,
 };
 
 /** For a tool with no explicit entry: any JSON object. */

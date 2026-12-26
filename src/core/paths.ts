@@ -185,7 +185,7 @@ export function isSlug(s: string): boolean {
   return SLUG.test(s);
 }
 
-/** Folder of a document, e.g. "docs/stackfix-prep" or "projects/snoozly/docs/launch-plan". */
+/** Folder of a document, e.g. "docs/thornley-prep" or "projects/snoozly/docs/launch-plan". */
 export function documentDir(slug: string, project?: string): string {
   return project ? `projects/${project}/docs/${slug}` : `docs/${slug}`;
 }

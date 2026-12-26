@@ -117,7 +117,7 @@ describe("normaliseDocumentText", () => {
 describe("checkSourceUrl", () => {
   it("accepts URLs and URIs, refuses spaces and bare words", () => {
     expect(checkSourceUrl("https://docs.google.com/document/d/abc/edit")).toBe("https://docs.google.com/document/d/abc/edit");
-    expect(checkSourceUrl("urn:call:2026-12-13-stackfix")).toBe("urn:call:2026-12-13-stackfix");
+    expect(checkSourceUrl("urn:call:2026-12-13-thornley")).toBe("urn:call:2026-12-13-thornley");
     expect(thrown(() => checkSourceUrl("my notes")).code).toBe("INVALID_FORMAT");
     expect(thrown(() => checkSourceUrl("https://a b")).code).toBe("INVALID_FORMAT");
   });
@@ -206,7 +206,7 @@ describe("document and file paths", () => {
   });
 
   it("slugifies titles and file names", () => {
-    expect(slugify("Stackfix round 2: prep!")).toBe("stackfix-round-2-prep");
+    expect(slugify("Thornley round 2: prep!")).toBe("thornley-round-2-prep");
     expect(slugify("Crème brûlée notes")).toBe("creme-brulee-notes");
     expect(slugify("???")).toBe("document");
     expect(slugify("x".repeat(100)).length).toBeLessThanOrEqual(56);

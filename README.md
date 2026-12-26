@@ -181,6 +181,7 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 | `memory_delete` | Delete a file; needs `version` |
 | `log_handback` | Append a `markscheme.handback/v1` record at the end of a task |
 | `log_outcome` | Append a `markscheme.outcome/v1` record when the result of earlier work is known |
+| `memory_brief` | v3: one call that starts a task. The rules, preferences, facts, lessons and open runs that matter for it, each with its source, within a token budget ([docs/brief.md](docs/brief.md)) |
 | `memory_save_document` | Save long text (`source_type` `gdoc`, `pdf`, `transcript`, `web` or `other`) under `docs/<slug>/`, split into parts over 64 KB; saving the same `source_url` again replaces the snapshot |
 | `memory_read_document` | Read a document a page at a time with its source and capture time; follows parts, or jumps to a search hit's line |
 | `memory_delete_document` | Delete a document and its parts; needs the index's `version` |
@@ -232,8 +233,8 @@ Memory files hold one fact per line. Some things an agent needs are not facts: t
 Real output of [`node scripts/demo-docs.ts`](scripts/demo-docs.ts), which runs the tools against in-memory stand-ins for GitHub and R2 (versions and signed tokens left out):
 
 ```text
-> memory_save_document {"title":"Stackfix round 2 prep","description":"Prep notes for the Stackfix round 2 interview","source_url":"https://docs.google.com/document/d/abc123/edit","source_type":"gdoc","text":"<84 characters>"}
-Saved docs/stackfix-round-2-prep/index.md: "Stackfix round 2 prep", 84 bytes in one file.
+> memory_save_document {"title":"Thornley round 2 prep","description":"Prep notes for the Thornley round 2 interview","source_url":"https://docs.google.com/document/d/abc123/edit","source_type":"gdoc","text":"<84 characters>"}
+Saved docs/thornley-round-2-prep/index.md: "Thornley round 2 prep", 84 bytes in one file.
 
 > memory_save_document {"title":"Pilot call","description":"Pilot call transcript","source_url":"urn:call:pilot-2026-12-12","source_type":"transcript","text":"<370888 characters>"}
 Saved docs/pilot-call/index.md: "Pilot call", 370888 bytes in 6 parts.
@@ -241,7 +242,7 @@ Saved docs/pilot-call/index.md: "Pilot call", 370888 bytes in 6 parts.
 > memory_search {"query":"procurement sign off"}
 2 results for "procurement sign off":
 1. (document) docs/pilot-call/part-004.md:1034 …onboarding and churn in the pilot. Speaker B: turn 4199 about onboarding and churn in the pilot. Speaker A: the procurement team signs off anything over 10k. Speaker B: turn 4201 about onboarding and churn in the pilot. Speaker A: turn…
-2. (document) docs/stackfix-round-2-prep/index.md:17 Ask about the procurement workflow. Bring the pricing teardown.
+2. (document) docs/thornley-round-2-prep/index.md:17 Ask about the procurement workflow. Bring the pricing teardown.
 
 > memory_request_upload {"filename":"Board deck.pdf","mime_type":"application/pdf","size":29,"sha256":"09b0bce6861792a6aeedd291eb35db151d2aee735a8c8e74c2499a24446db240"}
 Upload URL ready for files/board-deck.md (expires 2026-12-13T10:15:00.000Z).
@@ -260,13 +261,13 @@ The privacy filter checked the extracted text only, not the file's bytes.
 3 files:
 - docs/pilot-call/index.md | document: Pilot call | transcript | captured 2026-12-13T10:00:00.000Z | 6 parts
   Pilot call transcript
-- docs/stackfix-round-2-prep/index.md | document: Stackfix round 2 prep | gdoc | captured 2026-12-13T10:00:00.000Z | one file
-  Prep notes for the Stackfix round 2 interview
+- docs/thornley-round-2-prep/index.md | document: Thornley round 2 prep | gdoc | captured 2026-12-13T10:00:00.000Z | one file
+  Prep notes for the Thornley round 2 interview
 - files/board-deck.md | file: Board deck.pdf | application/pdf | 29 bytes
   Board deck for the December meeting
 ```
 
-What has and has not been run: every tool, the `/files/` routes and the R2 adapter are tested in Node against in-memory and fake stores (the GitHub multi-file commit against a fake GraphQL endpoint). None of it has run against real R2, inside workerd, or against GitHub's real `createCommitOnBranch`, and `R2BlobStore` recognises R2's checksum refusal by its error text, which has not been seen live. Try it on a test deployment before your own memory.
+What has and has not been run: every tool is tested in Node against in-memory and fake stores. `node scripts/files-check/run.ts` also runs the `/files/` routes and the R2 adapter inside workerd with Cloudflare's local R2 simulation, checksum refusal included. Cloudflare's hosted R2 has not been tried.
 
 Formats and rules: [docs/memory-format.md](docs/memory-format.md#documents). Turning on file storage takes an R2 bucket and one secret: [docs/setup.md](docs/setup.md#13-optional-file-storage-r2).
 

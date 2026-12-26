@@ -1,0 +1,165 @@
+[
+  {
+    "id": "investor-update",
+    "task": "Draft this month's investor update.",
+    "also": ["monthly email to Oliver Grant with ARR, burn, runway and the raise"],
+    "needed": [
+      { "path": "preferences.md", "contains": "never anything to investors without his say-so" },
+      { "path": "preferences.md", "contains": "Write in British English and never use em dashes" },
+      { "path": "areas/fundraising.md", "contains": "Investor updates lead with ARR, net new subscribers, burn" },
+      { "path": "people/oliver-grant.md", "contains": "one-page investor update by email on the 5th" },
+      { "path": "people/oliver-grant.md", "contains": "Jonah's numbers go into every investor update" },
+      { "path": "areas/fundraising.md", "contains": "Runway is now 10 months" },
+      { "path": "areas/finance.md", "contains": "ARR crossed 1.2 million pounds" },
+      { "path": "areas/finance.md", "contains": "Monthly net burn is about £142,000" },
+      { "path": "projects/seed-extension/profile.md", "contains": "planned at £1.8m" },
+      { "path": "projects/seed-extension/profile.md", "contains": "target close for the extension is 31 January 2027" }
+    ],
+    "stale": [
+      { "path": "areas/finance.md", "contains": "Runway is 16 months" },
+      { "path": "areas/finance.md", "contains": "Monthly net burn is about £118,000" },
+      { "path": "areas/finance.md", "contains": "Monthly recurring revenue is £61,200" },
+      { "path": "projects/seed-extension/profile.md", "contains": "planned at £1.5m" },
+      { "path": "projects/seed-extension/profile.md", "contains": "target close for the extension is 15 December 2026" },
+      { "path": "areas/fundraising.md", "contains": "Northlight will lead any seed extension" },
+      { "path": "people/oliver-grant.md", "contains": "have a monthly check-in call" }
+    ]
+  },
+  {
+    "id": "wellway-call",
+    "task": "Get me ready for the Wellway call tomorrow",
+    "also": ["pharmacy pilot results, price and what the buyer wants"],
+    "needed": [
+      { "path": "projects/wellway-pilot/profile.md", "contains": "live in 85 stores" },
+      { "path": "projects/wellway-pilot/profile.md", "contains": "£2.50 for each activated code" },
+      { "path": "projects/wellway-pilot/profile.md", "contains": "activation rate is 9.8 percent" },
+      { "path": "areas/sales-partnerships.md", "contains": "extended to 28 February 2027" },
+      { "path": "areas/sales-partnerships.md", "contains": "pilot converts above 6 percent" },
+      { "path": "projects/wellway-pilot/topics/buyer-feedback.md", "contains": "asked for £2.50 plus an exclusivity window" },
+      { "path": "projects/wellway-pilot/topics/buyer-feedback.md", "contains": "gets a report every Thursday morning" }
+    ],
+    "stale": [
+      { "path": "projects/wellway-pilot/profile.md", "contains": "live in 40 stores" },
+      { "path": "projects/wellway-pilot/profile.md", "contains": "live in 12 stores" },
+      { "path": "projects/wellway-pilot/profile.md", "contains": "£3.00 for each activated code" },
+      { "path": "projects/wellway-pilot/profile.md", "contains": "The pilot runs until 31 December 2026" }
+    ]
+  },
+  {
+    "id": "coach-copy",
+    "task": "Write the App Store text for the coach",
+    "also": ["Sleep Coach store listing copy, price and claims we may make"],
+    "needed": [
+      { "path": "topics/brand-voice.md", "contains": "Never say cure, treat or clinically proven" },
+      { "path": "topics/brand-voice.md", "contains": "The voice is warm, calm and plain" },
+      { "path": "topics/brand-voice.md", "contains": "No emoji in product copy" },
+      { "path": "people/maya-lindqvist.md", "contains": "must be reviewed by Maya before it is published" },
+      { "path": "projects/sleep-coach/topics/pricing.md", "contains": "costs £8.99 per month" },
+      { "path": "projects/sleep-coach/topics/pricing.md", "contains": "free trial is 7 days" },
+      { "path": "projects/sleep-coach/profile.md", "contains": "paid six week guided programme" },
+      { "path": "preferences.md", "contains": "Dislikes hype words" }
+    ],
+    "stale": [
+      { "path": "projects/sleep-coach/topics/pricing.md", "contains": "costs £6.99 per month" },
+      { "path": "projects/sleep-coach/topics/pricing.md", "contains": "costs £7.99 per month" },
+      { "path": "projects/sleep-coach/topics/pricing.md", "contains": "annual Sleep Coach plan is £49.99" },
+      { "path": "topics/brand-voice.md", "contains": "The product name in all copy is Dozey" },
+      { "path": "topics/brand-voice.md", "contains": "Emoji are fine in push notifications" }
+    ]
+  },
+  {
+    "id": "new-starter",
+    "task": "New engineer starts in January, sort out what they need",
+    "also": ["onboarding a new hire: laptop, accounts, leave, office days"],
+    "needed": [
+      { "path": "areas/hiring.md", "contains": "start date is 11 January 2027" },
+      { "path": "topics/expenses-policy.md", "contains": "laptop budget is 2,000 pounds" },
+      { "path": "people/ruth-adebayo.md", "contains": "30-minute welcome call" },
+      { "path": "people/ruth-adebayo.md", "contains": "Probation is six months" },
+      { "path": "topics/leave-policy.md", "contains": "get 28 days of annual leave" },
+      { "path": "topics/security-policy.md", "contains": "1Password vault" },
+      { "path": "topics/security-policy.md", "contains": "authenticator app or hardware key" },
+      { "path": "topics/meeting-rituals.md", "contains": "Wednesday and Thursday are the office anchor days" }
+    ],
+    "stale": [
+      { "path": "areas/hiring.md", "contains": "will start in October 2026" },
+      { "path": "topics/expenses-policy.md", "contains": "laptop budget is 1,800 pounds" },
+      { "path": "topics/leave-policy.md", "contains": "get 25 days of annual leave" },
+      { "path": "topics/security-policy.md", "contains": "codes by SMS are accepted" },
+      { "path": "topics/security-policy.md", "contains": "at least 12 characters" },
+      { "path": "topics/meeting-rituals.md", "contains": "Tuesday and Thursday are the office anchor days" }
+    ]
+  },
+  {
+    "id": "push-outage",
+    "task": "Push notifications are down, who should be on it and how fast?",
+    "also": ["on-call rota and incident response"],
+    "needed": [
+      { "path": "topics/meeting-rituals.md", "contains": "on-call rota is Priya, Tom and Nadia" },
+      { "path": "topics/meeting-rituals.md", "contains": "response target is 15 minutes" },
+      { "path": "people/priya-natarajan.md", "contains": "on the on-call rota as incident commander" },
+      { "path": "people/tom-reyes.md", "contains": "best person to ask about push notification delivery" },
+      { "path": "people/nadia-hussein.md", "contains": "the notification service" },
+      { "path": "areas/infrastructure.md", "contains": "Apple push certificate had expired" }
+    ],
+    "stale": [
+      { "path": "topics/meeting-rituals.md", "contains": "on-call rota is Priya and Tom" },
+      { "path": "people/tom-reyes.md", "contains": "in the office on Tuesdays and Thursdays" },
+      { "path": "areas/infrastructure.md", "contains": "alternates weekly between her and Tom Reyes" }
+    ]
+  },
+  {
+    "id": "release-plan",
+    "task": "Plan the v2 release",
+    "needed": [
+      { "path": "projects/app-v2-launch/profile.md", "contains": "launches on 9 February 2027" },
+      { "path": "projects/app-v2-launch/profile.md", "contains": "Feature freeze for app v2 is 12 January 2027" },
+      { "path": "projects/app-v2-launch/profile.md", "contains": "App v2 scope is" },
+      { "path": "projects/app-v2-launch/profile.md", "contains": "biggest risk to the February date" },
+      { "path": "projects/app-v2-launch/topics/release-plan.md", "contains": "staged at 10 percent, 50 percent" },
+      { "path": "projects/app-v2-launch/topics/release-plan.md", "contains": "submitted a week before launch" },
+      { "path": "projects/app-v2-launch/topics/release-plan.md", "contains": "prepares support macros" },
+      { "path": "projects/app-v2-launch/topics/release-plan.md", "contains": "embargoed briefing" }
+    ],
+    "stale": [
+      { "path": "projects/app-v2-launch/profile.md", "contains": "launches on 16 June 2026" },
+      { "path": "projects/app-v2-launch/profile.md", "contains": "launches on 29 September 2026" }
+    ]
+  },
+  {
+    "id": "restore-bug",
+    "task": "Fix the bug where people lose Premium after changing phone",
+    "also": ["purchase restore failing, RevenueCat entitlements"],
+    "needed": [
+      { "path": "areas/customer-support.md", "contains": "Failed purchase restores are the top ticket reason" },
+      { "path": "areas/infrastructure.md", "contains": "entitlements are handled by RevenueCat" },
+      { "path": "topics/agent-lessons.md", "contains": "Always run the tests before saying a change is done" },
+      { "path": "preferences.md", "contains": "Every handback should say which tests were run" },
+      { "path": "areas/infrastructure.md", "contains": "GitHub Actions running tests on every pull request" },
+      { "path": "areas/snoozly-product.md", "contains": "built with Expo and React Native" }
+    ],
+    "stale": [
+      { "path": "areas/customer-support.md", "contains": "Support runs on Kestrel Desk" },
+      { "path": "areas/snoozly-product.md", "contains": "Premium costs £3.99" }
+    ]
+  },
+  {
+    "id": "gothenburg-trip",
+    "task": "Book my trip to see Maya",
+    "also": ["travel policy, flights and hotel for Gothenburg"],
+    "needed": [
+      { "path": "profile.md", "contains": "travels to Gothenburg twice a year" },
+      { "path": "people/maya-lindqvist.md", "contains": "book calls with her before 16:00 UK time" },
+      { "path": "topics/expenses-policy.md", "contains": "flights are economy" },
+      { "path": "topics/expenses-policy.md", "contains": "Expenses over 250 pounds need Jonah's sign-off" },
+      { "path": "topics/expenses-policy.md", "contains": "uploaded within 14 days" },
+      { "path": "preferences.md", "contains": "No meetings before 10:00" }
+    ],
+    "stale": [
+      { "path": "topics/expenses-policy.md", "contains": "Expenses over 100 pounds" },
+      { "path": "topics/expenses-policy.md", "contains": "uploaded within 30 days" },
+      { "path": "topics/expenses-policy.md", "contains": "hotel cap in London is 150 pounds" },
+      { "path": "people/maya-lindqvist.md", "contains": "retainer is one day a month" }
+    ]
+  }
+]
