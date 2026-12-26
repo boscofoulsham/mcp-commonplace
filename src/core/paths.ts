@@ -155,6 +155,18 @@ export function slugOf(path: string): string {
   return last.replace(/\.(md|jsonl)$/, "");
 }
 
+/**
+ * The folder name of the project a file belongs to, when the file's own name does not already say it: "alpha" for
+ * projects/alpha/overview.md, undefined for a file of that project called "Alpha plan". Ranking treats it as another
+ * name of the file, because "overview" alone does not say what the file is about.
+ */
+export function projectNameOf(path: string, fileName: string): string | undefined {
+  const folder = /^projects\/([^/]+)\//.exec(path)?.[1];
+  if (!folder) return undefined;
+  const words = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  return words(fileName).includes(words(folder)) ? undefined : folder;
+}
+
 // ---------------------------------------------------------------------------
 // Documents and stored files (docs/memory-format.md). These sit beside memory files, not inside
 // the memory layout above: normalisePath refuses them, so memory_write, memory_append and the other

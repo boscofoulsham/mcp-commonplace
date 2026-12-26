@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { InMemoryVectorIndex } from "../src/store/index/local.ts";
 import { cacheKey, createOnWrite, desiredVectorIds, syncIndex, vectorId } from "../src/store/index/sync.ts";
 import type { BatchingVectorIndex, EmbeddingCache } from "../src/store/index/sync.ts";
+import { describedPassageText, passageText } from "../src/core/retrieval/index.ts";
 import { contentHash, embeddingText, embeddingTextV2, normalise, queryText, QUERY_INSTRUCTION } from "../src/store/index/text.ts";
 import { FakeEmbedder, makeDoc } from "./index-fakes.ts";
 
@@ -36,6 +37,18 @@ describe("text helpers", () => {
       "Snoozly: Sleep tracker. (also known as the sleep app, Snz)",
     );
     expect(embeddingText(makeDoc("areas/snoozly.md", "L1", "Fact.", { aliases }))).toBe("Snoozly: Fact.");
+  });
+
+  it("names the project a file belongs to, unless its name already does, and leaves the v2 text alone", () => {
+    const doc = makeDoc("projects/alpha/overview.md", "L1", "The budget is 900 pounds.", { fileName: "overview", section: "Money" });
+    expect(embeddingText(doc)).toBe("alpha > overview > Money: The budget is 900 pounds.");
+    expect(embeddingText({ ...doc, description: "Costs." })).toBe("alpha > overview > Money (Costs.): The budget is 900 pounds.");
+    expect(embeddingText({ ...doc, fileName: "Alpha overview" })).toBe("Alpha overview > Money: The budget is 900 pounds.");
+    expect(embeddingTextV2(doc)).toBe("overview > Money: The budget is 900 pounds.");
+    // What the reranker reads.
+    expect(describedPassageText({ ...doc, description: "Costs." })).toBe("alpha > overview > Money (Costs.): The budget is 900 pounds.");
+    expect(describedPassageText(doc)).toBe("alpha > overview (Money): The budget is 900 pounds.");
+    expect(passageText(doc)).toBe("overview (Money): The budget is 900 pounds.");
   });
 
   it("truncates very long text", () => {

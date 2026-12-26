@@ -48,6 +48,8 @@ export interface SearchMemoryOptions {
   fusion?: "score" | "rrf";
   /** Fold older lines with the same key in the same file, and make similar lines name each other (default true). */
   relateLines?: boolean;
+  /** Treat a project's folder name as a name of the files in it (default true). */
+  projectNames?: boolean;
   /** Share of the reranker's opinion in the order of the reranked head, 0 to 1 (default RERANK_SHARE). */
   rerankShare?: number;
   /** RRF constant k (default RRF_K). */
@@ -100,10 +102,11 @@ export const MAX_COMPARE = 5;
 export const RELATE_POOL = 60;
 
 /** The v2 pipeline, for the benchmark's v2 rows. The embedded text also changed: see embeddingTextV2. */
-export const V2_PIPELINE: Readonly<Pick<SearchMemoryOptions, "fusion" | "rerankShare" | "relateLines">> = Object.freeze({
+export const V2_PIPELINE: Readonly<Pick<SearchMemoryOptions, "fusion" | "rerankShare" | "relateLines" | "projectNames">> = Object.freeze({
   fusion: "rrf",
   rerankShare: 1,
   relateLines: false,
+  projectNames: false,
 });
 /**
  * How many fused results the reranker rescores. Measured on the benchmark's dev split (36 queries, one query is
@@ -173,7 +176,7 @@ export async function searchMemory(
   }
   // Weak-match pruning only when lexical is the only channel: in hybrid, fusion sees every lexical candidate, since
   // a partial word match plus a strong semantic match is a good result.
-  const lexical = mode === "dense" ? undefined : new Bm25Retriever({ ...opts.bm25, minRelativeScore: denseLists ? 0 : undefined });
+  const lexical = mode === "dense" ? undefined : new Bm25Retriever({ projectNames: opts.projectNames !== false, ...opts.bm25, minRelativeScore: denseLists ? 0 : undefined });
   const lists: PhrasingLists[] = phrasings.map((text, i) => {
     const found = lexical?.searchScored(text, corpus, fetchK);
     return {

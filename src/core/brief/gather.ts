@@ -7,7 +7,7 @@ import type { Embedder, RetrievalDeps, RetrievalDoc, Snapshot } from "../types.t
 import { phraseOf, searchMemory } from "../retrieval/index.ts";
 import { documentsToRead } from "./documents.ts";
 import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex } from "./lines.ts";
-import { haystack, isAgentRule, isRule, namedIn, namePhrase, properNameIn, taskQueries, UNSPACED, type NameHaystack, type TaskQuery } from "./words.ts";
+import { haystack, isAgentRule, isRule, namedIn, namePhrase, properNameIn, repoName, taskQueries, UNSPACED, type NameHaystack, type TaskQuery } from "./words.ts";
 import type { BriefRequest, ToRead } from "./types.ts";
 
 export type Group = "rule" | "preference" | "user" | "lesson" | "fact";
@@ -263,7 +263,7 @@ export async function gather(
   now: Date,
 ): Promise<Gathered> {
   const deps = given?.embedder ? { ...given, embedder: embedOnce(given.embedder) } : given;
-  const hints = [req.project, req.repo?.split("/").pop()].filter((s) => s !== undefined).map((s) => s.replace(/[-_]+/g, " "));
+  const hints = [req.project ?? "", repoName(req.repo ?? "")].filter((s) => s !== "").map((s) => s.replace(/[-_]+/g, " "));
   const queries = taskQueries(req.task, req.also, hints, index.idf);
   // Facts are searched on their own, so a long transcript takes no place from them. Documents are searched
   // together with the facts, which puts both on one scale: one that shares a common word with the task stays out.
@@ -281,7 +281,7 @@ export async function gather(
 
   // Which files is this about?
   const inTask = haystack(req.task);
-  const repo = req.repo?.split("/").pop()?.replace(/[-_]+/g, " ") ?? "";
+  const repo = repoName(req.repo ?? "").replace(/[-_]+/g, " ");
   const inAlso = haystack([...req.also, repo].join(" \n "));
   // The project input names files outside projects too, but never a file inside another project.
   const inProject = haystack((req.project ?? "").replace(/[-_]+/g, " "));

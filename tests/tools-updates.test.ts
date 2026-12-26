@@ -318,6 +318,7 @@ describe("memory_search", () => {
       await save("2026-12-01", pathB, `[stated] ${b} <!-- key:${key} -->`);
       const { text, results } = await search(query);
       expect(results.map((r) => r.text)).toEqual(expect.arrayContaining([a, b]));
+      expect(results[0]!.text).toBe(a);
       expect(text).not.toMatch(/similar line|same key/);
     });
 

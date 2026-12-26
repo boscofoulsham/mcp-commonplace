@@ -1,5 +1,5 @@
 // v2 retrieval engine (DESIGN 7.4). Runtime-agnostic: runs in the Worker and in Node.
-export { buildCorpus, compareDocs, contextOf, describedPassageText, FILE_LINE_ID, passageText } from "./corpus.ts";
+export { buildCorpus, compareDocs, contextOf, describedPassageText, FILE_LINE_ID, passageText, placeOf } from "./corpus.ts";
 export { filterCorpus, isVisibleAt, type CorpusFilter } from "./filter.ts";
 export {
   Bm25Retriever,
