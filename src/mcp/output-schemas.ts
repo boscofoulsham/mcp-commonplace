@@ -114,7 +114,8 @@ const briefItem = z.looseObject({
   stale: z.boolean(),
   section: z.string().optional(),
   until: isoDate.optional(),
-  planned: z.array(z.looseObject({ text: z.string(), from: isoDate, path: z.string(), line: lineNumber, id: z.string() })).optional(),
+  planned: z.array(z.looseObject({ text: z.string(), from: isoDate, path: z.string(), line: lineNumber, id: z.string(), wrapped_text_may_belong_to: z.string().optional() })).optional(),
+  wrapped_text_may_belong_to: z.string().optional(),
   may_be_replaced_by: z.string().optional(),
 });
 

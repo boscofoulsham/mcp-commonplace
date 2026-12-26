@@ -712,8 +712,8 @@ export function wrappedLines(lines: readonly string[], index: number): number[] 
 }
 
 /**
- * Index after everything that belongs to the item at `index`: its wrapped lines, and the sub-items and closed code
- * blocks indented below it. A line put or left anywhere before that would take them over.
+ * Index after everything that belongs to the item at `index`: its wrapped lines, text that runs on from it without an
+ * indent or a blank line, and the sub-items and closed code blocks indented below it. A line put or left anywhere before that would take them over.
  */
 export function itemEnd(lines: readonly string[], index: number): number {
   const deeper = indentOf(lines[index]!) + 2;
@@ -727,7 +727,8 @@ export function itemEnd(lines: readonly string[], index: number): number {
     } else if (!inFence) {
       if (!line.trim()) continue;
       if (HEADING.test(line)) break;
-      if (indentOf(line) < deeper && (startsItem(line) || !INDENTED.test(line))) break;
+      const runsOn = INDENTED.test(line) || lines[i - 1]!.trim() !== "";
+      if (indentOf(line) < deeper && (startsItem(line) || !runsOn)) break;
     }
     if (!inFence) end = i + 1;
   }

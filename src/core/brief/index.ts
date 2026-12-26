@@ -30,7 +30,12 @@ function at(doc: RetrievalDoc): string {
   return `${doc.path}:${doc.line}`;
 }
 
-function item(doc: RetrievalDoc, why: string, planned: RetrievalDoc[] = [], newer?: RetrievalDoc): BriefItem {
+function item(index: LineIndex, doc: RetrievalDoc, why: string, newer?: RetrievalDoc): BriefItem {
+  const planned = index.planned.get(doc) ?? [];
+  const owner = (d: RetrievalDoc): { wrapped_text_may_belong_to?: string } => {
+    const line = index.mayBelongTo.get(d);
+    return line ? { wrapped_text_may_belong_to: `${d.path}:${line}` } : {};
+  };
   return {
     text: doc.text,
     path: doc.path,
@@ -42,7 +47,8 @@ function item(doc: RetrievalDoc, why: string, planned: RetrievalDoc[] = [], newe
     stale: doc.stale,
     ...(doc.section ? { section: doc.section } : {}),
     ...(doc.until ? { until: doc.until } : {}),
-    ...(planned.length > 0 ? { planned: planned.map((p) => ({ text: p.text, from: p.from ?? p.at!, path: p.path, line: p.line, id: p.lineId })) } : {}),
+    ...(planned.length > 0 ? { planned: planned.map((p) => ({ text: p.text, from: p.from ?? p.at!, path: p.path, line: p.line, id: p.lineId, ...owner(p) })) } : {}),
+    ...owner(doc),
     ...(newer ? { may_be_replaced_by: at(newer) } : {}),
   };
 }
@@ -69,11 +75,16 @@ function ranges(lines: number[]): string {
   return out.join(",");
 }
 
+/** The text, with a mark when its wrapped part may be the replaced line's. */
+function worded(i: { text: string; wrapped_text_may_belong_to?: string }): string {
+  return `${i.text}${i.wrapped_text_may_belong_to ? ` (wrapped text may belong to the replaced line ${i.wrapped_text_may_belong_to})` : ""}`;
+}
+
 /** The fact with its source, and what is planned to replace it on lines of their own below, `indent` deep. */
 function sourced(i: BriefItem, indent = "  "): string {
   const about = [`${i.path}:${i.line}${i.section ? ` "${i.section}"` : ""}`, i.id, [i.tag, i.at].filter(Boolean).join(" "), i.until ? `until ${i.until}` : "", i.may_be_replaced_by ? `may be replaced by ${i.may_be_replaced_by}` : ""].filter(Boolean);
-  const plans = (i.planned ?? []).map((p) => `\n${indent}- from ${p.from}: ${p.text} [${p.path}:${p.line}, ${p.id}]`);
-  return `${i.text} [${about.join(", ")}${i.stale ? " *" : ""}]${plans.join("")}`;
+  const plans = (i.planned ?? []).map((p) => `\n${indent}- from ${p.from}: ${worded(p)} [${p.path}:${p.line}, ${p.id}]`);
+  return `${worded(i)} [${about.join(", ")}${i.stale ? " *" : ""}]${plans.join("")}`;
 }
 
 function runLine(r: Run): string {
@@ -138,7 +149,7 @@ function findUpdates(index: LineIndex, candidates: Candidate[]): Updates {
       const newest = docs[0]!;
       for (const d of docs) if (older(d, newest)) replaced.set(d, newest);
       const sameDay = lineDate(newest) === lineDate(docs[1]!);
-      const items = docs.slice(0, MAX_VALUES_PER_CHECK).map((d, i) => item(d, replaced.has(d) ? "older value" : i === 0 && !sameDay ? "newest value" : "another value", index.planned.get(d)));
+      const items = docs.slice(0, MAX_VALUES_PER_CHECK).map((d, i) => item(index, d, replaced.has(d) ? "older value" : i === 0 && !sameDay ? "newest value" : "another value"));
       checks.push({
         entry: { about: key, kind: "same_key", why: `${new Set(docs.map((d) => plain(d.text))).size} current values for one key${sameDay ? ", recorded the same day" : ""}`, items },
         docs,
@@ -236,6 +247,15 @@ interface RunsOf {
   owner: number | undefined;
 }
 
+/** A title or question that reads as an order to an AI is not shown, in the text or the data. run_list has it. */
+function safeRun(r: Run): Run {
+  return {
+    ...r,
+    title: looksLikeInjection(r.title) ? "(title held back)" : r.title,
+    needs: r.needs && looksLikeInjection(r.needs.question) ? { ...r.needs, question: "(question held back)" } : r.needs,
+  };
+}
+
 async function openRuns(runs: RunsOf | undefined, repo: string | undefined, notes: string[]): Promise<{ runs: Run[]; atLimit: boolean }> {
   if (!runs || !Number.isSafeInteger(runs.owner)) return { runs: [], atLimit: false };
   try {
@@ -243,7 +263,7 @@ async function openRuns(runs: RunsOf | undefined, repo: string | undefined, note
     const name = (r: string): string => r.toLowerCase().split("/").pop()!;
     const mine = (r: Run): number => (repo && r.repo && name(r.repo) === name(repo) ? 0 : 1);
     const asks = (r: Run): number => (r.status === "needs_you" ? 0 : 1);
-    const open = [...list].sort((a, b) => mine(a) - mine(b) || asks(a) - asks(b) || b.updated_at.localeCompare(a.updated_at) || (a.id < b.id ? -1 : 1));
+    const open = list.map(safeRun).sort((a, b) => mine(a) - mine(b) || asks(a) - asks(b) || b.updated_at.localeCompare(a.updated_at) || (a.id < b.id ? -1 : 1));
     return { runs: open, atLimit: list.length >= BRIEF_LIMITS.maxRuns };
   } catch {
     // The brief is still useful without them; run_list reports the real error.
@@ -281,7 +301,7 @@ export async function buildMemoryBrief(
   const droppedRules: RetrievalDoc[] = [];
   const { checks, replaced, hints } = findUpdates(index, found.candidates);
   const candidates = liftNewer(found.candidates, hints);
-  const itemOf = (c: Candidate): BriefItem => item(c.doc, c.why, index.planned.get(c.doc), hints.get(c.doc));
+  const itemOf = (c: Candidate): BriefItem => item(index, c.doc, c.why, hints.get(c.doc));
   const lineCost = (c: Candidate): number => sourced(itemOf(c)).length + 3;
   // Only an exact copy under the same heading is skipped. Similar wording is no proof: "Germany" and "France" make two rules.
   const copies = new Set<string>();
@@ -522,9 +542,6 @@ export async function buildMemoryBrief(
         const why = looksLikeInjection(b.text) ? HELD : `${what}: read before acting`;
         place(f.path, { path: f.path, why, lines: Array.from({ length: b.to - b.from + 1 }, (_, i) => b.from + i) });
       }
-    }
-    for (const [path, lines] of ix.strays) {
-      if (isGuidance(path)) place(path, { path, why: "wrapped text of a replaced line, so probably replaced too: read before acting", lines });
     }
     // A held line may be the user's own rule in odd words, so in the files every task relies on it is always named.
     const mainPaths = new Set(g.files.slice(0, 2).map((f) => f.file.path));

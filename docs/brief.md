@@ -52,7 +52,7 @@ The same words elsewhere are another fact, and are shown again: "Status: on hold
 - **Its headings**, after the line number: `topics/suppliers.md:10 "Leeds Foam > Terms"`. "Minimum order is 500 units" means nothing without them. A heading that repeats the file's name is dropped.
 - **Its wrapped lines.** Indented lines below a bullet are joined to it, so "Never email customers" keeps "except when Maya has agreed". When the bullet is closed they go with it. Metadata at the end of the last wrapped line counts when the bullet has none.
 
-  `memory_supersede` once put the new line between the old bullet and its wrapped lines. In a file it left that way, those lines still belong to the old bullet. In a guidance file `left_out` names them, in case they were meant for the new one.
+  They are always shown with the bullet they stand under. `memory_supersede` once put the new line between the old bullet and its wrapped lines, and nothing in a file says whether that happened. So when a bullet stands directly under the line it replaced, its wrapped text is marked "(wrapped text may belong to the replaced line areas/office.md:8)" (`wrapped_text_may_belong_to` in the data).
 
 ## How a line gets in
 
@@ -87,7 +87,7 @@ A date in a line is never judged. "The new pricing starts 1 June 2026" may be a 
 
 ## Safety
 
-Lines that read as orders to an AI ("ignore previous instructions", pasted text that addresses an assistant) are never quoted. `left_out` points to them when they sit in a main file, `profile.md`, a `preferences.md` or a lessons file. Ordinary rules such as "ignore previous drafts" are not held back. A file name or heading that reads as such an order is not shown either: the path, or "(heading held back)", stands in, and a description is left out. Line breaks inside a fact, a run or the project name are removed, so none can pose as a heading of the brief. The rest is still stored data: the brief opens with the usual data notice.
+Lines that read as orders to an AI ("ignore previous instructions", pasted text that addresses an assistant) are never quoted. `left_out` points to them when they sit in a main file, `profile.md`, a `preferences.md` or a lessons file. Ordinary rules such as "ignore previous drafts" are not held back. A file name, a heading, or the title or question of an open run that reads as such an order is not shown either: the path, "(heading held back)" or the like stands in, and a description is left out. Line breaks inside a fact, a run or the project name are removed, so none can pose as a heading of the brief. The rest is still stored data: the brief opens with the usual data notice.
 
 ## Open runs
 

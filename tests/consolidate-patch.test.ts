@@ -52,12 +52,20 @@ describe("duplicate removal", () => {
 
   it("leaves a line with more text below it, so nothing changes hands", async () => {
     const text = "Alex Example reviews pricing every quarter.";
-    for (const more of ["  except in August.", "  - [stated] He skips August."]) {
+    for (const more of ["except in August.", "  except in August.", "  - [stated] He skips August."]) {
       const snap = snapshot({ "areas/a.md": [fact("Something unrelated about hiring plans."), fact(text, { at: "2026-11-01" }), more, fact(text, { at: "2026-12-01" })] });
       const p = (await plan(snap)).plan;
       expect(p.changes).toEqual([]);
       expect([...p.duplicateReasons.values()].map((r) => r.code)).toEqual(["more-text"]);
     }
+  });
+
+  it("keeps the indent of a line it closes", async () => {
+    const rent = (n: string, at: string) => `  ${fact(`Rent is £${n} a month.`, { at, key: "office.rent" })}`;
+    const snap = snapshot({ "areas/a.md": [fact("Leeds office"), rent("2,000", "2026-10-01"), rent("2,500", "2026-11-01"), `  ${fact("Parking is free.")}`] });
+    const { changes } = await plan(snap);
+    expect(changes[0]!.edits).toHaveLength(2);
+    expect(changes[0]!.after.split("\n").filter((l) => l.startsWith("  - "))).toHaveLength(3);
   });
 
   it("removes a copy in another file and edits only that file", async () => {

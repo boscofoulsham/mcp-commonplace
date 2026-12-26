@@ -21,7 +21,9 @@ export interface BriefItem {
   /** YYYY-MM-DD the fact stops being true, when that is already known. */
   until?: string;
   /** What replaces it, from which day. Not true yet. */
-  planned?: { text: string; from: string; path: string; line: number; id: string }[];
+  planned?: { text: string; from: string; path: string; line: number; id: string; wrapped_text_may_belong_to?: string }[];
+  /** "path:line" of the replaced line right above, when an older version may have split this wrapped text from it. */
+  wrapped_text_may_belong_to?: string;
   /** "path:line" of a newer line that may give a newer value. A guess from wording: this line is still current. */
   may_be_replaced_by?: string;
 }

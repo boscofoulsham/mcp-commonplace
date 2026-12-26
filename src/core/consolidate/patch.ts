@@ -34,7 +34,7 @@ interface Owner {
 /**
  * The line as memory_supersede would write it: formatFactLine with the original metadata plus the
  * given changes. An explicit or de-duplicated id is kept; a computed id is left to recompute, so the
- * line keeps the id other lines refer to.
+ * line keeps the id other lines refer to. So is the indent, which says what the line stands under.
  */
 function rewrite(fact: FactLine, change: { until?: string; supersededBy?: string; supersedes?: string }): string {
   const meta: Parameters<typeof formatFactLine>[2] = { by: fact.by ?? CONSOLIDATE_CLIENT, at: fact.at ?? "" };
@@ -48,7 +48,7 @@ function rewrite(fact: FactLine, change: { until?: string; supersededBy?: string
   const supersededBy = change.supersededBy ?? fact.supersededBy;
   if (supersededBy) meta.superseded_by = supersededBy;
   // fact.tag is non-null: callers skip untagged lines.
-  return formatFactLine(fact.text, fact.tag ?? "stated", meta);
+  return (/^\s*/.exec(fact.raw)?.[0] ?? "") + formatFactLine(fact.text, fact.tag ?? "stated", meta);
 }
 
 const REASONS: Record<SkipCode, string> = {

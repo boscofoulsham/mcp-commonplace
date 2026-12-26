@@ -60,6 +60,7 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 - The same words in another file or under another heading are another fact, and are shown again.
 - An item carries `until` when its end is known, and `planned: [{ text, from, path, line, id }]` when a change is already recorded for a later day. The text shows both.
 - `to_read` names saved documents and stored files that match (`kind` is `document` or `file`). Their text is never quoted in the brief.
+- An item, or a planned line, may carry `wrapped_text_may_belong_to: "path:line"`: it stands right under the line it replaced, and its wrapped text may be from there.
 - An item may carry `may_be_replaced_by: "path:line"`, a guess (see below).
 - Works with no `RUNS_DB` (empty `open_runs`) and with no vector index (lexical only).
 

@@ -1,6 +1,7 @@
 // What the retrieval corpus drops because search does not need it, but a reader does: the full
 // heading path above a line, wrapped lines that belong to a bullet, and code blocks.
-import { bodyStartLine, factLineMeta, FENCE, HEADING, startsItem, wrappedLines, type FactMeta } from "../format.ts";
+import { bodyStartLine, factLineMeta, FENCE, HEADING, parseFactLine, startsItem, wrappedLines, type FactMeta } from "../format.ts";
+import type { FactLine } from "../types.ts";
 
 export interface CodeBlock {
   from: number;
@@ -16,6 +17,11 @@ export interface Tail {
   text: string;
   /** Metadata written at the end of the sentence, when the bullet's own line has none. */
   meta: FactMeta;
+  /**
+   * The replaced line right above the bullet. memory_supersede used to put the new line between the old one and its
+   * wrapped lines, so the text may be the old line's. Nothing in the file can tell, so it is only a mark.
+   */
+  mayBelongTo?: number;
 }
 
 export interface SourceNotes {
@@ -23,33 +29,34 @@ export interface SourceNotes {
   headings: Map<number, string[]>;
   /** By the line of the bullet. */
   tails: Map<number, Tail>;
-  /** Lines that belong to a replaced line above the one they stand under. */
-  moved: Set<number>;
   blocks: CodeBlock[];
 }
 
-function withoutComment(text: string): string {
+function withoutMeta(text: string): string {
   const t = text.trim();
-  return t.endsWith("-->") && t.includes("<!--") ? t.slice(0, t.lastIndexOf("<!--")).trim() : t;
+  return Object.keys(factLineMeta(t)).length > 0 ? t.slice(0, t.indexOf("<!--")).trim() : t;
 }
 
-/**
- * memory_supersede used to put the new line straight under the old bullet, before the old bullet's
- * wrapped lines. So lines under a replacement that directly follows what it replaced belong to that.
- */
-function ownerOf(items: { line: number; meta: FactMeta }[]): number {
-  let i = items.length - 1;
-  while (i > 0 && items[i]!.line === items[i - 1]!.line + 1 && items[i]!.meta.supersedes && items[i - 1]!.meta.superseded_by) i--;
-  return items[i]!.line;
+const TAGGED_NUMBER = /^\s*\d{1,9}[.)]\s+(?=\[(?:stated|inferred|observed)\])/i;
+
+/** "1. [stated] ..." read as the bullet it stands for; null for any other line. The parser only knows bullets. */
+export function numberedFact(raw: string, line: number): FactLine | null {
+  const m = TAGGED_NUMBER.exec(raw);
+  return m && parseFactLine(raw.slice(m[0].length), line);
+}
+
+/** Whether `line` replaced the fact on the line above it. */
+function replacesAbove(above: string, line: string): boolean {
+  const [old, now] = [above, line].map((l) => numberedFact(l, 0) ?? parseFactLine(l, 0));
+  return !!old && !!now && (now.supersedes === old.id || old.supersededBy === now.id);
 }
 
 export function readSource(content: string): SourceNotes {
   const start = bodyStartLine(content);
   const lines = content.replace(/\r\n/g, "\n").split("\n");
-  const out: SourceNotes = { headings: new Map(), tails: new Map(), moved: new Set(), blocks: [] };
+  const out: SourceNotes = { headings: new Map(), tails: new Map(), blocks: [] };
   let path: { level: number; text: string }[] = [];
   let names: string[] = [];
-  const items: { line: number; meta: FactMeta }[] = [];
   let fence = 0;
   const block = (to: number, closed: boolean): void => {
     const text = lines.slice(fence, closed ? to - 1 : to).join("\n");
@@ -74,15 +81,13 @@ export function readSource(content: string): SourceNotes {
     if (names.length > 0) out.headings.set(n, names);
     if (!startsItem(raw)) continue;
     const meta = factLineMeta(raw);
-    items.push({ line: n, meta });
     const more = wrappedLines(lines, n - 1).map((i) => i + 1);
     if (more.length === 0) continue;
-    const owner = ownerOf(items);
-    if (owner !== n) for (const line of more) out.moved.add(line);
-    out.tails.set(owner, {
+    out.tails.set(n, {
       lines: more,
-      text: more.map((line) => withoutComment(lines[line - 1]!)).join(" "),
+      text: more.map((line) => withoutMeta(lines[line - 1]!)).join(" "),
       meta: Object.keys(meta).length === 0 ? factLineMeta(lines[more.at(-1)! - 1]!) : {},
+      ...(n > start && replacesAbove(lines[n - 2]!, raw) ? { mayBelongTo: n - 1 } : {}),
     });
     n = more.at(-1)!;
   }
