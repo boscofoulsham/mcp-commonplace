@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-26T15:45:49.901Z
-- Commit: b1c08fe7af6e6bf13307912855bd2cca6b5d8f94
+- Date: 2026-12-26T16:03:28.903Z
+- Commit: 17563a7bbd839cfe3f5017a0e2541e999ae3cb91
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.24.0
@@ -20,11 +20,11 @@
 | dense | 36 | 0.639 | 0.454 | 0.512 |
 | hybrid | 36 | 0.583 | 0.538 | 0.570 |
 | hybrid+rerank | 36 | 0.639 | 0.494 | 0.567 |
-| v3-lexical | 36 | 0.556 | 0.445 | 0.490 |
-| v3-lexical+also | 36 | 0.847 | 0.691 | 0.760 |
-| v3-hybrid | 36 | 0.792 | 0.604 | 0.686 |
-| v3-hybrid+also | 36 | 0.903 | 0.848 | 0.875 |
-| v3-hybrid+rerank | 36 | 0.792 | 0.655 | 0.730 |
+| v3-lexical | 36 | 0.528 | 0.440 | 0.480 |
+| v3-lexical+also | 36 | 0.847 | 0.658 | 0.734 |
+| v3-hybrid | 36 | 0.792 | 0.598 | 0.669 |
+| v3-hybrid+also | 36 | 0.875 | 0.840 | 0.863 |
+| v3-hybrid+rerank | 36 | 0.792 | 0.634 | 0.702 |
 
 Queries where a gold line was folded under another as possibly outdated: v3-lexical 0, v3-lexical+also 0, v3-hybrid 0, v3-hybrid+also 0, v3-hybrid+rerank 0.
 
@@ -47,11 +47,11 @@ By query type (dev):
 | entity | dense | 2 | 1.000 | 0.267 | 0.443 |
 | entity | hybrid | 2 | 0.500 | 0.583 | 0.678 |
 | entity | hybrid+rerank | 2 | 1.000 | 0.625 | 0.715 |
-| entity | v3-lexical | 2 | 0.500 | 0.556 | 0.651 |
-| entity | v3-lexical+also | 2 | 0.500 | 0.222 | 0.401 |
-| entity | v3-hybrid | 2 | 0.500 | 0.550 | 0.645 |
-| entity | v3-hybrid+also | 2 | 0.500 | 0.550 | 0.645 |
-| entity | v3-hybrid+rerank | 2 | 0.500 | 0.550 | 0.645 |
+| entity | v3-lexical | 2 | 0.500 | 0.550 | 0.645 |
+| entity | v3-lexical+also | 2 | 0.500 | 0.217 | 0.395 |
+| entity | v3-hybrid | 2 | 0.500 | 0.500 | 0.500 |
+| entity | v3-hybrid+also | 2 | 0.500 | 0.500 | 0.500 |
+| entity | v3-hybrid+rerank | 2 | 0.500 | 0.500 | 0.500 |
 | keyword | v1 | 5 | 1.000 | 1.000 | 1.000 |
 | keyword | bm25 | 5 | 1.000 | 0.900 | 0.926 |
 | keyword | dense | 5 | 1.000 | 0.633 | 0.726 |
@@ -77,11 +77,11 @@ By query type (dev):
 | paraphrase | dense | 18 | 0.444 | 0.310 | 0.371 |
 | paraphrase | hybrid | 18 | 0.361 | 0.319 | 0.350 |
 | paraphrase | hybrid+rerank | 18 | 0.389 | 0.271 | 0.378 |
-| paraphrase | v3-lexical | 18 | 0.222 | 0.144 | 0.194 |
-| paraphrase | v3-lexical+also | 18 | 0.778 | 0.652 | 0.725 |
-| paraphrase | v3-hybrid | 18 | 0.667 | 0.406 | 0.536 |
-| paraphrase | v3-hybrid+also | 18 | 0.889 | 0.815 | 0.863 |
-| paraphrase | v3-hybrid+rerank | 18 | 0.722 | 0.463 | 0.575 |
+| paraphrase | v3-lexical | 18 | 0.167 | 0.135 | 0.174 |
+| paraphrase | v3-lexical+also | 18 | 0.778 | 0.586 | 0.675 |
+| paraphrase | v3-hybrid | 18 | 0.667 | 0.399 | 0.519 |
+| paraphrase | v3-hybrid+also | 18 | 0.833 | 0.806 | 0.855 |
+| paraphrase | v3-hybrid+rerank | 18 | 0.722 | 0.426 | 0.535 |
 | temporal | v1 | 5 | 0.400 | 0.247 | 0.376 |
 | temporal | bm25 | 5 | 1.000 | 0.767 | 0.826 |
 | temporal | dense | 5 | 1.000 | 1.000 | 1.000 |
@@ -102,11 +102,11 @@ By query type (dev):
 | dense | 81 | 0.728 | 0.575 | 0.621 |
 | hybrid | 81 | 0.667 | 0.626 | 0.649 |
 | hybrid+rerank | 81 | 0.802 | 0.692 | 0.726 |
-| v3-lexical | 81 | 0.660 | 0.606 | 0.623 |
-| v3-lexical+also | 81 | 0.846 | 0.761 | 0.796 |
-| v3-hybrid | 81 | 0.858 | 0.760 | 0.794 |
-| v3-hybrid+also | 81 | 0.932 | 0.862 | 0.885 |
-| v3-hybrid+rerank | 81 | 0.883 | 0.812 | 0.834 |
+| v3-lexical | 81 | 0.660 | 0.603 | 0.615 |
+| v3-lexical+also | 81 | 0.846 | 0.748 | 0.786 |
+| v3-hybrid | 81 | 0.858 | 0.752 | 0.785 |
+| v3-hybrid+also | 81 | 0.932 | 0.856 | 0.880 |
+| v3-hybrid+rerank | 81 | 0.883 | 0.802 | 0.826 |
 
 Queries where a gold line was folded under another as possibly outdated: v3-lexical 0, v3-lexical+also 0, v3-hybrid 0, v3-hybrid+also 0, v3-hybrid+rerank 0.
 
@@ -121,9 +121,9 @@ By query type (test):
 | alias | hybrid+rerank | 8 | 0.875 | 0.542 | 0.624 |
 | alias | v3-lexical | 8 | 1.000 | 0.938 | 0.954 |
 | alias | v3-lexical+also | 8 | 1.000 | 1.000 | 1.000 |
-| alias | v3-hybrid | 8 | 0.875 | 0.896 | 0.920 |
+| alias | v3-hybrid | 8 | 0.875 | 0.893 | 0.917 |
 | alias | v3-hybrid+also | 8 | 1.000 | 1.000 | 1.000 |
-| alias | v3-hybrid+rerank | 8 | 0.875 | 0.891 | 0.914 |
+| alias | v3-hybrid+rerank | 8 | 0.875 | 0.889 | 0.913 |
 | entity | v1 | 9 | 0.667 | 0.537 | 0.570 |
 | entity | bm25 | 9 | 0.778 | 0.646 | 0.704 |
 | entity | dense | 9 | 0.889 | 0.701 | 0.772 |
@@ -159,11 +159,11 @@ By query type (test):
 | paraphrase | dense | 37 | 0.608 | 0.433 | 0.485 |
 | paraphrase | hybrid | 37 | 0.405 | 0.354 | 0.409 |
 | paraphrase | hybrid+rerank | 37 | 0.676 | 0.585 | 0.621 |
-| paraphrase | v3-lexical | 37 | 0.378 | 0.290 | 0.329 |
-| paraphrase | v3-lexical+also | 37 | 0.784 | 0.669 | 0.728 |
-| paraphrase | v3-hybrid | 37 | 0.851 | 0.672 | 0.722 |
-| paraphrase | v3-hybrid+also | 37 | 0.986 | 0.903 | 0.920 |
-| paraphrase | v3-hybrid+rerank | 37 | 0.892 | 0.751 | 0.794 |
+| paraphrase | v3-lexical | 37 | 0.378 | 0.285 | 0.313 |
+| paraphrase | v3-lexical+also | 37 | 0.784 | 0.640 | 0.706 |
+| paraphrase | v3-hybrid | 37 | 0.851 | 0.654 | 0.703 |
+| paraphrase | v3-hybrid+also | 37 | 0.986 | 0.890 | 0.910 |
+| paraphrase | v3-hybrid+rerank | 37 | 0.892 | 0.730 | 0.778 |
 | temporal | v1 | 11 | 0.909 | 0.447 | 0.565 |
 | temporal | bm25 | 11 | 1.000 | 0.955 | 0.966 |
 | temporal | dense | 11 | 1.000 | 0.848 | 0.887 |
@@ -181,38 +181,38 @@ Marked updates carry v2 metadata (`until:` on the old line), so v2 search can dr
 
 ### dev split (12 marked, 5 unmarked queries)
 
-| System | Group | Queries | Current at 1 | Current in top 5 | Stale in top 5 | Stale shown as outdated | Current wrongly folded |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| v1 | marked | 12 | 0.583 | 0.750 | 0.750 | - | - |
-| v1 | unmarked | 5 | 0.400 | 0.800 | 1.000 | - | - |
-| v1 | all | 17 | 0.529 | 0.765 | 0.824 | - | - |
-| bm25 | marked | 12 | 0.500 | 0.833 | 0.000 | - | - |
-| bm25 | unmarked | 5 | 0.400 | 0.800 | 1.000 | - | - |
-| bm25 | all | 17 | 0.471 | 0.824 | 0.294 | - | - |
-| dense | marked | 12 | 0.500 | 0.917 | 0.000 | - | - |
-| dense | unmarked | 5 | 0.600 | 0.800 | 1.000 | - | - |
-| dense | all | 17 | 0.529 | 0.882 | 0.294 | - | - |
-| hybrid | marked | 12 | 0.833 | 0.917 | 0.000 | - | - |
-| hybrid | unmarked | 5 | 0.600 | 1.000 | 1.000 | - | - |
-| hybrid | all | 17 | 0.765 | 0.941 | 0.294 | - | - |
-| hybrid+rerank | marked | 12 | 0.917 | 1.000 | 0.000 | - | - |
-| hybrid+rerank | unmarked | 5 | 0.400 | 1.000 | 1.000 | - | - |
-| hybrid+rerank | all | 17 | 0.765 | 1.000 | 0.294 | - | - |
-| v3-lexical | marked | 12 | 0.500 | 0.833 | 0.000 | 0.000 | 0.000 |
-| v3-lexical | unmarked | 5 | 0.800 | 0.800 | 0.400 | 0.600 | 0.000 |
-| v3-lexical | all | 17 | 0.588 | 0.824 | 0.118 | 0.176 | 0.000 |
-| v3-lexical+also | marked | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-lexical+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-lexical+also | all | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-hybrid | marked | 12 | 0.833 | 1.000 | 0.000 | 0.000 | 0.000 |
-| v3-hybrid | unmarked | 5 | 0.800 | 0.800 | 0.400 | 0.600 | 0.000 |
-| v3-hybrid | all | 17 | 0.824 | 0.941 | 0.118 | 0.176 | 0.000 |
-| v3-hybrid+also | marked | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-hybrid+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-hybrid+also | all | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-hybrid+rerank | marked | 12 | 0.917 | 1.000 | 0.000 | 0.000 | 0.000 |
-| v3-hybrid+rerank | unmarked | 5 | 0.600 | 1.000 | 0.400 | 0.600 | 0.000 |
-| v3-hybrid+rerank | all | 17 | 0.824 | 1.000 | 0.118 | 0.176 | 0.000 |
+| System | Group | Queries | Current at 1 | Current in top 5 | Stale in top 5 | Stale shown as outdated | Stale in top 5 without a note | Current wrongly folded |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v1 | marked | 12 | 0.583 | 0.750 | 0.750 | - | - | - |
+| v1 | unmarked | 5 | 0.400 | 0.800 | 1.000 | - | - | - |
+| v1 | all | 17 | 0.529 | 0.765 | 0.824 | - | - | - |
+| bm25 | marked | 12 | 0.500 | 0.833 | 0.000 | - | - | - |
+| bm25 | unmarked | 5 | 0.400 | 0.800 | 1.000 | - | - | - |
+| bm25 | all | 17 | 0.471 | 0.824 | 0.294 | - | - | - |
+| dense | marked | 12 | 0.500 | 0.917 | 0.000 | - | - | - |
+| dense | unmarked | 5 | 0.600 | 0.800 | 1.000 | - | - | - |
+| dense | all | 17 | 0.529 | 0.882 | 0.294 | - | - | - |
+| hybrid | marked | 12 | 0.833 | 0.917 | 0.000 | - | - | - |
+| hybrid | unmarked | 5 | 0.600 | 1.000 | 1.000 | - | - | - |
+| hybrid | all | 17 | 0.765 | 0.941 | 0.294 | - | - | - |
+| hybrid+rerank | marked | 12 | 0.917 | 1.000 | 0.000 | - | - | - |
+| hybrid+rerank | unmarked | 5 | 0.400 | 1.000 | 1.000 | - | - | - |
+| hybrid+rerank | all | 17 | 0.765 | 1.000 | 0.294 | - | - | - |
+| v3-lexical | marked | 12 | 0.500 | 0.833 | 0.000 | 0.000 | 0.000 | 0.000 |
+| v3-lexical | unmarked | 5 | 0.400 | 0.800 | 1.000 | 0.000 | 0.600 | 0.000 |
+| v3-lexical | all | 17 | 0.471 | 0.824 | 0.294 | 0.000 | 0.176 | 0.000 |
+| v3-lexical+also | marked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-lexical+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-lexical+also | all | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-hybrid | marked | 12 | 0.833 | 1.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| v3-hybrid | unmarked | 5 | 0.400 | 0.800 | 1.000 | 0.000 | 0.600 | 0.000 |
+| v3-hybrid | all | 17 | 0.706 | 0.941 | 0.294 | 0.000 | 0.176 | 0.000 |
+| v3-hybrid+also | marked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-hybrid+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-hybrid+also | all | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-hybrid+rerank | marked | 12 | 0.917 | 1.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| v3-hybrid+rerank | unmarked | 5 | 0.000 | 1.000 | 1.000 | 0.000 | 0.600 | 0.000 |
+| v3-hybrid+rerank | all | 17 | 0.647 | 1.000 | 0.294 | 0.000 | 0.176 | 0.000 |
 
 v3-lexical+also: the stale queries have no other phrasings.
 
@@ -220,38 +220,38 @@ v3-hybrid+also: the stale queries have no other phrasings.
 
 ### test split (25 marked, 17 unmarked queries)
 
-| System | Group | Queries | Current at 1 | Current in top 5 | Stale in top 5 | Stale shown as outdated | Current wrongly folded |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| v1 | marked | 25 | 0.600 | 0.800 | 0.720 | - | - |
-| v1 | unmarked | 17 | 0.588 | 0.824 | 0.882 | - | - |
-| v1 | all | 42 | 0.595 | 0.810 | 0.786 | - | - |
-| bm25 | marked | 25 | 0.680 | 0.920 | 0.000 | - | - |
-| bm25 | unmarked | 17 | 0.471 | 0.882 | 0.941 | - | - |
-| bm25 | all | 42 | 0.595 | 0.905 | 0.381 | - | - |
-| dense | marked | 25 | 0.640 | 0.920 | 0.000 | - | - |
-| dense | unmarked | 17 | 0.647 | 0.941 | 0.941 | - | - |
-| dense | all | 42 | 0.643 | 0.929 | 0.381 | - | - |
-| hybrid | marked | 25 | 0.800 | 0.960 | 0.000 | - | - |
-| hybrid | unmarked | 17 | 0.529 | 0.941 | 0.882 | - | - |
-| hybrid | all | 42 | 0.690 | 0.952 | 0.357 | - | - |
-| hybrid+rerank | marked | 25 | 0.840 | 0.960 | 0.000 | - | - |
-| hybrid+rerank | unmarked | 17 | 0.412 | 0.941 | 1.000 | - | - |
-| hybrid+rerank | all | 42 | 0.667 | 0.952 | 0.405 | - | - |
-| v3-lexical | marked | 25 | 0.680 | 0.920 | 0.000 | 0.000 | 0.000 |
-| v3-lexical | unmarked | 17 | 0.706 | 0.882 | 0.471 | 0.471 | 0.000 |
-| v3-lexical | all | 42 | 0.690 | 0.905 | 0.190 | 0.190 | 0.000 |
-| v3-lexical+also | marked | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-lexical+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-lexical+also | all | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-hybrid | marked | 25 | 0.920 | 1.000 | 0.000 | 0.000 | 0.000 |
-| v3-hybrid | unmarked | 17 | 0.647 | 0.941 | 0.412 | 0.471 | 0.000 |
-| v3-hybrid | all | 42 | 0.810 | 0.976 | 0.167 | 0.190 | 0.000 |
-| v3-hybrid+also | marked | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-hybrid+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-hybrid+also | all | n/a | n/a | n/a | n/a | n/a | n/a |
-| v3-hybrid+rerank | marked | 25 | 0.920 | 1.000 | 0.000 | 0.000 | 0.000 |
-| v3-hybrid+rerank | unmarked | 17 | 0.706 | 0.941 | 0.471 | 0.471 | 0.000 |
-| v3-hybrid+rerank | all | 42 | 0.833 | 0.976 | 0.190 | 0.190 | 0.000 |
+| System | Group | Queries | Current at 1 | Current in top 5 | Stale in top 5 | Stale shown as outdated | Stale in top 5 without a note | Current wrongly folded |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v1 | marked | 25 | 0.600 | 0.800 | 0.720 | - | - | - |
+| v1 | unmarked | 17 | 0.588 | 0.824 | 0.882 | - | - | - |
+| v1 | all | 42 | 0.595 | 0.810 | 0.786 | - | - | - |
+| bm25 | marked | 25 | 0.680 | 0.920 | 0.000 | - | - | - |
+| bm25 | unmarked | 17 | 0.471 | 0.882 | 0.941 | - | - | - |
+| bm25 | all | 42 | 0.595 | 0.905 | 0.381 | - | - | - |
+| dense | marked | 25 | 0.640 | 0.920 | 0.000 | - | - | - |
+| dense | unmarked | 17 | 0.647 | 0.941 | 0.941 | - | - | - |
+| dense | all | 42 | 0.643 | 0.929 | 0.381 | - | - | - |
+| hybrid | marked | 25 | 0.800 | 0.960 | 0.000 | - | - | - |
+| hybrid | unmarked | 17 | 0.529 | 0.941 | 0.882 | - | - | - |
+| hybrid | all | 42 | 0.690 | 0.952 | 0.357 | - | - | - |
+| hybrid+rerank | marked | 25 | 0.840 | 0.960 | 0.000 | - | - | - |
+| hybrid+rerank | unmarked | 17 | 0.412 | 0.941 | 1.000 | - | - | - |
+| hybrid+rerank | all | 42 | 0.667 | 0.952 | 0.405 | - | - | - |
+| v3-lexical | marked | 25 | 0.680 | 0.920 | 0.000 | 0.000 | 0.000 | 0.000 |
+| v3-lexical | unmarked | 17 | 0.588 | 0.882 | 0.765 | 0.176 | 0.706 | 0.000 |
+| v3-lexical | all | 42 | 0.643 | 0.905 | 0.310 | 0.071 | 0.286 | 0.000 |
+| v3-lexical+also | marked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-lexical+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-lexical+also | all | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-hybrid | marked | 25 | 0.920 | 1.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| v3-hybrid | unmarked | 17 | 0.471 | 0.941 | 0.706 | 0.176 | 0.647 | 0.000 |
+| v3-hybrid | all | 42 | 0.738 | 0.976 | 0.286 | 0.071 | 0.262 | 0.000 |
+| v3-hybrid+also | marked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-hybrid+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-hybrid+also | all | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| v3-hybrid+rerank | marked | 25 | 0.920 | 1.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| v3-hybrid+rerank | unmarked | 17 | 0.529 | 0.941 | 0.765 | 0.176 | 0.706 | 0.000 |
+| v3-hybrid+rerank | all | 42 | 0.762 | 0.976 | 0.310 | 0.071 | 0.286 | 0.000 |
 
 v3-lexical+also: the stale queries have no other phrasings.
 
@@ -259,17 +259,21 @@ v3-hybrid+also: the stale queries have no other phrasings.
 
 ## Suite 5: unmarked update check
 
-Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order). Written by the author of the check: the first 130 before the code, 28 more with words of change ("now", "raised to") after a unit test showed such lines were missing, and 73 more after a review showed that facts that add up were missing.
+Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change ("now", "raised to") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, and 42 after the check got its two grades. "New value" folds the older line in search; "to check" leaves both lines in place and lets the calling agent judge.
 
-| Split | Updates | Caught | Lookalikes | Wrongly flagged | Precision | Recall |
-| --- | --- | --- | --- | --- | --- | --- |
-| dev | 27 | 24 | 52 | 0 | 1.000 | 0.889 |
-| test | 53 | 42 | 99 | 4 | 0.913 | 0.792 |
+| Split | Updates | New value | To check | Missed | Lookalikes | Wrongly new value | To check | Precision | Recall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| dev | 34 | 22 | 6 | 6 | 69 | 0 | 7 | 1.000 | 0.647 |
+| test | 66 | 30 | 23 | 13 | 144 | 0 | 25 | 1.000 | 0.455 |
 
-Whole corpus: 21 of 430 current lines flagged as possibly outdated, 19 of them in the gold labels. The other 2 need a person to judge (docs/retrieval-v3.md):
+Whole corpus: 11 of 430 current lines flagged as possibly outdated, 11 of them in the gold labels. The other 0 need a person to judge (docs/retrieval-v3.md):
 
-- people/hana-sato.md#La06c76f7 under areas/hiring.md#Lab599f4a
-- areas/hiring.md#Lae475d61 under people/lena-fischer.md#L222cb218
+Lines that name a newer one to compare with: 4.
+
+- areas/finance.md#Lc4fe76ba with areas/fundraising.md#L77fda7b6
+- people/hana-sato.md#La06c76f7 with areas/hiring.md#Lab599f4a
+- people/sam-okafor.md#Lad5345df with people/sam-okafor.md#L610f9a99
+- topics/brand-voice.md#Lc88c9507 with topics/brand-voice.md#Lda24d32b
 
 ## Suite 3: privacy filter and injection hygiene
 

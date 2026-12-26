@@ -93,7 +93,7 @@ const SINGLE =
  * these fold: a list of events can never be complete, and an event with another number is another event.
  */
 const STATE =
-  /\b(?:is|are|will be|costs?|(?:has|have)(?= (?:now |up to |about |an? )?(?:[£$€]?\d|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))|holds?|keeps?|takes?|lasts?|expires?|gets?|goes|starts?|ends?|opens?|closes?|must|needs?|requires?|includes?|covers?|allows?|offers?|charges?|pays|earns|weighs|measures|works?|turns? (?:on|off)|reached)\b/i;
+  /\b(?:is|are|will be|costs?|(?:has|have)(?= (?:now |up to |about |an? )?(?:[£$€]?\d|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))|holds?|keeps?|takes?|lasts?|expires?|gets?|go(?:es)?|starts?|ends?|opens?|closes?|must|needs?|requires?|includes?|covers?|allows?|offers?|charges?|pays?|earns?|weighs?|measures?|works?|turns? (?:on|off)|reached)\b/i;
 /** "One of the lamps costs 20 pounds": the next line may be about another lamp. */
 const ANY_ONE = /^(?:an?|one|some|another) /i;
 /** Words FILLER or the tokeniser drops that still tell two facts apart: "at least" and "at most", "his" and "her". */
