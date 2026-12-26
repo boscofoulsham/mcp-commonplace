@@ -13,9 +13,15 @@ const MARGIN = 0.3;
 export function placeFact(s: Statement, key: string | undefined, view: MemoryView): Placement {
   const lead = s.items[0];
   if (lead?.t === USER) {
-    return PREFERENCE.test(s.text)
-      ? { path: "preferences.md", why: "it is how the user likes things done" }
-      : { path: "profile.md", why: "it is about the user" };
+    const [own, why] = PREFERENCE.test(s.text) ? ["preferences.md", "it is how the user likes things done"] : ["profile.md", "it is about the user"];
+    if (!lead.loose) return { path: own, why };
+    // "The user shops at Tideglow", "The user invites for Snoozly expire": a person or a thing, and the words do not say which.
+    // Facts about the person start with "The user", so without "the" a file the line names comes first.
+    const the = /^\P{L}*the\b/iu.test(s.text);
+    const named = new Set(s.items.flatMap((i) => (i.file ? [i.file] : [])));
+    const files = view.heads.map((h) => h.path).filter((p) => named.has(`@${entityOf(p)}`));
+    if (the && files.length === 0) return { path: own, why };
+    if (the || files.length === 0) return { path: null, why: "it may be about the user or about what a product has for its users", options: [...files.slice(0, 2), own] };
   }
 
   if (key) {

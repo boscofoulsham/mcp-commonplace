@@ -6,6 +6,7 @@ import { parseFactLine } from "../format.ts";
 import { MemoryError, type Snapshot } from "../types.ts";
 import { Draft } from "./lines.ts";
 import { fileRecord, type Change, type FileRecord, type SaveRecord, SAVE_SCHEMA_ID } from "./record.ts";
+import { logEntries, tidyLogPath } from "./tidy.ts";
 import { MemoryView, type StoredLine } from "./view.ts";
 
 export interface TouchedLine {
@@ -21,10 +22,11 @@ const describe = (path: string, raw: string, line: number | null, why: string): 
   return { path, line, id: f?.id ?? null, text: f?.text ?? raw, why };
 };
 
+const listed = (touched: TouchedLine[]): string => touched.slice(0, 5).map((t) => `${t.path}${t.id ? ` ${t.id}` : ""}: ${t.why}`).join("; ");
+
 function refuse(saveId: string, touched: TouchedLine[]): never {
-  const list = touched.slice(0, 5).map((t) => `${t.path}${t.id ? ` ${t.id}` : ""}: ${t.why}`).join("; ");
-  throw new MemoryError("VERSION_CONFLICT", `${saveId} was not undone, because later edits touched the same lines: ${list}.`, {
-    hint: "Nothing was changed. Read those files with memory_read and fix the lines by hand with memory_supersede or memory_str_replace.",
+  throw new MemoryError("VERSION_CONFLICT", `${saveId} was not undone, because later edits touched the same lines: ${listed(touched)}.`, {
+    hint: "Nothing was changed. If a later save changed them, undo that one first. Otherwise read those files with memory_read and fix the lines by hand with memory_supersede or memory_str_replace.",
     details: { save_id: saveId, lines: touched.slice(0, 50) },
   });
 }
@@ -54,7 +56,39 @@ function dangling(files: ReadonlyMap<string, string>, today: string): StoredLine
   return lines.filter((l) => l.fact.supersededBy && !leads(l));
 }
 
-export async function planUndo(target: SaveRecord, snap: Snapshot, id: string, who: { ts: string; client: string; user: string }): Promise<Change> {
+/** The tidies that folded these lines, newest first, from the tidy logs of the months in which the lines were closed. */
+async function foldedBy(lines: StoredLine[], read: (path: string) => Promise<string | undefined>): Promise<string[]> {
+  const logs = [...new Set(lines.flatMap((l) => (l.fact.until ? [tidyLogPath(new Date(`${l.fact.until}T00:00:00Z`))] : [])))].sort().reverse().slice(0, 3);
+  const ids: string[] = [];
+  for (const path of logs) {
+    const entries = logEntries(await read(path).catch(() => undefined)).reverse();
+    for (const l of lines) {
+      const by = entries.find((e) => e.save_id && e.folded.some((f) => f.path === l.path && f.id === l.fact.id && f.into.id === l.fact.supersededBy))?.save_id;
+      if (by && !ids.includes(by)) ids.push(by);
+    }
+  }
+  return ids.sort((a, b) => (a.slice(0, 13) < b.slice(0, 13) ? 1 : -1));
+}
+
+function refuseStranding(saveId: string, lines: StoredLine[], first: string[]): never {
+  const touched = lines.map((l) => describe(l.path, l.fact.raw, l.fact.line, `it was closed in favour of ${l.fact.supersededBy}, and this undo would leave no current line in its place`));
+  const them = first.slice(0, 5).map((id) => `memory_undo with save_id "${id}"`).join(", then ");
+  throw new MemoryError("VERSION_CONFLICT", `${saveId} was not undone, because a later change closed other lines in favour of the ones it wrote: ${listed(touched)}.`, {
+    hint: them
+      ? `Nothing was changed. The nightly tidy folded those lines. Undo that first: call ${them}. Then undo ${saveId}.`
+      : `Nothing was changed. Undo the later change first (the last commit to that file in the memory repository names its save_id), then undo ${saveId}.`,
+    details: { save_id: saveId, lines: touched.slice(0, 50), ...(first.length > 0 ? { undo_first: first } : {}) },
+  });
+}
+
+/** `read` gets a log file of the memory repository; it is only used to say which later change is in the way. */
+export async function planUndo(
+  target: SaveRecord,
+  snap: Snapshot,
+  id: string,
+  who: { ts: string; client: string; user: string },
+  read: (path: string) => Promise<string | undefined>,
+): Promise<Change> {
   const contents = new Map(snap.files.map((f) => [f.path, f.content]));
   const touched: TouchedLine[] = [];
   const files: FileRecord[] = [];
@@ -115,7 +149,7 @@ export async function planUndo(target: SaveRecord, snap: Snapshot, id: string, w
     const key = (l: StoredLine): string => `${l.path}\n${l.fact.raw}`;
     const had = new Set(dangling(contents, today).map(key));
     const broken = left.filter((l) => !had.has(key(l)));
-    if (broken.length > 0) refuse(target.id, broken.map((l) => describe(l.path, l.fact.raw, l.fact.line, `it was closed in favour of ${l.fact.supersededBy}, and this undo would leave no current line in its place`)));
+    if (broken.length > 0) refuseStranding(target.id, broken, await foldedBy(broken, read));
   }
 
   return {

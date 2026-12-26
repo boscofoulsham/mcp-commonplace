@@ -213,7 +213,7 @@ const memoryUndo = defineTool({
           details: { save_id: targetId, undone_by: target.undone_by },
         });
       }
-      const change = await planUndo(target, snap, id, { ts: now.toISOString(), client: ctx.actor.client, user: ctx.actor.user });
+      const change = await planUndo(target, snap, id, { ts: now.toISOString(), client: ctx.actor.client, user: ctx.actor.user }, async (p) => (await ctx.store.get(p))?.content);
       // Mark the record as undone; undoing an undo also makes the first change undoable again.
       const logs = [{ path, content: `${JSON.stringify({ ...target, undone_by: id }, null, 1)}\n` }];
       if (target.undoes) {

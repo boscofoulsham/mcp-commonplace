@@ -53,6 +53,24 @@ const ASK: Array<[string, string]> = [
   ["Sam Okoro is head of support.", "Priya Example is head of support."],
   ["Snoozly launched on 14 April 2027.", "Snoozly launches on 3 March 2027."],
   ["Snoozly costs 4 pounds a month for students.", "Snoozly costs 4 pounds a month."],
+  // The changed part is the last one.
+  ["Snoozly's database is MySQL.", "Snoozly's database is Postgres."],
+  ["Snoozly's database is MySQL 8.", "Snoozly's database is Postgres 15."],
+  ["The Snoozly database is MySQL.", "The Snoozly database is Postgres."],
+  ["Snoozly's brand colour is green.", "Snoozly's brand colour is blue."],
+  ["Snoozly's deployment target is Fly.", "Snoozly's deployment target is AWS."],
+  ["Snoozly's release branch is stable.", "Snoozly's release branch is main."],
+  ["Snoozly's main competitor is a new firm called Dreamwell.", "Snoozly's main competitor is Tideglow."],
+  ["Snoozly's opening hours are nine to five.", "Snoozly's opening hours are flexible."],
+  ["Snoozly's CEO is a former banker called Lee Marsh.", "Snoozly's CEO is Dana Wray."],
+  ["The Snoozly API is rate limited.", "The Snoozly API is open to all."],
+  ["The user's phone is an iPhone.", "The user's phone is a Pixel."],
+  ["The user prefers spaces.", "The user prefers tabs."],
+  // One job, two holders, also when both lines name the company.
+  ["Dana Wray is head of support at Snoozly.", "Priya Example is head of support at Snoozly."],
+  ["Dana Wray is the head of support at Snoozly.", "Priya Example is the head of support at Snoozly."],
+  ["Dana Wray leads support at Snoozly.", "Priya Example leads support at Snoozly."],
+  ["Snoozly's head of support is Dana Wray.", "Priya Example is head of support at Snoozly."],
 ];
 
 const NONE: Array<[string, string]> = [
@@ -61,6 +79,12 @@ const NONE: Array<[string, string]> = [
   ["Snoozly has 12 retail partners.", "Snoozly has 40 beta testers."],
   ["Snoozly's office is in Leeds.", "Snoozly launches on 3 March 2027."],
   ["The user likes coffee.", "The user likes tea."],
+  ["Dana Wray is Welsh.", "Dana Wray is a designer."],
+  ["Snoozly is profitable.", "Snoozly is a sleep app."],
+  ["Snoozly's party is in Leeds.", "Snoozly's party is on 3 March 2027."],
+  ["The user prefers British English.", "The user prefers morning meetings."],
+  ["Dana Wray leads design at Snoozly.", "Priya Example leads support at Snoozly."],
+  ["Dana Wray works at Snoozly.", "Priya Example works at Snoozly."],
 ];
 
 /** Pairs that share almost everything and are neither a repeat nor the same with detail. */

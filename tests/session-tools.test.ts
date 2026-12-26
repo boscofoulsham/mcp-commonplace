@@ -315,9 +315,32 @@ describe("memory_save_session", () => {
     ["The user left Globex in 2024.", "profile.md"],
     ["The user doesn't eat fish.", "profile.md"],
     ["User prefers tabs.", "preferences.md"],
+    // Nouns and verbs that are in no list.
+    ["User passwords in Snoozly are hashed with argon2.", "areas/snoozly.md"],
+    ["User devices are paired with Snoozly over Bluetooth.", "areas/snoozly.md"],
+    ["User invites in Snoozly expire after 7 days.", "areas/snoozly.md"],
+    ["User locations in Snoozly are never stored.", "areas/snoozly.md"],
+    ["User wallets on Snoozly hold credits.", "areas/snoozly.md"],
+    ["User uploaded photos in Snoozly are scanned.", "areas/snoozly.md"],
+    ["The user avatars in Snoozly are stored in R2.", "areas/snoozly.md"],
+    ["The user badges are drawn by Tideglow.", "areas/tideglow.md"],
+    ["The user works at Tideglow.", "profile.md"],
+    ["The user runs Tideglow.", "profile.md"],
+    ["The user mentors the Tideglow team.", "profile.md"],
+    ["The user sketches ideas on paper.", "profile.md"],
+    ["The user sold Tideglow in 2024.", "profile.md"],
   ])("tells the user from a product's users: %s -> %s", async (text, path) => {
     const t = await setup({ ...SEED, "areas/tideglow.md": head("Tideglow", "A partner of Snoozly") });
     expect((await t.save([text])).results[0]).toMatchObject({ action: "added", path });
+  });
+
+  it.each([
+    ["The user invites for Snoozly expire after 7 days.", ["areas/snoozly.md", "profile.md"]],
+    ["The user shops at Tideglow.", ["areas/tideglow.md", "profile.md"]],
+    ["User sketches ideas on paper.", ["profile.md"]],
+  ])("asks which file when it cannot tell: %s", async (text, paths) => {
+    const t = await setup({ ...SEED, "areas/tideglow.md": head("Tideglow", "A partner of Snoozly") });
+    expect((await t.save([text])).results[0]).toMatchObject({ action: "needs_decision", paths });
   });
 
   it("does not put a fact in the file of someone else it was compared with", async () => {
@@ -510,6 +533,7 @@ describe("memory_undo", () => {
     expect(err.code).toBe("VERSION_CONFLICT");
     expect((err.details as { lines: Array<{ path: string }> }).lines.map((l) => l.path)).toEqual(Object.keys(files).slice(0, copies));
     expect(await t.all()).toEqual(before);
+    expect(err.hint).toContain(`memory_undo with save_id "${tidy.save_id}"`);
     // The newer change first, and then it works.
     await t.undo(tidy.save_id);
     expect(await t.all()).toEqual(appended);

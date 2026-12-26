@@ -25,7 +25,7 @@ const LEFT_BEHIND = /\b(?:left|leaves|leaving|no longer|moved (?:from|to)|moves 
 
 /** The job a line names, e.g. "head of growth" or "cto". */
 function roleOf(text: string): string | undefined {
-  return /\b(?:(?:head|director|vp) of \p{L}+(?: \p{L}+)?(?=\s+(?:at|for|and|on|since|from|in)\b|[.,;]|$)|c[a-z]o(?![\p{L}])|managing director)/iu.exec(text)?.[0].toLowerCase();
+  return /\b(?:(?:head|director|vp) of \p{L}+(?: \p{L}+)?(?=\s+(?:at|for|and|on|since|from|in|is)\b|[.,;]|$)|c[a-z]o(?![\p{L}])|managing director)/iu.exec(text)?.[0].toLowerCase();
 }
 
 /** "a month" and "a year" are units: a price in the other one is still a price of the same thing. */
@@ -176,13 +176,15 @@ export function compareStatements(fresh: Statement, stored: Statement): Relation
       const changed = LEFT_BEHIND.test(fresh.text) && words(fresh).some((i) => i.name && !i.file && b.some((j) => j.t === i.t));
       if (changed || (wordsOverlap.shared >= 3 && wordsOverlap.jaccard >= 0.4)) return { kind: "ask", why: "it may be the same thing under another name", score: Math.max(wordsOverlap.jaccard, 0.4) };
     }
+  }
+  if (subject === "no") {
+    // One job, two holders, whether or not both lines also name the company.
     const [r, q] = [roleOf(fresh.text), roleOf(stored.text)];
     if (r && r === q && !fresh.negated && !stored.negated && !stored.past) return { kind: "ask", why: "someone else is recorded in the same role", score: 0.6 };
-    // "Sam is head of design" and "Priya is head of design": one job, two holders.
     if (different.length === 0 && onlyA.length > 0 && onlyB.length > 0 && isHead(onlyA) && isHead(onlyB) && pairs.length > 0 && ROLE.test(fresh.text) && ROLE.test(stored.text)) {
       return { kind: "ask", why: "someone else is recorded in the same role", score: 0.6 };
     }
-    return NONE;
+    if (!namesShared) return NONE;
   }
   const about = (s: Statement): Set<string> => setOf(words(s).filter((i) => !i.name && !PERIOD.has(i.t)).map((i) => ({ ...i, t: alike(i.t) })));
   const attribute = overlap(about(fresh), about(stored));
@@ -190,6 +192,7 @@ export function compareStatements(fresh: Statement, stored: Statement): Relation
   if (!mood && wordsOverlap.jaccard >= 0.5 && attribute.shared > 0) {
     return { kind: "ask", why: fresh.negated !== stored.negated ? "one says it is so and the other that it is not" : "one is about now and the other about the past", score };
   }
+  if (subject !== "no" && otherAnswer(fresh, stored)) return { kind: "ask", why: "a different answer to the same thing", score: Math.max(score, 0.5) };
   if (different.length > 0 && attribute.shared > 0 && attribute.jaccard >= 0.5) {
     return { kind: "ask", why: "the same thing with a different value", score };
   }
@@ -224,6 +227,23 @@ export function compareStatements(fresh: Statement, stored: Statement): Relation
   }
   if (different.length === 0 && wordsOverlap.jaccard >= 0.7) return { kind: "ask", why: "it may say the same thing in other words", score };
   return NONE;
+}
+
+/** "Snoozly's database is Postgres" and "Snoozly's database is MySQL": the same words up to the answer, however long that is. */
+function otherAnswer(fresh: Statement, stored: Statement): boolean {
+  const [a, b] = [fresh.items, stored.items];
+  let k = 0;
+  while (k < a.length && k < b.length && a[k]!.t === b[k]!.t && (!a[k]!.value || compareValues(a[k]!.value!, b[k]!.value!) !== "different")) k++;
+  const [x, y] = [a[k], b[k]];
+  if (!x || !y) return false;
+  const before = (s: Statement, at: Item): string => s.text.slice(s.items[k - 1]?.end ?? 0, at.start);
+  const both = (re: RegExp): boolean => re.test(before(fresh, x)) && re.test(before(stored, y));
+  // "The user prefers tabs" and "The user prefers spaces". Longer preferences are mostly about different things.
+  if (k === 2 && a.length === 3 && b.length === 3 && /\bprefers?$/i.test(fresh.text.slice(0, a[1]!.end)) && /\bprefers?$/i.test(stored.text.slice(0, b[1]!.end))) return true;
+  // An attribute has to be named: "Dana Wray is Welsh" and "Dana Wray is a designer" are two facts. So are when and where.
+  const when = (i: Item): boolean => ["date", "weekday", "time"].includes(i.value?.type ?? "");
+  const attribute = (i: Item): boolean => !i.value && (!i.name || /^\p{Lu}{2,}$/u.test(fresh.text.slice(i.start, i.end)) || /['\u2019]s\s+$/.test(fresh.text.slice(0, i.start)));
+  return k >= 2 && a.slice(1, k).some(attribute) && when(x) === when(y) && both(/\b(?:is|are|was|were)\b/i);
 }
 
 /** Direction words that differ inside the shared part; a longer ending may bring its own ("... to Sam"). */

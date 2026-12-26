@@ -23,7 +23,7 @@ export interface Item {
   value?: Value;
   /** Written with a capital, or a known name. */
   name: boolean;
-  /** Matched only by a first name, so it may be someone else. */
+  /** Matched only by a first name, or "user" that may be a product's users: it may be someone else. */
   loose?: boolean;
   /** For a known name: the file it belongs to. */
   file?: string;
@@ -167,30 +167,39 @@ export function roughKeys(text: string): string[] {
 const USER_WORDS = new Set(["i", "me", "my", "mine", "myself"]);
 export const USER = "@user";
 
-/** What can follow "the user" as a verb or adverb and does not end in -s, -ed or -ly. */
-const AFTER_USER = new Set(
-  ("am can cannot could did do had may might must shall should will won would and or who whose also always never often only now just still no not once almost " +
-    "became began bought broke brought built came chose cut did drew drove fell felt flew found gave got grew heard held hurt kept knew learnt left lost made met paid put quit ran read rode said sat saw sent set shut slept sold spent spoke spun stood swore taught thought told took understood went won wore wrote").split(" "),
+/** What makes "user" a person and not a label on a thing. A short list on purpose: what is not in it is looked at more closely, or asked about. */
+const USER_DOES = new Set(
+  ("is was has had am can cannot could did does do may might must shall should will won would and or who whose " +
+    "always never often only now just still no not once almost also usually rarely mostly normally generally regularly really currently recently " +
+    "prefers wants likes dislikes loves hates works lives uses runs owns speaks thinks believes knows lets expects avoids " +
+    "asked moved joined founded worked lived wanted agreed decided " +
+    "became began bought broke brought built came chose drew drove fell felt flew found gave got grew heard held hurt kept knew learnt left lost made met paid quit ran read rode said sat saw sent shut slept sold spent spoke stood swore taught thought told took understood went wore wrote").split(" "),
 );
-/** Things a product has for its users; "user accounts" is never the owner doing something. */
-const USER_NOUNS = /^(?:accounts|analytics|bas(?:es|is)|ids|journeys|flows|guides|manuals|metrics|names|numbers|permissions|personas|preferences|profiles|roles|sessions|settings|stories|access|status|process|success|data|feed|need)$/;
-/** Nouns that are verbs too: "user interviews start in May", but "the user interviews candidates". */
-const EITHER = /^(?:interviews|tests|needs|reports|reviews|requests|groups|comments|votes|visits|logins|trials|surveys|searches|complaints|uploads|messages|posts|limits|controls|types)$/;
-const AS_NOUN = /^\s+(?:for|in|at|of|on|from|by|with|are|were|is|was|have|had|will|must|should|can|start|end|run|take|show|say|suggest|happen|cost|need)\b/i;
+/** After "user" and a word in -s: the word is a thing ("avatars are", "reviews were"). */
+const IS_THING = /^\s+(?:are|were|is|was|have|has|had|will|must|should|can|may|do|does|start|end|run|take|show|say|suggest|happen|cost|expire)\b/i;
+/** After "user", a word in -s and a preposition, what those things do: "avatars in Snoozly are stored". */
+const THINGS_IN = /^\s+(?:for|in|at|of|on|from|by|with)\b.*\s(?:are|were|is|was|have|had|will|must|should|can)\b/i;
+/** After "user" and a word in -s or -ed: what the person does it to ("reviews the invoices", "speaks Welsh"). */
+const DOES_TO = /^\s+(?:(?:the|an?|his|her|their|my|its|our|that|every|all|both)\b|\p{Lu})/u;
 
-/** Whether "user" at this place is the person whose memory this is, and not a product's users ("user accounts", "the user guide"). */
-function isOwner(text: string, start: number, end: number, first: boolean): boolean {
-  if (!first && !/\bthe\s+$/i.test(text.slice(0, start))) return false;
+/**
+ * Whether "user" at this place is the person whose memory this is, and not a label on a product's things ("user accounts",
+ * "the user guide"). There is no list of such things, so when the words around it do not settle it, the answer is "maybe".
+ */
+function isOwner(text: string, start: number, end: number, first: boolean): "yes" | "maybe" | "no" {
+  const the = /\bthe\s+$/i.test(text.slice(0, start));
+  if (!first && !the) return "no";
   const rest = text.slice(end);
-  if (/^[-\u2010\u2011/]\p{L}/u.test(rest)) return false;
+  if (/^[-\u2010\u2011/]\p{L}/u.test(rest)) return "no";
   const next = /^\s+(\p{L}+)/u.exec(rest);
-  if (!next) return true;
+  if (!next) return "yes";
   const w = next[1]!.toLowerCase();
-  if (USER_NOUNS.test(w)) return false;
-  if (/^['\u2019]t\b/.test(rest.slice(next[0].length))) return true;
-  if (EITHER.test(w)) return !AS_NOUN.test(rest.slice(next[0].length));
-  // A verb after "the user" ends in -s or -ed or is one of a few: "the user interface" is a thing.
-  return /(?:[^s]s|ed|ly)$/.test(w) || AFTER_USER.has(w);
+  const after = rest.slice(next[0].length);
+  if (/^['\u2019]t\b/.test(after)) return "yes";
+  if (USER_DOES.has(w)) return IS_THING.test(after) && /s$/.test(w) && !/^(?:is|was|has)$/.test(w) ? "no" : "yes";
+  // A verb after "the user" ends in -s or -ed: "the user interface" is a thing.
+  if (!/(?:[^s]s|[^e]ed)$/.test(w) || IS_THING.test(after) || THINGS_IN.test(after)) return "no";
+  return the && (DOES_TO.test(after) || /^reports\s+to\b/.test(rest.trim())) ? "yes" : "maybe";
 }
 
 export function readStatement(text: string, entities: EntityIndex = new Map()): Statement {
@@ -234,8 +243,9 @@ export function readStatement(text: string, entities: EntityIndex = new Map()): 
       i += hit.words.length - 1;
       continue;
     }
-    if (USER_WORDS.has(w.lower) || (w.lower === "user" && isOwner(text, w.start, w.end, w.first))) {
-      items.push({ t: USER, start: w.start, end: w.end, name: true });
+    const owner = USER_WORDS.has(w.lower) ? "yes" : w.lower === "user" ? isOwner(text, w.start, w.end, w.first) : "no";
+    if (owner !== "no") {
+      items.push(owner === "yes" ? { t: USER, start: w.start, end: w.end, name: true } : { t: USER, start: w.start, end: w.end, name: false, loose: true });
       continue;
     }
     if (STOP.has(w.lower) || FILLER.has(w.lower)) continue;

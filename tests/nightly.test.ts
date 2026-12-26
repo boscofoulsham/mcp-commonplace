@@ -76,6 +76,26 @@ describe("runTidy", () => {
     expect(closed.map((f) => f.text)).toEqual(["snoozly costs 4 pounds a month"]);
   });
 
+  it.each([
+    ["Snoozly launches on 3 March 2027.", "Snoozly launches on 5 May 2027."],
+    ["Snoozly is based in Leeds.", "Snoozly is based in York."],
+    ["Snoozly's CEO is Dana Wray.", "Snoozly's CEO is Lee Marsh."],
+    ["Snoozly's CEO is Dana Wray.", "Snoozly's CEO is a former banker called Lee Marsh."],
+    ["Snoozly uses Stripe for payments.", "Snoozly uses Paddle for payments."],
+    ["Snoozly supports Android.", "Snoozly no longer supports Android."],
+    ["Snoozly offers a free trial.", "Snoozly does not offer a free trial."],
+    ["Snoozly deploys on Fridays.", "Snoozly never deploys on Fridays."],
+    ["Snoozly's database is Postgres.", "Snoozly's database is MySQL."],
+    ["The user lives in Leeds.", "The user lives in York."],
+    ["Priya Example is head of support at Snoozly.", "Dana Wray is head of support at Snoozly."],
+  ])("lists a conflict in words, once: %s / %s", async (a, b) => {
+    const t = await setup({ "areas/snoozly.md": head("Snoozly") + line("stated", a, "2026-11-02") + line("stated", "Snoozly has a web app.", "2026-11-02") + line("stated", b, "2026-11-03") });
+    const out = await runTidy({ store: t.store, now: NIGHT });
+    if (out.status !== "done") throw new Error(out.why);
+    expect(out.plan.folded).toEqual([]);
+    expect(out.plan.decisions.map((d) => d.lines.map((l) => l.text).sort())).toEqual([[a, b].sort()]);
+  });
+
   it("does not list two lines again once an agent said both are true", async () => {
     const [a, b] = ["Snoozly has a plan at 4 pounds a month.", "Snoozly has a plan at 9 pounds a month."];
     const t = await setup({ "areas/snoozly.md": head("Snoozly") + line("stated", a, "2026-11-02") + line("stated", b, "2026-11-03") });
