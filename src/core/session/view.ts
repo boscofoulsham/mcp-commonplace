@@ -3,12 +3,13 @@
 import { isMemoryPath } from "../paths.ts";
 import { isLiveAt } from "../temporal.ts";
 import type { FactLine, StoredFile } from "../types.ts";
-import { Draft, factsOf, headOf, plainText } from "./lines.ts";
+import { bulletAt, Draft, factsOf, headOf, plainText, type Bullet } from "./lines.ts";
 import { FileNames } from "./place.ts";
 import { SimilarLines } from "./similar.ts";
 
-export interface StoredLine {
+export interface StoredLine extends Bullet {
   path: string;
+  /** The bullet's first line, as the parser reads it. */
   fact: FactLine;
   /** Current today, with no end date set. */
   open: boolean;
@@ -36,7 +37,7 @@ export class MemoryView {
   private readonly drafts = new Map<string, Draft>();
   private readonly lines = new Map<string, StoredLine[]>();
   private fileNames: FileNames | undefined;
-  private readonly plain = new WeakMap<FactLine, string>();
+  private readonly plain = new WeakMap<FactLine, string[]>();
   private readonly freshIds = new Set<string>();
 
   constructor(files: StoredFile[], today: string) {
@@ -45,11 +46,12 @@ export class MemoryView {
       if (!isMemoryPath(f.path)) continue;
       this.contents.set(f.path, f.content);
       this.heads.push({ path: f.path, ...headOf(f.content) });
-      this.load(f.path, factsOf(f.content));
+      this.load(f.path, f.content, factsOf(f.content));
     }
   }
 
-  private load(path: string, facts: FactLine[]): void {
+  private load(path: string, content: string, facts: FactLine[]): void {
+    const rows = content.replace(/\r\n/g, "\n").split("\n");
     const lines = facts.map((fact): StoredLine => {
       const history = fact.section?.trim().toLowerCase() === "history";
       const live = isLiveAt(fact, this.today) && !history;
@@ -57,6 +59,7 @@ export class MemoryView {
       return {
         path,
         fact,
+        ...bulletAt(rows, fact),
         open: live && !fact.until && !fact.supersededBy,
         closed: !live,
         ...(start && start > this.today && !history && !fact.supersededBy ? { starts: start } : {}),
@@ -76,10 +79,22 @@ export class MemoryView {
     return (this.fileNames ??= new FileNames(this.heads));
   }
 
-  /** The line's text for comparing whole texts. */
-  plainOf(fact: FactLine): string {
-    let p = this.plain.get(fact);
-    if (p === undefined) this.plain.set(fact, (p = plainText(fact.text)));
+  /** The line's sentence for comparing whole texts. */
+  plainOf(line: StoredLine): string {
+    return this.wordings(line)[0]!;
+  }
+
+  /** The line says this text (see plainText). Text without an indent below it may or may not be the end of the sentence, so both count. */
+  says(line: StoredLine, plain: string): boolean {
+    return this.wordings(line).includes(plain);
+  }
+
+  private wordings(line: StoredLine): string[] {
+    let p = this.plain.get(line.fact);
+    if (p === undefined) {
+      p = [plainText(line.sentence), ...(line.below ? [plainText(`${line.sentence} ${line.below}`)] : [])];
+      this.plain.set(line.fact, p);
+    }
     return p;
   }
 
@@ -131,7 +146,7 @@ export class MemoryView {
 
   reload(path: string): void {
     const d = this.drafts.get(path);
-    if (d) this.load(path, d.facts());
+    if (d) this.load(path, d.content, d.facts());
   }
 
   content(path: string): string | undefined {

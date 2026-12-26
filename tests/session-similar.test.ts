@@ -46,7 +46,7 @@ const VERBS = ["runs", "uses", "has", "plans", "reviews", "likes", "sells", "shi
 const OBJECTS = ["a weekly planning call", "blue packaging", "the onboarding flow", "an export to CSV", "three regional partners", "the Leeds office", "a referral scheme", "push notifications", "the returns desk", "a sleep diary", "gift cards", "the partner portal", "an annual survey", "warehouse space", "offline mode", "sound packs", "the design system", "marketing emails", "payment reminders", "support tickets", "data backups", "a beta group", "the server logs", "monthly reports", "a press kit", "customer interviews", "the brand colours", "product photos", "a family plan", "school discounts"];
 const TAILS = ["in York", "for new customers", "with the design team", "since 2025", "on Fridays", "at no extra cost", "for the mobile app", "with a small budget", "in the spring", "after each release"];
 
-const line = (path: string, text: string): StoredLine => ({ path, fact: { text } }) as StoredLine;
+const line = (path: string, text: string): StoredLine => ({ path, fact: { text }, sentence: text }) as StoredLine;
 
 function unrelated(count: number): StoredLine[] {
   let seed = 7;

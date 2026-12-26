@@ -22,7 +22,7 @@ export class SimilarLines {
 
   constructor(lines: Iterable<StoredLine>) {
     for (const line of lines) {
-      const words = wordsOf(line.fact.text);
+      const words = wordsOf(line.sentence);
       const at = this.entries.push({ line, words }) - 1;
       for (const w of words) {
         const list = this.postings.get(w);

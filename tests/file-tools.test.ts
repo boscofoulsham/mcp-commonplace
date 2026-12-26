@@ -544,6 +544,21 @@ describe("clean-up never touches bytes it cannot account for", () => {
     expect(out.data.orphans).toEqual([]);
   });
 
+  it("keeps bytes that only a note in a folder unknown to the server names, which the normal snapshot leaves out", async () => {
+    const env = await setup();
+    await store(env, pdfBytes(), PDF, "deck.pdf");
+    const key = `files/old-deck/${hex}`;
+    env.files.blobs.seed(key, pdfBytes("x"), PDF, old);
+    const full = env.store.snapshot.bind(env.store);
+    env.store.snapshot = async (opts) => {
+      const snap = await full(opts);
+      const files = opts?.includeEvals ? [...snap.files, { path: "archive/notes.md", content: `Kept at ${key}\n`, version: "v" }] : snap.files;
+      return { ...snap, files };
+    };
+    env.clock.advance(5 * 3600 * 1000);
+    expect((await call(env.ctx, "memory_clean_up_files", {})).data.orphans).toEqual([]);
+  });
+
   it("refuses to remove anything when the memory names no stored file at all", async () => {
     const env = await setup();
     env.files.blobs.seed(`files/deck/${hex}`, pdfBytes("x"), PDF, old);

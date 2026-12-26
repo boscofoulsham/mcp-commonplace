@@ -33,7 +33,10 @@ export interface LineView {
   path: string;
   id: string;
   line: number;
+  /** The whole bullet, with its wrapped lines and sub-items. */
   text: string;
+  /** Text without an indent directly below it: the end of its sentence, or a label for what follows. */
+  text_below?: string;
   tag: Provenance | null;
   at: string | null;
 }
@@ -44,6 +47,7 @@ export interface SimilarLine {
   path: string;
   line: number;
   text: string;
+  text_below?: string;
   date: string | null;
 }
 
@@ -86,6 +90,10 @@ const MAX_FILES = 5;
 /** The whole text of a message, not a fact. Exactly these, whatever their case and final punctuation; anything longer is kept. */
 const THROWAWAY = new Set(["ok", "okay", "yes", "no", "done", "thanks", "thank you", "hello", "hi"]);
 const SAME_CALL = "The line it would replace is another fact of this same call, so the two disagree. Send only the one that is true now.";
+const NO_TAG = "has no [stated], [observed] or [inferred] tag, so the server cannot close it";
+const addTag = (l: StoredLine): string => `Add the right tag at the start of its text with memory_str_replace in ${l.path}, then call again with replaces set to ${l.fact.id}.`;
+/** A bullet with many sub-items is cut here in a quote. A first line is never this long. */
+const MAX_QUOTE = LIMITS.maxLineChars;
 const HOW = 'Call again with only this fact and replaces set to the id of the line it updates, or replaces "none" to keep both.';
 
 const REFUSED: Record<PrivacyCategory, string> = {
@@ -102,10 +110,12 @@ export const lineKey = (l: { path: string; id: string }): string => `${l.path}#$
 export const pairKey = (a: { path: string; id: string }, b: { path: string; id: string }): string => [lineKey(a), lineKey(b)].sort().join(" | ");
 
 export function lineView(l: StoredLine): LineView {
-  return { path: l.path, id: l.fact.id, line: l.fact.line, text: l.fact.text, tag: l.fact.tag, at: l.fact.at ?? null };
+  return { path: l.path, id: l.fact.id, line: l.fact.line, ...quoted(l), tag: l.fact.tag, at: l.fact.at ?? null };
 }
 
-const similarView = (l: StoredLine): SimilarLine => ({ id: l.fact.id, path: l.path, line: l.fact.line, text: l.fact.text, date: l.fact.from ?? l.fact.at ?? null });
+const cut = (s: string): string => (s.length > MAX_QUOTE ? `${s.slice(0, MAX_QUOTE - 4)} ...` : s);
+const quoted = (l: StoredLine): { text: string; text_below?: string } => ({ text: cut(l.whole), ...(l.below ? { text_below: cut(l.below) } : {}) });
+const similarView = (l: StoredLine): SimilarLine => ({ id: l.fact.id, path: l.path, line: l.fact.line, ...quoted(l), date: l.fact.from ?? l.fact.at ?? null });
 
 /** Which privacy rule refuses the text, in words, or null. */
 export function refusal(text: string, path: string): string | null {
@@ -168,7 +178,7 @@ export function planFacts(facts: FactInput[], opts: PlanOptions): SessionPlan {
   const meta = { by: opts.client, at: view.today };
   const texts = new Set(facts.map((f) => clean(f, meta)).map((c) => ("text" in c ? plainText(c.text) : "")));
   // Facts of one call never close each other, also when the call is repeated and the first ones are stored by then.
-  for (const l of view.all()) if (l.open && texts.has(view.plainOf(l.fact))) view.protect(l);
+  for (const l of view.all()) if (l.open && [...texts].some((t) => view.says(l, t))) view.protect(l);
   const unplaced: Unplaced = new Map();
   const results = facts.map((f) => planFact(f, opts, unplaced));
   // A later fact can settle an earlier one: where it goes, or a key that came free. Plan again until a pass writes nothing,
@@ -207,6 +217,11 @@ export function planFacts(facts: FactInput[], opts: PlanOptions): SessionPlan {
     for (const l of [...index.closest(r.text, r.path, MAX_SIMILAR), ...keyed]) separate.add(pairKey(me, { path: l.path, id: l.fact.id }));
     for (const group of opts.listed ?? []) if (group.includes(lineKey(me))) for (const other of group) separate.add([lineKey(me), other].sort().join(" | "));
   });
+  // The last edits can have moved the lines quoted before them.
+  for (const r of results) for (const quote of [r.existing, ...(r.candidates ?? [])]) {
+    const now = quote && view.linesIn(quote.path).find((l) => l.fact.id === quote.id);
+    if (now) quote.line = now.fact.line;
+  }
   return { results, separate: [...separate].filter((p) => p.split(" | ")[0] !== p.split(" | ")[1]) };
 }
 
@@ -242,14 +257,15 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
   const separate = isSeparate(input);
   const send = (more: Partial<NextStep["send"]>): NextStep["send"] => ({ text, tag, ...(key ? { key } : {}), ...(path ? { path } : {}), ...more });
   const ref = (l: StoredLine): string => (view.withId(l.fact.id).length > 1 ? `${l.path}#${l.fact.id}` : l.fact.id);
-  const ask = (reason: string, lines: StoredLine[] = []): FactResult => {
+  /** `failed` is a line that replaces cannot close, so it is shown but not offered again. */
+  const ask = (reason: string, lines: StoredLine[] = [], failed?: StoredLine): FactResult => {
     const shown = lines.slice(0, 3);
     const next: NextStep[] = [
-      ...shown.filter((l) => l.open).map((l) =>
+      ...shown.filter((l) => l.open && l.fact.tag && l !== failed).map((l) =>
         // A conclusion never closes what was said or shown, so it needs the user's word first.
         overreach(tag, l)
-          ? { when: `the user confirmed it, and it takes the place of "${l.fact.text}"`, send: send({ replaces: ref(l), tag: "stated" }) }
-          : { when: `it takes the place of "${l.fact.text}"`, send: send({ replaces: ref(l) }) },
+          ? { when: `the user confirmed it, and it takes the place of "${oneLine(l)}"`, send: send({ replaces: ref(l), tag: "stated" }) }
+          : { when: `it takes the place of "${oneLine(l)}"`, send: send({ replaces: ref(l) }) },
       ),
       ...(lines.length > 0 ? [{ when: "it is a separate fact and both are true", send: send({ replaces: SEPARATE }) }] : []),
     ];
@@ -284,7 +300,7 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
    * only when this client wrote it today: the fact was saved a moment ago and is now sent again with replaces.
    */
   const sameThere = (l: StoredLine): boolean => {
-    if (view.plainOf(l.fact) !== plain) return false;
+    if (!view.says(l, plain)) return false;
     if (goes === undefined || l.path === goes) return true;
     if (otherProject(goes, l.path)) return false;
     return named || (path === undefined && l.fact.at === today && l.fact.by === client);
@@ -306,8 +322,9 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
   if (target) {
     if (!target.line) return ask(target.problem, target.also);
     if (target.line.fresh) return ask(SAME_CALL, [target.line]);
+    if (!target.line.fact.tag) return ask(`The line it would replace ${NO_TAG}. ${addTag(target.line)}`, [target.line]);
     if (overreach(tag, target.line)) return ask(`The line it would replace is [${target.line.fact.tag}] and this one is only [inferred]. If the user confirmed it, call again with the tag "stated".`, [target.line]);
-    return supersede(target.line, { text, tag, key, client, view }, "you named the line it replaces") ?? ask("That line could not be closed safely. Use memory_supersede or memory_str_replace on it.", [target.line]);
+    return supersede(target.line, { text, tag, key, client, view }, "you named the line it replaces") ?? ask("That line could not be closed safely. Use memory_supersede or memory_str_replace on it.", [target.line], target.line);
   }
 
   // 3. It is stored with a start date that has not come yet.
@@ -334,9 +351,10 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
     if (holders.length > 1) return ask(`Several current lines have the key ${key}. ${HOW}`, holders);
     const holder = holders[0];
     if (holder) {
+      if (holder.open && !holder.fresh && !holder.fact.tag) return ask(`${key} already has a current value, and that line ${NO_TAG}. ${addTag(holder)} Or call again with replaces "none" to keep both.`, [holder]);
       const block = blocked(holder, tag, place.path);
       if (block) return ask(`${key} already has a current value, and ${block}. ${HOW}`, [holder]);
-      return supersede(holder, { text, tag, key, client, view }, `it has the same key (${key})`) ?? ask(`${key} already has a current value that could not be closed safely. ${HOW}`, [holder]);
+      return supersede(holder, { text, tag, key, client, view }, `it has the same key (${key})`) ?? ask(`${key} already has a current value that could not be closed safely. Change it with memory_supersede or memory_str_replace, or call again with replaces "none" to keep both.`, [holder], holder);
     }
   }
 
@@ -352,12 +370,14 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
 
 const overreach = (tag: Provenance, line: StoredLine): boolean => tag === "inferred" && rank(line.fact.tag) > rank(tag);
 
+/** A whole bullet in one line, for a sentence that quotes it. */
+const oneLine = (l: StoredLine): string => cut(l.whole).replace(/\s+/g, " ");
+
 /** Why a line must not be closed without the agent saying so. */
 function blocked(line: StoredLine, tag: Provenance, path: string | null): string | undefined {
   const f = line.fact;
   if (line.fresh) return "it is another fact of this same call, so the two disagree";
   if (!line.open) return `it already has ${f.supersededBy ? "a planned change" : "an end date"}`;
-  if (!f.tag) return "the stored line has no [stated], [observed] or [inferred] tag";
   if (rank(tag) < rank(f.tag)) return `the stored line is [${f.tag}] and this one only [${tag}]`;
   if (path !== null && path !== line.path) return `it is in ${line.path}, not ${path}`;
   if (scanPrivacy(f.text, { path: line.path }).length > 0) return "the stored line was flagged by the safety filter";
@@ -374,7 +394,7 @@ interface Target {
 
 function findTarget(ref: string, path: string | undefined, view: MemoryView): Target {
   const m = /^(?:(.+\.md)#)?(?:id:)?(L[0-9a-z]{4,16}(?:-\d{1,4})?)$/.exec(ref);
-  const all = m ? view.withId(m[2]!).filter((l) => !m[1] || l.path === m[1]) : [...view.all()].filter((l) => view.plainOf(l.fact) === plainText(ref));
+  const all = m ? view.withId(m[2]!).filter((l) => !m[1] || l.path === m[1]) : withText(plainText(ref), view);
   // With a path, a line in that file is the one meant, also when it is closed by now: the same call again must not go on to another file.
   const here = all.filter((l) => l.path === path);
   const matches = here.length > 0 ? here : all;
@@ -388,6 +408,12 @@ function findTarget(ref: string, path: string | undefined, view: MemoryView): Ta
     return { done: true, problem: `The line named in replaces is no longer current${next ? "; the line shown took its place. Call again with its id if this fact replaces that" : '. Call again with replaces "none" to add this as a new fact'}.`, also: next ? [next] : [closed] };
   }
   return { problem: "No line has the id or text given in replaces. Use the id shown in similar or candidates, or by memory_search.", also: [] };
+}
+
+/** The lines with this text; else those whose first line it is, since an agent may have seen only that. */
+function withText(plain: string, view: MemoryView): StoredLine[] {
+  const whole = [...view.all()].filter((l) => view.says(l, plain) || (l.whole !== l.sentence && plainText(l.whole) === plain));
+  return whole.length > 0 ? whole : [...view.all()].filter((l) => l.more && plainText(l.fact.text) === plain);
 }
 
 /** The open line at the end of a chain of replacements. */
@@ -452,6 +478,7 @@ function replaceWithStored(old: StoredLine, keep: StoredLine, f: { text: string;
     existing: before,
     candidates: [before],
   });
+  if (!old.fact.tag) return problem(`${NO_TAG}. ${addTag(old)}`);
   if (rank(tag) < rank(old.fact.tag)) return problem(`is [${old.fact.tag}] and the stored one only [${tag}]. If the user confirmed it, call again with the tag "stated".`);
   if (!closeInto(old, keep, view)) return problem("could not be closed safely. Use memory_supersede or memory_str_replace if the old line is wrong.");
   const wanted = keep.fact.key ? undefined : (old.fact.key ?? f.key);
@@ -519,7 +546,8 @@ function supersede(old: StoredLine, f: NewFact, why: string): FactResult | null 
   if (!closed || Math.max(closed.length, line.length) > LIMITS.maxLineChars) return null;
   const undo = d.checkpoint();
   d.replace(old.fact.line, closed);
-  d.insertAfter(old.fact.line, line);
+  // After everything that belongs to the old bullet, or the new line would take its wrapped lines and sub-items over.
+  d.insertAfter(old.end, line);
   d.stamp(view.today, f.client);
   const facts = d.facts();
   const was = facts.find((x) => x.id === old.fact.id);

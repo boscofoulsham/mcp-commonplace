@@ -76,7 +76,9 @@ export interface Snapshot {
 
 export interface MemoryStore {
   /**
-   * Whole tree in one call (GitHub: one GraphQL request). Includes evals/ files only if includeEvals. With fresh, a
+   * The memory folders and root files in one call (GitHub: one GraphQL request). With includeEvals, the whole
+   * repository: evals/ grows without limit, so no ordinary tool asks for it. Without it a store may leave out folders
+   * the server does not know. With fresh, a
    * store that caches snapshots reads again; for multi-file writes, whose expectedHead must be the current one.
    */
   snapshot(opts?: { includeEvals?: boolean; fresh?: boolean }): Promise<Snapshot>;

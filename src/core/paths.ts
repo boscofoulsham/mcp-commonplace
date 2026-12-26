@@ -6,6 +6,8 @@ export type Section = "profile" | "preferences" | "areas" | "people" | "topics" 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_SEGMENTS = 4;
 const SECTION_DIRS = new Set(["areas", "people", "topics"]);
+/** The top-level folders that hold memory files, documents and file metadata. evals/ is the only other one the server uses. */
+export const MEMORY_ROOTS = ["areas", "people", "topics", "projects", "docs", "files"] as const;
 const ROOT_FILES = new Set(["profile.md", "preferences.md"]);
 const PROJECT_FILES = new Set(["profile.md", "preferences.md", "index.md", "overview.md"]);
 const EVAL_FILE = /^\d{4}-(0[1-9]|1[0-2])\.jsonl$/;

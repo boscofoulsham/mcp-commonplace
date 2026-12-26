@@ -525,8 +525,10 @@ export const memoryCleanUpFiles = defineTool({
     const files = filesOf(ctx);
     const dryRun = input.dry_run ?? true;
     // Every key written anywhere in the memory counts, not only those in metadata that parses: these bytes have no
-    // other copy, so a metadata file someone broke by hand must not cost them the file.
-    const referenced = new Set((await ctx.store.snapshot({ fresh: true })).files.flatMap((f) => f.content.match(KEY_IN_TEXT) ?? []));
+    // other copy, so a metadata file someone broke by hand must not cost them the file. That includes notes in
+    // folders the server does not know, which only the full snapshot has.
+    const everything = (await ctx.store.snapshot({ fresh: true, includeEvals: true })).files;
+    const referenced = new Set(everything.flatMap((f) => (f.path.startsWith("evals/") ? [] : (f.content.match(KEY_IN_TEXT) ?? []))));
     if (!dryRun && referenced.size === 0) {
       throw new MemoryError("FORBIDDEN", "No stored file is recorded in this memory, so nothing was removed.", {
         hint: "This is what a wrong MEMORY_REPO or MEMORY_BRANCH looks like. If the bucket really holds only abandoned uploads, the server owner can delete them in the Cloudflare dashboard.",

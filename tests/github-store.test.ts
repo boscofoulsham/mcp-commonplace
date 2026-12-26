@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MemoryError, type CommitInfo } from "../src/core/types.ts";
-import { GitHubStore, SNAPSHOT_QUERY, base64ToUtf8, utf8ToBase64 } from "../src/store/github.ts";
+import { FULL_SNAPSHOT_QUERY, GitHubStore, SNAPSHOT_QUERY, base64ToUtf8, utf8ToBase64 } from "../src/store/github.ts";
 import { gitBlobSha } from "../src/store/memory.ts";
+import { snapshotAnswer, type TreeNode } from "./snapshot-fake.ts";
 
 // Synthetic token: never a real credential. The fake echoes it back in error bodies to prove scrubbing.
 const TOKEN = "github_pat_SYNTHETIC0000000000000000000000_test";
@@ -34,13 +35,6 @@ interface WriteBody {
   committer?: unknown;
 }
 
-interface TreeNode {
-  name: string;
-  type: string;
-  mode: number;
-  object: { entries?: TreeNode[]; oid?: string; text?: string | null; byteSize?: number; isBinary?: boolean; isTruncated?: boolean };
-}
-
 function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 }
@@ -55,7 +49,11 @@ class FakeGitHub {
   /** Commit the write but answer 502 on the next write (simulates a lost response). */
   loseNextWriteResponse = false;
   headSha = "c0ffee0000000000000000000000000000000001";
-  graphqlOverride?: (vars: Record<string, string>) => Response;
+  graphqlOverride?: (vars: Record<string, string>, query: string) => Response;
+  /** Entries at the root besides the files, e.g. a submodule. */
+  extra: TreeNode[] = [];
+  /** Runs once between GitHub reading the head and reading the folders. */
+  between?: () => void;
   /** Files bigger than this are served like GitHub serves files over 1 MB. */
   largeThreshold = 1024 * 1024;
 
@@ -126,15 +124,21 @@ class FakeGitHub {
   }
 
   private graphql(body: { query: string; variables: Record<string, string> }): Response {
-    if (this.graphqlOverride) return this.graphqlOverride(body.variables);
+    if (this.graphqlOverride) return this.graphqlOverride(body.variables, body.query);
     const v = body.variables;
     if (v.owner !== "octo-org" || v.name !== "memory") {
       return json(200, { data: { repository: null }, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository" }] });
     }
-    // Build nested trees from the flat map, as GitHub returns them.
-    const root: TreeNode[] = [];
-    const branch = (v.qualifiedName ?? "").replace(/^refs\/heads\//, "");
-    if (v.expression !== `${branch}:`) return json(200, { data: { repository: { ref: null, object: null } } });
+    const [head, root] = [this.headSha, this.tree()];
+    const between = this.between;
+    delete this.between;
+    between?.();
+    return json(200, snapshotAnswer(body.query, v, head, root, this.tree()) ?? { errors: [{ message: "unknown query" }] }, { "x-ratelimit-remaining": "4999" });
+  }
+
+  /** Nested trees from the flat map, as GitHub returns them. */
+  private tree(): TreeNode[] {
+    const root: TreeNode[] = [...this.extra];
     for (const [path, file] of this.files) {
       const parts = path.split("/");
       let level = root;
@@ -144,7 +148,7 @@ class FakeGitHub {
           node = { name: dir, type: "tree", mode: 0o40000, object: { entries: [] } };
           level.push(node);
         }
-        level = node.object.entries ?? [];
+        level = node.object!.entries!;
       }
       level.push({
         name: parts.at(-1)!,
@@ -159,11 +163,7 @@ class FakeGitHub {
         },
       });
     }
-    return json(
-      200,
-      { data: { repository: { ref: { target: { oid: this.headSha } }, object: { entries: root } } } },
-      { "x-ratelimit-remaining": "4999" },
-    );
+    return root;
   }
 }
 
@@ -491,7 +491,7 @@ describe("GitHubStore.snapshot", () => {
   it("uses one GraphQL request with variables and flattens nested trees", async () => {
     const fake = await seeded();
     const { store } = makeStore(fake, { branch: "live" });
-    // The fake only resolves the tree when expression matches the branch.
+    // The fake only finds a folder when its expression matches the branch.
     const snap = await store.snapshot();
     expect(fake.requests).toHaveLength(1);
     const req = fake.requests[0]!;
@@ -503,11 +503,12 @@ describe("GitHubStore.snapshot", () => {
       owner: "octo-org",
       name: "memory",
       qualifiedName: "refs/heads/live",
-      expression: "live:",
+      ...Object.fromEntries(["areas", "people", "topics", "projects", "docs", "files"].map((r) => [r, `live:${r}`])),
     });
     for (const literal of ["octo-org", "memory", "live"]) expect(body.query).not.toContain(literal);
     expect(body.query).toContain("$owner");
-    expect(body.query).toContain("$expression");
+    expect(body.query).toContain("$areas");
+    expect(JSON.stringify(body)).not.toContain("evals");
     expect(snap.head).toBe(fake.headSha);
     expect(snap.files.map((f) => f.path)).toEqual(["areas/snoozly.md", "profile.md", "projects/demo/areas/deep.md"]);
     const snoozly = snap.files.find((f) => f.path === "areas/snoozly.md")!;
@@ -516,7 +517,67 @@ describe("GitHubStore.snapshot", () => {
   });
 
   it("nests the query deep enough for five-segment paths (project document parts)", () => {
-    expect(SNAPSHOT_QUERY.match(/\.\.\. on Tree/g)).toHaveLength(5);
+    // The root, then four levels below each of the six memory folders.
+    expect(SNAPSHOT_QUERY.match(/\.\.\. on Tree/g)).toHaveLength(6 * 4);
+    expect(FULL_SNAPSHOT_QUERY.match(/\.\.\. on Tree/g)).toHaveLength(4);
+  });
+
+  it("downloads nothing from evals/, so saves do not slow later reads", async () => {
+    const fake = await seeded();
+    let bytes = 0;
+    const original = fake.fetch;
+    fake.fetch = async (input, init) => {
+      const res = await original(input, init);
+      bytes += (await res.clone().text()).length;
+      return res;
+    };
+    const { store } = makeStore(fake, { cacheTtlMs: 0 });
+    const size = async (): Promise<number> => {
+      bytes = 0;
+      await store.snapshot();
+      return bytes;
+    };
+    const before = await size();
+    expect(before).toBeGreaterThan(500);
+    await fake.seed(Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`evals/saves/2026-12/sv_2026-12-09_${String(i).padStart(8, "0")}.json`, "x".repeat(4000)])));
+    expect(Math.abs((await size()) - before)).toBeLessThan(50);
+  });
+
+  it("never pairs a head with folders of another commit: it reads again when the branch moved in between", async () => {
+    const fake = await seeded();
+    const { store } = makeStore(fake, { cacheTtlMs: 0 });
+    fake.between = () => {
+      fake.files.set("areas/snoozly.md", { content: "- [stated] newer\n", sha: "newer" });
+      fake.headSha = "head-2";
+    };
+    const snap = await store.snapshot();
+    expect(fake.requests).toHaveLength(2);
+    expect(snap.head).toBe("head-2");
+    expect(snap.files.find((f) => f.path === "areas/snoozly.md")!.content).toBe("- [stated] newer\n");
+
+    // Moving during every read ends in an error, not in a mixed snapshot.
+    let n = 0;
+    const move = (): void => {
+      fake.files.set("areas/snoozly.md", { content: `- [stated] ${++n}\n`, sha: `s${n}` });
+      fake.between = move;
+    };
+    fake.requests.length = 0;
+    fake.between = move;
+    expect((await caught(store.snapshot())).code).toBe("UPSTREAM_ERROR");
+    expect(fake.requests).toHaveLength(3);
+  });
+
+  it("skips a memory folder that is a submodule or a symbolic link, and leaves out folders it does not know", async () => {
+    const fake = await seeded();
+    fake.extra = [
+      { name: "topics", type: "commit", mode: 0o160000, oid: "sub", object: null },
+      { name: "people", type: "blob", mode: 0o120000, object: { oid: "link", text: "areas", byteSize: 5, isBinary: false, isTruncated: false } },
+    ];
+    await fake.seed({ "archive/old.md": "- [stated] old\n" });
+    const { store } = makeStore(fake);
+    expect((await store.snapshot()).files.map((f) => f.path)).toEqual(["areas/snoozly.md", "profile.md", "projects/demo/areas/deep.md"]);
+    expect(fake.requests).toHaveLength(1);
+    expect((await store.snapshot({ includeEvals: true })).files.map((f) => f.path)).toContain("archive/old.md");
   });
 
   it("includes evals only when asked, cached separately", async () => {
@@ -589,24 +650,13 @@ describe("GitHubStore.snapshot", () => {
   it("re-reads truncated blobs over REST", async () => {
     const fake = await seeded();
     const { store } = makeStore(fake);
-    fake.graphqlOverride = () =>
-      json(200, {
-        data: {
-          repository: {
-            ref: { target: { oid: "abc" } },
-            object: {
-              entries: [
-                {
-                  name: "profile.md",
-                  type: "blob",
-                  mode: 0o100644,
-                  object: { oid: "x", text: "- [stated] I li", byteSize: 99, isBinary: false, isTruncated: true },
-                },
-              ],
-            },
-          },
-        },
-      });
+    fake.graphqlOverride = (vars, query) =>
+      json(
+        200,
+        snapshotAnswer(query, vars, "abc", [
+          { name: "profile.md", type: "blob", mode: 0o100644, object: { oid: "x", text: "- [stated] I li", byteSize: 99, isBinary: false, isTruncated: true } },
+        ]),
+      );
     const snap = await store.snapshot();
     expect(snap.files).toEqual([
       { path: "profile.md", content: "- [stated] I like tea.\n", version: await gitBlobSha("- [stated] I like tea.\n") },
@@ -623,32 +673,27 @@ describe("GitHubStore.snapshot", () => {
       mode: 0o100644,
       object: { oid: "x", text: "partial", byteSize: 999_999, isBinary: false, isTruncated: true },
     });
-    fake.graphqlOverride = () =>
-      json(200, {
-        data: {
-          repository: {
-            ref: { target: { oid: "abc" } },
-            object: {
-              entries: [
-                truncated("profile.md"),
-                truncated("README.md"),
-                { name: "archive", type: "tree", mode: 0o040000, object: { entries: [truncated("big.txt")] } },
-                { name: "evals", type: "tree", mode: 0o040000, object: { entries: [{ name: "handbacks", type: "tree", mode: 0o040000, object: { entries: [truncated("2026-11.jsonl")] } }] } },
-              ],
-            },
-          },
-        },
-      });
+    fake.graphqlOverride = (vars, query) =>
+      json(
+        200,
+        snapshotAnswer(query, vars, "abc", [
+          truncated("profile.md"),
+          truncated("README.md"),
+          { name: "areas", type: "tree", mode: 0o040000, object: { entries: [truncated("snoozly.md"), truncated("notes.txt")] } },
+          { name: "archive", type: "tree", mode: 0o040000, object: { entries: [truncated("big.txt")] } },
+          { name: "evals", type: "tree", mode: 0o040000, object: { entries: [{ name: "handbacks", type: "tree", mode: 0o040000, object: { entries: [truncated("2026-11.jsonl")] } }] } },
+        ]),
+      );
     fake.requests.length = 0;
     const snap = await store.snapshot();
     const gets = fake.requests.filter((r) => r.method === "GET").map((r) => new URL(r.url).pathname);
-    expect(gets).toEqual(["/repos/octo-org/memory/contents/profile.md"]);
-    expect(snap.files.map((f) => f.path)).toEqual(["profile.md"]);
+    expect(gets.sort()).toEqual(["/repos/octo-org/memory/contents/areas/snoozly.md", "/repos/octo-org/memory/contents/profile.md"]);
+    expect(snap.files.map((f) => f.path)).toEqual(["areas/snoozly.md", "profile.md"]);
 
     // With includeEvals, eval logs are re-read too.
     fake.requests.length = 0;
     const withEvals = await store.snapshot({ includeEvals: true });
-    expect(withEvals.files.map((f) => f.path)).toEqual(["evals/handbacks/2026-11.jsonl", "profile.md"]);
+    expect(withEvals.files.map((f) => f.path)).toEqual(["areas/snoozly.md", "evals/handbacks/2026-11.jsonl", "profile.md"]);
   });
 
   it("returns an empty snapshot when the branch does not exist yet", async () => {

@@ -88,7 +88,8 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
   const push = (m: Map<string, StoredLine[]>, k: string, l: StoredLine): void => void (m.get(k)?.push(l) ?? m.set(k, [l]));
   for (const l of view.all()) {
     if (!l.open) continue;
-    push(repeats, view.plainOf(l.fact), l);
+    // The parser reads a bullet's first line. With more text below it, two bullets that start alike may say different things.
+    if (!l.more) push(repeats, view.plainOf(l), l);
     if (l.fact.key) push(keys, l.fact.key, l);
   }
 
@@ -123,7 +124,7 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
     const id = lines.map((l) => lineKey({ path: l.path, id: l.fact.id })).sort().join(" ");
     if (listed.has(id) || plan.decisions.length >= MAX_DECISIONS) return;
     listed.add(id);
-    plan.decisions.push({ kind, ...(key ? { key } : {}), lines: lines.map((l) => ({ ...lineView(l), text: l.fact.text.slice(0, 300) })), why });
+    plan.decisions.push({ kind, ...(key ? { key } : {}), lines: lines.map(lineView), why });
   };
   for (const [key, group] of keys) {
     const lines = group.filter((l) => !lost(l)).sort(prefer);
@@ -141,7 +142,7 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
     if (newer.fact.key && older.fact.key) continue;
     if (otherProject(newer.path, older.path) || opts.keep?.has(pairKey(lineKeyed(newer), lineKeyed(older)))) continue;
     // The same text twice may be here because someone undid folding it.
-    if (view.plainOf(newer.fact) === view.plainOf(older.fact) && [newer, older].some((l) => opts.keep?.has(lineKey(lineKeyed(l))))) continue;
+    if (view.plainOf(newer) === view.plainOf(older) && [newer, older].some((l) => opts.keep?.has(lineKey(lineKeyed(l))))) continue;
     if ([newer, older].some((l) => (times.get(l) ?? 0) >= MAX_PER_LINE)) continue;
     for (const l of [newer, older]) times.set(l, (times.get(l) ?? 0) + 1);
     list("similar", [newer, older], `These lines are similar. They are only candidates: the tidy cannot tell whether one is out of date, a repeat, or both are true. If one should go, close it with memory_supersede. ${BOTH_TRUE}`);
@@ -237,6 +238,12 @@ export function logEntries(log: string | undefined): TidyLogEntry[] {
     const e = lastEntry(line);
     return e && Array.isArray(e.folded) ? [e] : [];
   });
+}
+
+/** The newest entry of this month's log, or of last month's while this month has none, so that a new month does not hide what is open. */
+export async function lastTidy(store: MemoryStore, now: Date): Promise<TidyLogEntry | null> {
+  const before = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return lastEntry((await store.get(tidyLogPath(now)))?.content) ?? lastEntry((await store.get(tidyLogPath(before)))?.content);
 }
 
 /** The newest line of a tidy log, or null. */

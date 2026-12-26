@@ -25,7 +25,7 @@ The other facts of the call are saved, not held back. Everything a call writes i
 
 ### Similar lines
 
-Every added fact comes back with `similar`: `[{ id, path, line, text, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If one of these is now out of date, call again with replaces." (`note` in the structured result). The other facts of the same call are left out.
+Every added fact comes back with `similar`: `[{ id, path, line, text, text_below?, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If one of these is now out of date, call again with replaces." (`note` in the structured result). The other facts of the same call are left out.
 
 This is a ranking, not a finding. A line scores for each word it shares with the fact, more for a rarer word and less for a number, and long lines score lower. A line in the fact's own file scores 1.25 times as much. The lines may have nothing to do with the fact, and the server does not say that they do.
 
@@ -83,12 +83,27 @@ The record holds memory text, so removing something from the memory for good mea
 - If any of those lines was edited, replaced or removed since, nothing is changed and the error (`VERSION_CONFLICT`) lists them in `details.lines`. The same happens if the undo would leave a closed line with no current line in its place, for example because the tidy folded a copy into a line this save wrote. Undo the later change first; if it was a tidy, the error gives its `save_id` (in the hint and in `details.undo_first`).
 - An undo has its own `save_id`, so it can be undone.
 
+## Bullets of more than one line
+
+The parser reads the first line of a bullet. Saving works on the whole bullet:
+
+- `text` in `existing`, `similar`, `candidates` and `open_decisions` is the whole bullet: its wrapped lines joined to the first, and sub-items below it, up to 2,000 characters.
+- Text without an indent directly below a bullet may be the end of its sentence or a label for what follows. It is given apart, as `text_below`, and the server does not guess.
+- A fact counts as stored when it equals the whole sentence, not only its first line. With text that has no indent below it, both readings count.
+- `replaces` accepts the whole sentence or, if no other line has that text, the first line.
+- A new line goes after everything indented below the line it replaces, and before any text without an indent, so it stays under the same heading or label.
+- The tidy never folds a bullet that has more text below its first line.
+
+A line without a tag cannot be closed. The reason says so: add its tag with `memory_str_replace`, then call again. The id stays the same.
+
+If the text result would be over the limit, quoted lines are shortened first, then the options and the facts' own text. Every fact keeps its result, and the text says that it was shortened. The structured result always has everything.
+
 ## The nightly tidy
 
 `[triggers]` in `wrangler.toml` runs it at 03:17 UTC. It works on the whole memory.
 
 - **Folds** lines with the same text, by the rule above. It keeps the one with the stronger tag, then with a key, then the newer. The other stays in its file, closed and pointing at the kept line. Lines that name no file's subject are folded only under the same heading of one file, and lines of two different projects never. At most 20 a night.
-- **Lists** current lines that share a key, and then the most similar pairs of lines, the most alike first, at most 20 in all and each line in at most 3 pairs. These are only candidates, and the log says so: the tidy cannot tell an update from two true facts, and it settles nothing. The next `memory_save_session` returns up to five as `open_decisions`. If both are true, sending one of them with `replaces: "none"` takes the group off the list. That is a commit with no `save_id`, because no line changed.
+- **Lists** current lines that share a key, and then the most similar pairs of lines, the most alike first, at most 20 in all and each line in at most 3 pairs. These are only candidates, and the log says so: the tidy cannot tell an update from two true facts, and it settles nothing. The next `memory_save_session` returns up to five as `open_decisions`, also in a new month, until the first tidy that writes to that month's log. If both are true, sending one of them with `replaces: "none"` takes the group off the list. That is a commit with no `save_id`, because no line changed.
 
 Pairs are scored by shared words as above, from 0 (none) to 1 (the same words), and listed from 0.45. Not listed: two lines with different keys, lines of two different projects, and pairs recorded as separate. Words that are in more than 150 lines are skipped, to stay fast.
 
@@ -100,7 +115,9 @@ Two folded copies with the same text and date in different files have the same l
 
 ## Cost on Cloudflare
 
-Requests to GitHub: a save makes 3 (snapshot, commit, tidy log), and up to 2 more to read `keep.json` when a fact says `replaces: "none"` or a decision is open; an undo makes 3 and a tidy 6. With the vector index on, a save also updates the index for up to three of its files, at up to 11 requests a file; other files are indexed on a later search. That stays under the free plan's 50.
+Requests to GitHub: a save makes 3 (snapshot, commit, tidy log), one more while this month has no tidy log yet (last month's is read), and up to 2 more to read `keep.json` when a fact says `replaces: "none"` or a decision is open; an undo makes 3 and a tidy 6. With the vector index on, a save also updates the index for up to three of its files, at up to 11 requests a file; other files are indexed on a later search. That stays under the free plan's 50.
+
+The snapshot has no `evals/` files, so records and logs do not make later calls slower: in a test with 1,825 save records, about five years of one a day, it was the same size as with none. A record of 10 facts is about 4 KB. A record is read only to undo that save, and a tidy log only by a save, an undo and the next tidy.
 
 CPU time in Node 22 on a shared 4-core machine, which is not a Worker, for reading the memory and planning, with an invented memory of 41 files whose lines are put together from few words, so that many are alike. Median of 15 runs in a warm process; the middle one of three such measurements:
 

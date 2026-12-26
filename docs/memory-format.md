@@ -18,6 +18,9 @@ projects/<slug>/docs/, projects/<slug>/files/   the same, for one project
 evals/handbacks/YYYY-MM.jsonl  written only by log_handback
 evals/outcomes/YYYY-MM.jsonl   written only by log_outcome
 evals/reports/YYYY-Www.md      weekly reports from markscheme
+evals/saves/YYYY-MM/<id>.json  one record per session save, undo and tidy; memory_undo reads them
+evals/tidy/YYYY-MM.jsonl       what each nightly tidy folded and listed
+evals/tidy/keep.json           lines and pairs the tidy leaves alone
 ```
 
 ## Path rules
@@ -26,7 +29,7 @@ Enforced on every tool call:
 
 - Lowercase slugs matching `[a-z0-9][a-z0-9-]{0,63}`; `.md` only for memory tools; at most 4 segments; under one of the roots above.
 - Rejected: `..` and `.` segments, empty segments, absolute paths, backslashes, percent-encoding, spaces, non-ASCII and control characters, dotfiles.
-- `evals/` is not writable by the memory tools. The log tools write there.
+- `evals/` is not writable by the memory tools. `log_handback` and `log_outcome` write there, and `memory_save_session`, `memory_undo` and the nightly tidy keep their records there ([session-saving.md](session-saving.md)).
 - `docs/` and `files/` (and their project copies) are outside the memory layout: `memory_write`, `memory_append`, `memory_read` and the other fact tools refuse those paths with `INVALID_PATH`. Only the document and file tools below write them, so their files never need provenance tags. A project document part has 5 segments (`projects/<p>/docs/<slug>/part-001.md`).
 
 ## File format

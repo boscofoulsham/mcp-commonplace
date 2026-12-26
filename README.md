@@ -182,6 +182,8 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 | `log_handback` | Append a `markscheme.handback/v1` record at the end of a task |
 | `log_outcome` | Append a `markscheme.outcome/v1` record when the result of earlier work is known |
 | `memory_brief` | v3: one call that starts a task. The rules, preferences, facts, lessons and open runs that matter for it, each with its source, within a token budget ([docs/brief.md](docs/brief.md)) |
+| `memory_save_session` | v3: save the facts of a session in one commit. Skips what is stored, closes a line only when the fact names it or shares its key, and shows the closest stored lines ([docs/session-saving.md](docs/session-saving.md)) |
+| `memory_undo` | v3: reverse one session save, nightly tidy or earlier undo by its `save_id`, as a new commit |
 | `memory_save_document` | Save long text (`source_type` `gdoc`, `pdf`, `transcript`, `web` or `other`) under `docs/<slug>/`, split into parts over 64 KB; saving the same `source_url` again replaces the snapshot |
 | `memory_read_document` | Read a document a page at a time with its source and capture time; follows parts, or jumps to a search hit's line |
 | `memory_delete_document` | Delete a document and its parts; needs the index's `version` |
@@ -382,7 +384,7 @@ Each connection signs in separately and gets a label on the consent page (`claud
 | CPU per request | Measured on Workers on 10 December 2026 with the 41-file benchmark corpus ([bench/results/workers-cpu.json](bench/results/workers-cpu.json)), median per request: cached lexical search 4.1 ms, hybrid search 5.2 ms, `memory_append` with indexing 3.6 ms, the first lexical search after a write (or on a new UTC day) 47 ms, a 61 KB `memory_write` 21 ms, a reconcile pass 25 ms; the slowest request in the cached lexical and hybrid search phases (119 and 84 ms) was the first in a fresh isolate, which builds the search index. Ordinary searches and appends measured under the free plan's 10 ms in this test, which left out OAuth, MCP framing and the GitHub fetch, so real requests cost more (the p90s of hybrid search and append, 7.2 and 7.5 ms, are already close). The first search after each write, large writes and index-filling passes measured well over 10 ms, and more so on larger repos. Cloudflare tolerates an occasional overrun but ends a Worker that keeps going over with Error 1102, so on the free plan the first search after a write can fail and index-filling passes may be cut off before hybrid search is ready; the paid plan's default limit is 30 seconds. `node scripts/cpu-search.ts` gives a local estimate in Node |
 | Hybrid search (optional) | Workers AI free allowance is 10,000 neurons a day; Vectorize free tier stores 5 million dimensions, about 13,000 lines at 384 dimensions (both checked 9 Dec 2026, see [docs/research-v2.md](docs/research-v2.md)) |
 
-Search, list and the brief use one GitHub GraphQL request for the whole tree, cached in the Worker for 30 seconds and dropped after any write. The parsed search index is cached per snapshot, so repeated searches do not re-parse the tree.
+Search, list, the brief and session saving use one GitHub GraphQL request for all memory files and documents (not `evals/`), cached in the Worker for 30 seconds and dropped after any write. The parsed search index is cached per snapshot, so repeated searches do not re-parse the tree.
 
 ## Local stdio mode
 

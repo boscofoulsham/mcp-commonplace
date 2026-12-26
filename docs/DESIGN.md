@@ -97,7 +97,7 @@ Limits: string inputs are capped at 4 times the 64 KB file limit, results at 45,
 
 This is v1 search. v2 replaces the ranking with BM25F and optional hybrid retrieval (sections 7.3 and 7.4); the single GraphQL fetch below is unchanged.
 
-One GitHub GraphQL request fetches the whole tree with blob text (nested to depth 4), so search, list and the brief cost a single subrequest regardless of file count (the free tier allows 50 subrequests per invocation). The snapshot is cached in the Worker isolate for 30 seconds and dropped after any write. Ranking: token overlap with boosts for file name, aliases and description; ties broken by recency (`at:` date). Results are capped and paginated.
+One GitHub GraphQL request fetches the memory folders and the files at the root with blob text, without `evals/` ([architecture.md](architecture.md#storage)), so search, list and the brief cost a single subrequest regardless of file count (the free tier allows 50 subrequests per invocation). The snapshot is cached in the Worker isolate for 30 seconds and dropped after any write. Ranking: token overlap with boosts for file name, aliases and description; ties broken by recency (`at:` date). Results are capped and paginated.
 
 ### 2.6 Privacy filter (on every write, append and import)
 

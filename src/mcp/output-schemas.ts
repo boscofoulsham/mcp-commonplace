@@ -30,10 +30,10 @@ const notice = z.string().min(1);
 const channelScore = z.looseObject({ rank: lineNumber, score: z.number() });
 
 /** A stored fact line quoted by memory_save_session. */
-const storedLine = z.looseObject({ path: z.string(), id: z.string(), line: lineNumber, text: z.string(), tag: provenance, at: z.string().nullable() });
+const storedLine = z.looseObject({ path: z.string(), id: z.string(), line: lineNumber, text: z.string(), text_below: z.string().optional(), tag: provenance, at: z.string().nullable() });
 
 /** A stored line close to a fact of memory_save_session: a candidate to compare, nothing more. */
-const similarLine = z.looseObject({ id: z.string(), path: z.string(), line: lineNumber, text: z.string(), date: z.string().nullable() });
+const similarLine = z.looseObject({ id: z.string(), path: z.string(), line: lineNumber, text: z.string(), text_below: z.string().optional(), date: z.string().nullable() });
 
 const fileEntry = z.looseObject({
   /**

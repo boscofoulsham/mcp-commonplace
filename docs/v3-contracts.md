@@ -74,7 +74,7 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 ```text
 fact in:  { text, tag: stated | inferred | observed, path?, key?, replaces? }
 out:      { save_id, commit, results: [{ text, action, path, id, reason, existing?, similar?, candidates?, paths?, next? }], note?, undo, open_decisions? }
-similar:  [{ id, path, line, text, date }], at most 3
+similar:  [{ id, path, line, text, text_below?, date }], at most 3
 action:   added | merged | superseded | already_known | dropped | needs_decision
 ```
 

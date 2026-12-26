@@ -1,6 +1,7 @@
 // Line-level edits to memory files. A save never rewrites a file: it changes, adds or (when undone) removes single
 // lines and keeps every other byte, so the record of a change is small and undo can restore the file exactly.
-import { bodyStartLine, computeLineId, droppedCommentWords, FENCE, formatFactLine, parseFactLine, parseMemoryFile } from "../format.ts";
+import { withoutMeta } from "../brief/source.ts";
+import { bodyStartLine, computeLineId, droppedCommentWords, FENCE, formatFactLine, itemEnd, parseFactLine, parseMemoryFile, startsItem, textBelow, wrappedLines } from "../format.ts";
 import type { FactLine } from "../types.ts";
 
 /** One changed line. `old` null means it was added, `new` null that it was removed, both equal that the change relies on it. */
@@ -29,6 +30,34 @@ export function factsOf(content: string): FactLine[] {
   if (start === 1) return parseMemoryFile(content).facts;
   const lines = content.split("\n");
   return parseMemoryFile("\n".repeat(start - 1) + lines.slice(start - 1).join("\n")).facts;
+}
+
+/** A fact line with the rest of its bullet. The parser reads only the first line. */
+export interface Bullet {
+  /** The sentence: the first line and the indented lines that carry it on. */
+  sentence: string;
+  /** The sentence and everything else indented below it, such as sub-items, one per line. */
+  whole: string;
+  /** The last line of the bullet, 1-based. */
+  end: number;
+  /** There is more text below the first line, so the first line alone may not say what the bullet says. */
+  more: boolean;
+  /** Text without an indent directly below the bullet: the end of the sentence, or a label for what follows. */
+  below?: string;
+}
+
+/** The bullet a fact line starts; `lines` are the file's lines without line endings. */
+export function bulletAt(lines: readonly string[], fact: FactLine): Bullet {
+  const index = fact.line - 1;
+  if (!textBelow(lines, index)) return { sentence: fact.text, whole: fact.text, end: fact.line, more: false };
+  const end = itemEnd(lines, index);
+  const tail = wrappedLines(lines, index).filter((i) => i < end);
+  const sentence = [fact.text, ...tail.map((i) => withoutMeta(lines[i]!))].join(" ");
+  const rest = lines.slice((tail.at(-1) ?? index) + 1, end).filter((l) => l.trim());
+  const next = lines[end] ?? "";
+  // textBelow on the last line says whether what follows without an indent can belong to it.
+  const under = next.trim() && !startsItem(next) && textBelow([fact.raw, next], 0);
+  return { sentence, whole: [sentence, ...rest.map(withoutMeta)].join("\n"), end, more: true, ...(under ? { below: next.trim() } : {}) };
 }
 
 /** Name and aliases as written on plain one-line fields; anything fancier falls back to the YAML parser. */

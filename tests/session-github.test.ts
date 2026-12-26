@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import { runTidy, tidyLogPath } from "../src/core/session/tidy.ts";
 import { SESSION_TOOLS } from "../src/core/session-tools.ts";
 import type { ToolContext } from "../src/core/types.ts";
-import { COMMIT_MUTATION, GitHubStore, SNAPSHOT_QUERY, base64ToUtf8, utf8ToBase64 } from "../src/store/github.ts";
+import { COMMIT_MUTATION, GitHubStore, base64ToUtf8, utf8ToBase64 } from "../src/store/github.ts";
 import { gitBlobSha } from "../src/store/memory.ts";
+import { snapshotAnswer, type TreeNode } from "./snapshot-fake.ts";
 
 const TOKEN = ["github", "pat", "SYNTHETIC", "session"].join("_");
 const NOW = new Date("2026-12-10T03:17:00Z");
@@ -19,7 +20,7 @@ class FakeGitHub {
   constructor(files: Record<string, string>) {
     this.files = new Map(Object.entries(files));
   }
-  private async tree(prefix: string): Promise<unknown[]> {
+  private async tree(prefix: string): Promise<TreeNode[]> {
     const names = new Set([...this.files.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length).split("/")[0]!));
     return Promise.all(
       [...names].map(async (name) => {
@@ -39,9 +40,10 @@ class FakeGitHub {
       return text === undefined ? Response.json({ message: "Not Found" }, { status: 404 }) : Response.json({ type: "file", encoding: "base64", content: utf8ToBase64(text), sha: await gitBlobSha(text) });
     }
     const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { input: { expectedHeadOid: string; message: { headline: string }; fileChanges: { additions: Array<{ path: string; contents: string }>; deletions: Array<{ path: string }> } } } };
-    if (query === SNAPSHOT_QUERY) {
+    const snapshot = snapshotAnswer(query, variables as unknown as Record<string, string>, `h${this.head}`, await this.tree(""));
+    if (snapshot) {
       this.requests.push("snapshot");
-      return Response.json({ data: { repository: { ref: { target: { oid: `h${this.head}` } }, object: { entries: await this.tree("") } } } });
+      return Response.json(snapshot);
     }
     if (query === COMMIT_MUTATION) {
       this.requests.push("commit");
@@ -70,11 +72,11 @@ function setup() {
 }
 
 describe("on GitHub", () => {
-  it("saves with three requests and undoes with three", async () => {
+  it("saves with four requests, three once this month has a tidy log, and undoes with three", async () => {
     const { gh, call } = setup();
     const out = await call("memory_save_session", { facts: [{ text: "Snoozly launches on 14 April 2027.", tag: "stated", replaces: "Snoozly launches on 3 March 2027." }] });
     expect(out.data).toMatchObject({ commit: "h2", results: [{ action: "superseded" }] });
-    expect(gh.requests).toEqual(["snapshot", "commit", `get ${tidyLogPath(NOW)}`]);
+    expect(gh.requests).toEqual(["snapshot", "commit", `get ${tidyLogPath(NOW)}`, "get evals/tidy/2026-11.jsonl"]);
     expect(gh.subject).toMatch(/^memory: memory_save_session sv_2026-12-10_[0-9a-f]{8} \(1 fact\)$/);
     gh.requests = [];
     const undo = await call("memory_undo", { save_id: out.data!.save_id });

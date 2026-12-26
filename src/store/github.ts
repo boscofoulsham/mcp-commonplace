@@ -4,11 +4,11 @@
 //
 // Reads and writes use the REST Contents API, one commit per write, with GitHub's blob SHA as the
 // version token: GitHub itself checks the expected SHA, so a write costs a single request.
-// Snapshots use one GraphQL request that returns the whole tree with blob text.
+// Snapshots use one GraphQL request that returns the memory folders with blob text, without evals/.
 //
 // The storage token must never appear in an error: every message taken from GitHub is scrubbed.
 
-import { assertCommitPaths, entryKind, normalisePath } from "../core/paths.ts";
+import { assertCommitPaths, entryKind, MEMORY_ROOTS, normalisePath } from "../core/paths.ts";
 import { MemoryError, type CommitInfo, type CommittedFiles, type FileChange, type LastCommit, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 import { TtlCache } from "./cache.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
@@ -49,6 +49,8 @@ const MAX_RETRIES = 2;
 const TREE_DEPTH = 5;
 /** Git mode of a symbolic link (0o120000); such entries are never memory files. */
 const SYMLINK_MODE = 0o120000;
+/** Snapshot requests before giving up on a branch that moves during each of them. */
+const MAX_SNAPSHOT_READS = 3;
 const MAX_UPSTREAM_MESSAGE = 200;
 
 const ACCESS_HINT =
@@ -103,13 +105,26 @@ function assertSafePath(path: string): string[] {
 function treeSelection(depth: number): string {
   const blob = "... on Blob { oid text byteSize isBinary isTruncated }";
   const nested = depth > 1 ? ` ... on Tree { ${treeSelection(depth - 1)} }` : "";
-  return `entries { name type mode object { ${blob}${nested} } }`;
+  return `entries { name type mode oid object { ${blob}${nested} } }`;
 }
 
-export const SNAPSHOT_QUERY = `query MemorySnapshot($owner: String!, $name: String!, $qualifiedName: String!, $expression: String!) {
+/**
+ * The normal snapshot: the files at the root, a bare list of the folders there, and the contents of the memory folders.
+ * evals/ grows with every save and handback, so its contents are never asked for. The head and the root list come from
+ * one commit object. The folders are looked up by branch name next to it, so the store compares their ids with the root
+ * list and reads again if the branch moved in between.
+ */
+export const SNAPSHOT_QUERY = `query MemorySnapshot($owner: String!, $name: String!, $qualifiedName: String!, ${MEMORY_ROOTS.map((r) => `$${r}: String!`).join(", ")}) {
   repository(owner: $owner, name: $name) {
-    ref(qualifiedName: $qualifiedName) { target { oid } }
-    object(expression: $expression) { ... on Tree { ${treeSelection(TREE_DEPTH)} } }
+    ref(qualifiedName: $qualifiedName) { target { oid ... on Commit { tree { ${treeSelection(1)} } } } }
+    ${MEMORY_ROOTS.map((r) => `${r}: object(expression: $${r}) { oid ... on Tree { ${treeSelection(TREE_DEPTH - 1)} } }`).join("\n    ")}
+  }
+}`;
+
+/** Everything, evals/ and folders the server does not know included, all from one commit object. */
+export const FULL_SNAPSHOT_QUERY = `query MemoryFullSnapshot($owner: String!, $name: String!, $qualifiedName: String!) {
+  repository(owner: $owner, name: $name) {
+    ref(qualifiedName: $qualifiedName) { target { oid ... on Commit { tree { ${treeSelection(TREE_DEPTH)} } } } }
   }
 }`;
 
@@ -130,6 +145,7 @@ interface GqlEntry {
   name: string;
   type: string;
   mode?: number;
+  oid?: string;
   object?: {
     oid?: string;
     text?: string | null;
@@ -142,10 +158,11 @@ interface GqlEntry {
 
 interface GqlResponse {
   data?: {
-    repository?: {
-      ref?: { target?: { oid?: string } | null } | null;
-      object?: { entries?: GqlEntry[] | null } | null;
-    } | null;
+    repository?:
+      | ({ ref?: { target?: { oid?: string; tree?: { entries?: GqlEntry[] | null } | null } | null } | null } & {
+          [root in (typeof MEMORY_ROOTS)[number]]?: { oid?: string; entries?: GqlEntry[] | null } | null;
+        })
+      | null;
   } | null;
   errors?: Array<{ type?: string; message?: string }>;
 }
@@ -203,30 +220,10 @@ export class GitHubStore implements MemoryStore {
     if (cached) return cloneSnapshot(cached);
 
     const generation = this.cache.generation;
-    const { res } = await this.request("POST", `${this.apiBase}/graphql`, {
-      body: {
-        query: SNAPSHOT_QUERY,
-        variables: {
-          owner: this.owner,
-          name: this.repo,
-          qualifiedName: `refs/heads/${this.branch}`,
-          expression: `${this.branch}:`,
-        },
-      },
-    });
-    if (!res.ok) throw await this.failure(res, "snapshot");
-    const json = (await readJson(res)) as GqlResponse;
-    this.checkGraphQlErrors(res, json);
-
-    const repository = json.data?.repository;
-    if (!repository) {
-      throw new MemoryError("UPSTREAM_ERROR", "GitHub did not return the memory repository", { hint: ACCESS_HINT });
-    }
-    // No ref: the branch does not exist yet (an empty repository). The first write creates it.
-    const head = repository.ref?.target?.oid ?? "";
+    const { head, entries } = await this.readTree(includeEvals);
     const files: StoredFile[] = [];
     const truncated: string[] = [];
-    walkTree(repository.object?.entries ?? [], "", 1, includeEvals, files, truncated);
+    walkTree(entries, "", files, truncated);
     // Each truncated blob costs one or two more requests, so only re-read files the tools can use;
     // large unrelated files in the repository must not exhaust the Worker's subrequest budget.
     for (const path of truncated.filter((p) => entryKind(p) !== null || (includeEvals && isEvalPath(p)))) {
@@ -238,6 +235,43 @@ export class GitHubStore implements MemoryStore {
     const snap: Snapshot = { head, files };
     this.cache.set(key, snap, generation);
     return cloneSnapshot(snap);
+  }
+
+  /** The head and its tree, from one request; asks again if the branch moved while GitHub put the answer together. */
+  private async readTree(everything: boolean): Promise<{ head: string; entries: GqlEntry[] }> {
+    const variables = { owner: this.owner, name: this.repo, qualifiedName: `refs/heads/${this.branch}` };
+    const body = everything
+      ? { query: FULL_SNAPSHOT_QUERY, variables }
+      : { query: SNAPSHOT_QUERY, variables: { ...variables, ...Object.fromEntries(MEMORY_ROOTS.map((r) => [r, `${this.branch}:${r}`])) } };
+    for (let read = 1; ; read++) {
+      const { res } = await this.request("POST", `${this.apiBase}/graphql`, { body });
+      if (!res.ok) throw await this.failure(res, "snapshot");
+      const json = (await readJson(res)) as GqlResponse;
+      this.checkGraphQlErrors(res, json);
+      const repository = json.data?.repository;
+      if (!repository) {
+        throw new MemoryError("UPSTREAM_ERROR", "GitHub did not return the memory repository", { hint: ACCESS_HINT });
+      }
+      // No ref: the branch does not exist yet (an empty repository). The first write creates it.
+      const target = repository.ref?.target;
+      if (!target?.oid) return { head: "", entries: [] };
+      const root = target.tree?.entries ?? [];
+      if (everything) return { head: target.oid, entries: root };
+      // The root list says which folders are real: a submodule or a symbolic link of that name is skipped.
+      const folders = root.flatMap((entry) => {
+        const name = MEMORY_ROOTS.find((r) => r === entry.name);
+        return name && entry.type === "tree" ? [{ entry, got: repository[name] }] : [];
+      });
+      if (folders.every(({ entry, got }) => got?.oid !== undefined && got.oid === entry.oid)) {
+        const inside = folders.map(({ entry, got }) => ({ ...entry, object: { entries: got?.entries ?? [] } }));
+        return { head: target.oid, entries: [...root.filter((e) => e.type !== "tree"), ...inside] };
+      }
+      if (read >= MAX_SNAPSHOT_READS) {
+        throw new MemoryError("UPSTREAM_ERROR", "The memory repository kept changing while it was read", {
+          hint: "This is usually temporary; try again shortly.",
+        });
+      }
+    }
   }
 
   async get(path: string): Promise<StoredFile | null> {
@@ -571,19 +605,16 @@ function rateLimited(res: Response, nowMs: number): MemoryError {
 function walkTree(
   entries: GqlEntry[],
   prefix: string,
-  depth: number,
-  includeEvals: boolean,
   out: StoredFile[],
   truncated: string[],
 ): void {
   for (const entry of entries) {
     if (!entry || typeof entry.name !== "string" || entry.name.startsWith(".")) continue;
     const path = prefix + entry.name;
-    if (!includeEvals && depth === 1 && entry.name === "evals") continue;
     const obj = entry.object;
     if (!obj) continue;
     if (entry.type === "tree") {
-      if (Array.isArray(obj.entries)) walkTree(obj.entries, `${path}/`, depth + 1, includeEvals, out, truncated);
+      if (Array.isArray(obj.entries)) walkTree(obj.entries, `${path}/`, out, truncated);
       continue;
     }
     if (entry.type !== "blob" || entry.mode === SYMLINK_MODE) continue;
