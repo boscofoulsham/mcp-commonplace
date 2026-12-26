@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-26T16:10:26.441Z
-- Commit: b6bd980ac3e91d07293821e35feb99dc618cbcb3
+- Date: 2026-12-26T16:20:38.879Z
+- Commit: 370a58fd4453e908df15bcb06b4b2e75f8fe95eb
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.24.0
@@ -21,7 +21,7 @@
 | hybrid | 36 | 0.583 | 0.538 | 0.570 |
 | hybrid+rerank | 36 | 0.639 | 0.494 | 0.567 |
 | v3-lexical | 36 | 0.528 | 0.440 | 0.480 |
-| v3-lexical+also | 36 | 0.847 | 0.672 | 0.745 |
+| v3-lexical+also | 36 | 0.847 | 0.658 | 0.734 |
 | v3-hybrid | 36 | 0.792 | 0.598 | 0.669 |
 | v3-hybrid+also | 36 | 0.875 | 0.840 | 0.863 |
 | v3-hybrid+rerank | 36 | 0.792 | 0.634 | 0.702 |
@@ -78,7 +78,7 @@ By query type (dev):
 | paraphrase | hybrid | 18 | 0.361 | 0.319 | 0.350 |
 | paraphrase | hybrid+rerank | 18 | 0.389 | 0.271 | 0.378 |
 | paraphrase | v3-lexical | 18 | 0.167 | 0.135 | 0.174 |
-| paraphrase | v3-lexical+also | 18 | 0.778 | 0.614 | 0.696 |
+| paraphrase | v3-lexical+also | 18 | 0.778 | 0.586 | 0.675 |
 | paraphrase | v3-hybrid | 18 | 0.667 | 0.399 | 0.519 |
 | paraphrase | v3-hybrid+also | 18 | 0.833 | 0.806 | 0.855 |
 | paraphrase | v3-hybrid+rerank | 18 | 0.722 | 0.426 | 0.535 |
@@ -102,11 +102,11 @@ By query type (dev):
 | dense | 81 | 0.728 | 0.575 | 0.621 |
 | hybrid | 81 | 0.667 | 0.626 | 0.649 |
 | hybrid+rerank | 81 | 0.802 | 0.692 | 0.726 |
-| v3-lexical | 81 | 0.660 | 0.604 | 0.619 |
-| v3-lexical+also | 81 | 0.846 | 0.748 | 0.787 |
-| v3-hybrid | 81 | 0.858 | 0.753 | 0.786 |
+| v3-lexical | 81 | 0.660 | 0.603 | 0.615 |
+| v3-lexical+also | 81 | 0.846 | 0.748 | 0.786 |
+| v3-hybrid | 81 | 0.858 | 0.752 | 0.785 |
 | v3-hybrid+also | 81 | 0.932 | 0.856 | 0.880 |
-| v3-hybrid+rerank | 81 | 0.883 | 0.803 | 0.826 |
+| v3-hybrid+rerank | 81 | 0.883 | 0.802 | 0.826 |
 
 Queries where a gold line was folded under another as possibly outdated: v3-lexical 0, v3-lexical+also 0, v3-hybrid 0, v3-hybrid+also 0, v3-hybrid+rerank 0.
 
@@ -121,9 +121,9 @@ By query type (test):
 | alias | hybrid+rerank | 8 | 0.875 | 0.542 | 0.624 |
 | alias | v3-lexical | 8 | 1.000 | 0.938 | 0.954 |
 | alias | v3-lexical+also | 8 | 1.000 | 1.000 | 1.000 |
-| alias | v3-hybrid | 8 | 0.875 | 0.896 | 0.920 |
+| alias | v3-hybrid | 8 | 0.875 | 0.893 | 0.917 |
 | alias | v3-hybrid+also | 8 | 1.000 | 1.000 | 1.000 |
-| alias | v3-hybrid+rerank | 8 | 0.875 | 0.891 | 0.914 |
+| alias | v3-hybrid+rerank | 8 | 0.875 | 0.889 | 0.913 |
 | entity | v1 | 9 | 0.667 | 0.537 | 0.570 |
 | entity | bm25 | 9 | 0.778 | 0.646 | 0.704 |
 | entity | dense | 9 | 0.889 | 0.701 | 0.772 |
@@ -159,9 +159,9 @@ By query type (test):
 | paraphrase | dense | 37 | 0.608 | 0.433 | 0.485 |
 | paraphrase | hybrid | 37 | 0.405 | 0.354 | 0.409 |
 | paraphrase | hybrid+rerank | 37 | 0.676 | 0.585 | 0.621 |
-| paraphrase | v3-lexical | 37 | 0.378 | 0.288 | 0.321 |
-| paraphrase | v3-lexical+also | 37 | 0.784 | 0.640 | 0.707 |
-| paraphrase | v3-hybrid | 37 | 0.851 | 0.655 | 0.704 |
+| paraphrase | v3-lexical | 37 | 0.378 | 0.285 | 0.313 |
+| paraphrase | v3-lexical+also | 37 | 0.784 | 0.640 | 0.706 |
+| paraphrase | v3-hybrid | 37 | 0.851 | 0.654 | 0.703 |
 | paraphrase | v3-hybrid+also | 37 | 0.986 | 0.890 | 0.910 |
 | paraphrase | v3-hybrid+rerank | 37 | 0.892 | 0.730 | 0.778 |
 | temporal | v1 | 11 | 0.909 | 0.447 | 0.565 |
@@ -238,20 +238,20 @@ v3-hybrid+also: the stale queries have no other phrasings.
 | hybrid+rerank | unmarked | 17 | 0.412 | 0.941 | 1.000 | - | - | - |
 | hybrid+rerank | all | 42 | 0.667 | 0.952 | 0.405 | - | - | - |
 | v3-lexical | marked | 25 | 0.680 | 0.920 | 0.000 | 0.000 | 0.000 | 0.000 |
-| v3-lexical | unmarked | 17 | 0.588 | 0.882 | 0.706 | 0.235 | 0.706 | 0.000 |
-| v3-lexical | all | 42 | 0.643 | 0.905 | 0.286 | 0.095 | 0.286 | 0.000 |
+| v3-lexical | unmarked | 17 | 0.529 | 0.882 | 0.824 | 0.118 | 0.706 | 0.000 |
+| v3-lexical | all | 42 | 0.619 | 0.905 | 0.333 | 0.048 | 0.286 | 0.000 |
 | v3-lexical+also | marked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 | v3-lexical+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 | v3-lexical+also | all | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 | v3-hybrid | marked | 25 | 0.920 | 1.000 | 0.000 | 0.000 | 0.000 | 0.000 |
-| v3-hybrid | unmarked | 17 | 0.471 | 0.941 | 0.647 | 0.235 | 0.647 | 0.000 |
-| v3-hybrid | all | 42 | 0.738 | 0.976 | 0.262 | 0.095 | 0.262 | 0.000 |
+| v3-hybrid | unmarked | 17 | 0.471 | 0.941 | 0.765 | 0.118 | 0.647 | 0.000 |
+| v3-hybrid | all | 42 | 0.738 | 0.976 | 0.310 | 0.048 | 0.262 | 0.000 |
 | v3-hybrid+also | marked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 | v3-hybrid+also | unmarked | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 | v3-hybrid+also | all | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 | v3-hybrid+rerank | marked | 25 | 0.920 | 1.000 | 0.000 | 0.000 | 0.000 | 0.000 |
-| v3-hybrid+rerank | unmarked | 17 | 0.529 | 0.941 | 0.706 | 0.235 | 0.706 | 0.000 |
-| v3-hybrid+rerank | all | 42 | 0.762 | 0.976 | 0.286 | 0.095 | 0.286 | 0.000 |
+| v3-hybrid+rerank | unmarked | 17 | 0.529 | 0.941 | 0.824 | 0.118 | 0.706 | 0.000 |
+| v3-hybrid+rerank | all | 42 | 0.762 | 0.976 | 0.333 | 0.048 | 0.286 | 0.000 |
 
 v3-lexical+also: the stale queries have no other phrasings.
 
@@ -259,20 +259,22 @@ v3-hybrid+also: the stale queries have no other phrasings.
 
 ## Suite 5: unmarked update check
 
-Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change ("now", "raised to") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, and 42 after the check got its two grades. "New value" folds the older line in search; "to check" leaves both lines in place and lets the calling agent judge.
+Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change ("now", "raised to") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, 42 after the check got its two grades, 36 from a review of small words ("to work", "from work"), and 52 after the check compared every word, 12 of which are two facts in exactly the same words and cannot be told apart. "New value" folds the older line in search; "to check" leaves both lines in place and lets the calling agent judge.
 
 | Split | Updates | New value | To check | Missed | Lookalikes | Wrongly new value | To check | Precision | Recall |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| dev | 34 | 22 | 7 | 5 | 69 | 0 | 7 | 1.000 | 0.647 |
-| test | 66 | 30 | 23 | 13 | 144 | 0 | 26 | 1.000 | 0.455 |
+| dev | 34 | 14 | 15 | 5 | 95 | 2 | 13 | 0.875 | 0.412 |
+| test | 66 | 17 | 36 | 13 | 206 | 4 | 49 | 0.810 | 0.258 |
 
-Whole corpus: 12 of 430 current lines flagged as possibly outdated, 12 of them in the gold labels. The other 0 need a person to judge (docs/retrieval-v3.md):
+Whole corpus: 10 of 430 current lines flagged as possibly outdated, 10 of them in the gold labels. The other 0 need a person to judge (docs/retrieval-v3.md):
 
-Lines that name a newer one to compare with: 4.
+Lines that name a newer one to compare with: 6.
 
 - areas/finance.md#Lc4fe76ba with areas/fundraising.md#L77fda7b6
+- areas/snoozly-product.md#L30bd2ca2 with areas/marketing.md#L40ee1ff3
 - people/hana-sato.md#La06c76f7 with areas/hiring.md#Lab599f4a
 - people/sam-okafor.md#Lad5345df with people/sam-okafor.md#L610f9a99
+- topics/brand-voice.md#Lc88c9507 with topics/brand-voice.md#Lda24d32b
 - topics/expenses-policy.md#L4fa75d5e with topics/expenses-policy.md#Lad4038a4
 
 ## Suite 3: privacy filter and injection hygiene
