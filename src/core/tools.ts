@@ -1017,6 +1017,7 @@ const memoryWrite = defineTool({
   run: async (ctx, input) => {
     const path = normalisePath(input.path);
     const { text } = prepareContent(ctx, path, input.content);
+    let stored = text;
     if (input.version) {
       // Overwriting: compare with the version being replaced. A missing file or another version
       // fails here exactly as the store would fail the put, so the check never runs on the wrong file.
@@ -1032,6 +1033,8 @@ const memoryWrite = defineTool({
       }
       assertNoSuppression(path, existing.content, text, today(ctx));
       assertNewLinesKeepWords(path, existing.content, text);
+      stored = keepMark(existing.content, text);
+      assertSize(path, stored);
     } else {
       // Creating: nothing can be hidden, but a new file may not plant lines that start after today.
       assertNoSuppression(path, "", text, today(ctx));
@@ -1040,7 +1043,7 @@ const memoryWrite = defineTool({
     assertNoPrivateData(text, { path });
     let saved: StoredFile;
     try {
-      saved = await ctx.store.put(path, text, input.version ?? null, commitInfo("memory_write", ctx));
+      saved = await ctx.store.put(path, stored, input.version ?? null, commitInfo("memory_write", ctx));
     } catch (err) {
       if (errorCode(err) === "NOT_FOUND" && input.version) {
         throw new MemoryError("NOT_FOUND", `${path} does not exist, so there is no version to overwrite.`, {
@@ -1408,9 +1411,11 @@ const memoryStrReplace = defineTool({
     const oldLines = new Set(file.content.split(/\r?\n/));
     const added = text.split("\n").filter((l) => !oldLines.has(l));
     if (added.length > 0) assertNoPrivateData(added.join("\n"), { path });
+    const stored = keepMark(file.content, text);
+    assertSize(path, stored);
     let saved: StoredFile;
     try {
-      saved = await ctx.store.put(path, text, input.version, commitInfo("memory_str_replace", ctx));
+      saved = await ctx.store.put(path, stored, input.version, commitInfo("memory_str_replace", ctx));
     } catch (err) {
       return explainConflict(ctx, path, err, "edit it");
     }

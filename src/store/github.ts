@@ -10,7 +10,7 @@
 
 import { assertCommitPaths, entryKind, MEMORY_ROOTS, normalisePath } from "../core/paths.ts";
 import { MemoryError, type CommitInfo, type CommittedFiles, type FileChange, type LastCommit, type MemoryStore, type Snapshot, type StoredFile, type UnreadFile, type Version } from "../core/types.ts";
-import { inexact, isUsedPath, NO_CONTENT, NOT_TEXT, SUBMODULE, SYMLINK, TOO_DEEP, TOO_LARGE, unreadError } from "../core/unread.ts";
+import { inexact, isUsedPath, NO_CONTENT, NOT_TEXT, NOT_UTF8, SUBMODULE, SYMLINK, TOO_DEEP, TOO_LARGE, unreadError } from "../core/unread.ts";
 import { TtlCache } from "./cache.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
 import { gitBlobSha } from "./memory.ts";
@@ -50,6 +50,8 @@ const MAX_RETRIES = 2;
 const TREE_DEPTH = 5;
 /** Git mode of a symbolic link (0o120000); such entries are never memory files. */
 const SYMLINK_MODE = 0o120000;
+/** Files of one snapshot that are read again on their own because their text did not match their hash: each costs a request. */
+const MAX_SECOND_READS = 10;
 /** Snapshot requests before giving up on a branch that moves during each of them. */
 const MAX_SNAPSHOT_READS = 3;
 const MAX_UPSTREAM_MESSAGE = 200;
@@ -244,11 +246,20 @@ export class GitHubStore implements MemoryStore {
     // An edited copy must change nothing else, so a text that is not that of its blob counts as not read.
     const texts = await Promise.all(files.map(blobText));
     const read = files.splice(0);
+    const wrong: StoredFile[] = [];
     read.forEach((f, i) => {
       const content = texts[i];
-      if (content === undefined) missed.push({ path: f.path, reason: inexact(f.content) });
+      if (content === undefined) wrong.push(f);
       else files.push({ ...f, content });
     });
+    // A second read can get the right text, but not of bytes that are no UTF-8, and only files the tools use are worth it.
+    const again = wrong.filter((f) => inexact(f.content) !== NOT_UTF8 && (entryKind(f.path) !== null || (includeEvals && isEvalPath(f.path)))).slice(0, MAX_SECOND_READS);
+    const second = new Map(await Promise.all(again.map(async (f) => [f.path, await this.get(f.path).catch(() => null)] as const)));
+    for (const f of wrong) {
+      const right = second.get(f.path);
+      if (right) files.push(right);
+      else missed.push({ path: f.path, reason: inexact(f.content) });
+    }
     // Each truncated blob costs one or two more requests, so only re-read files the tools can use;
     // large unrelated files in the repository must not exhaust the Worker's subrequest budget.
     for (const path of truncated) {

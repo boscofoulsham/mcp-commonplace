@@ -15,6 +15,8 @@ export class FakeGitHub {
   readonly bytes = new Map<string, Buffer>();
   /** Changes what the snapshot says about one path; undefined leaves the entry out. */
   node: (path: string, node: TreeNode) => TreeNode | undefined = (_, n) => n;
+  /** Changes what the Contents API says about one path. */
+  contents: (path: string, json: any) => unknown = (_, j) => j;
   /** Changes a whole snapshot answer. */
   answer: (json: any) => unknown = (j) => j;
   /** Runs after a commit was made; throw or return a response to lose its answer. */
@@ -59,7 +61,7 @@ export class FakeGitHub {
       }
       this.requests.push(`get ${path}`);
       const text = this.files.get(path);
-      return text === undefined ? Response.json({ message: "Not Found" }, { status: 404 }) : Response.json({ type: "file", encoding: "base64", content: this.bytes.get(path)?.toString("base64") ?? utf8ToBase64(text), sha: await this.sha(path) });
+      return text === undefined ? Response.json({ message: "Not Found" }, { status: 404 }) : Response.json(this.contents(path, { type: "file", encoding: "base64", content: this.bytes.get(path)?.toString("base64") ?? utf8ToBase64(text), sha: await this.sha(path) }));
     }
     const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { input: { expectedHeadOid: string; message: { headline: string }; fileChanges: { additions: Array<{ path: string; contents: string }>; deletions: Array<{ path: string }> } } } };
     const snapshot = snapshotAnswer(query, variables as unknown as Record<string, string>, `h${this.head}`, await this.tree(""));

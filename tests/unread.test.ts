@@ -39,7 +39,10 @@ const WAYS: Record<string, (gh: FakeGitHub) => void> = {
   "file without an object": (gh) => void (gh.node = blob(null)),
   "symbolic link": (gh) => void (gh.node = (p, n) => (p === "people/dana.md" ? { ...n, mode: 0o120000 } : n)),
   submodule: (gh) => void (gh.node = (p, n) => (p === "people/dana.md" ? { ...n, type: "commit", mode: 0o160000, object: null } : n)),
-  "file whose text is not that of its blob": (gh) => void (gh.node = blob({ oid: "f".repeat(40) })),
+  "file whose text is not that of its blob": (gh) => {
+    gh.node = blob({ oid: "f".repeat(40) });
+    gh.contents = (p, j) => (p === "people/dana.md" ? { ...j, sha: "f".repeat(40) } : j);
+  },
   "file that is not UTF-8": (gh) => gh.addBytes("people/dana.md", Buffer.concat([Buffer.from(DANA), Buffer.from([0x2d, 0x20, 0xe9, 0x0a])])),
 };
 
@@ -160,6 +163,7 @@ describe("the text of a snapshot", () => {
   const one = (text: string, oid: string) => {
     const s = setup({ "people/dana.md": "x\n" });
     s.gh.node = (p, n) => (p === "people/dana.md" ? { ...n, object: { ...n.object, text, oid } } : n);
+    s.gh.contents = (_, j) => ({ ...j, content: Buffer.from(text).toString("base64"), sha: oid });
     return s.store.snapshot();
   };
 
@@ -188,6 +192,47 @@ describe("the text of a snapshot", () => {
     } finally {
       digest.mockRestore();
     }
+  });
+});
+
+describe("a text that arrived wrong in the snapshot", () => {
+  const path = (i: number): string => `topics/note-${String(i).padStart(2, "0")}.md`;
+  const garbled = (n: number) => {
+    const s = setup(Object.fromEntries(Array.from({ length: n }, (_, i) => [path(i), `- [stated] Note ${i} is right.\n`])));
+    s.gh.node = (_, x) => (x.type === "blob" ? { ...x, object: { ...x.object, text: "- [stated] Something else.\n" } } : x);
+    return s;
+  };
+
+  it("is read once more on its own, and used when that text is right", async () => {
+    const { gh, store } = garbled(2);
+    const snap = await store.snapshot();
+    expect(snap.unread).toBeUndefined();
+    expect(snap.files.map((f) => f.content)).toEqual(["- [stated] Note 0 is right.\n", "- [stated] Note 1 is right.\n"]);
+    expect(gh.requests.filter((r) => r.startsWith("get "))).toEqual([`get ${path(0)}`, `get ${path(1)}`]);
+  });
+
+  it("is read again for 10 files at most", async () => {
+    const { gh, store } = garbled(13);
+    const snap = await store.snapshot();
+    expect(gh.requests.filter((r) => r.startsWith("get "))).toHaveLength(10);
+    expect(snap.files).toHaveLength(10);
+    expect(snap.unread!.map((u) => u.path)).toEqual([path(10), path(11), path(12)]);
+  });
+
+  it("stays unread, without failing the snapshot, when the second read is no better", async () => {
+    for (const answer of [(j: any) => ({ ...j, sha: "e".repeat(40) }), () => ({ message: "odd" }), () => { throw new Error("socket closed"); }]) {
+      const { gh, store } = garbled(1);
+      gh.contents = (_, j) => answer(j);
+      expect((await store.snapshot()).unread).toMatchObject([{ path: path(0), reason: expect.stringMatching(/not the text of the file/) }]);
+    }
+  });
+
+  it("is not read again when it is no UTF-8, or no file of the memory", async () => {
+    const { gh, store } = setup({ "README.md": "x\n", "people/tom.md": TOM });
+    gh.addBytes("people/dana.md", Buffer.from([0x2d, 0x20, 0xe9, 0x0a]));
+    gh.node = (p, n) => (p === "README.md" ? { ...n, object: { ...n.object, text: "y\n" } } : n);
+    await store.snapshot();
+    expect(gh.requests.filter((r) => r.startsWith("get "))).toEqual([]);
   });
 });
 
@@ -221,6 +266,13 @@ describe("a file read on its own", () => {
     expect(gh.files.get("people/dana.md")!.split("name: Dana").length).toBe(2);
     expect(gh.files.get("people/dana.md")!.startsWith("\uFEFF---\nname: Dana\n")).toBe(true);
     await call("memory_supersede", { path: "people/dana.md", line_id: /id:(L\w+)/.exec((await call("memory_search", { query: "lives Leeds" })).text)![1]!, new_line: "[stated] Dana Wray lives in York." });
+    expect(gh.files.get("people/dana.md")!.split("\uFEFF").length).toBe(2);
+    const version = async (): Promise<string> => (await store.get("people/dana.md"))!.version;
+    await call("memory_str_replace", { path: "people/dana.md", old: "likes tea", new: "likes coffee", version: await version() });
+    expect(gh.files.get("people/dana.md")!.startsWith("\uFEFF---\nname: Dana\n")).toBe(true);
+    await call("memory_write", { path: "people/dana.md", content: gh.files.get("people/dana.md")!.replace("coffee", "cocoa"), version: await version() });
+    await call("memory_write", { path: "people/dana.md", content: gh.files.get("people/dana.md")!.slice(1).replace("cocoa", "milk"), version: await version() });
+    expect(gh.files.get("people/dana.md")).toMatch(/^\uFEFF---\nname: Dana\n[^\uFEFF]*likes milk/);
     expect(gh.files.get("people/dana.md")!.split("\uFEFF").length).toBe(2);
     expect(gh.files.get("people/dana.md")!.startsWith("\uFEFF")).toBe(true);
   });
