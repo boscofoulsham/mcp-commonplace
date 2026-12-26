@@ -567,3 +567,19 @@ export function assertNoPrivateData(text: string, ctx: PrivacyContext): void {
     details: { findings },
   });
 }
+
+/**
+ * Checks short caller-supplied fields (a title, a description, a URL) one by one, naming the field in a
+ * refusal instead of a line number. For tools whose stored files also hold values the server writes itself.
+ */
+export function assertNoPrivateFields(fields: Record<string, string | undefined>, ctx: PrivacyContext): void {
+  for (const [name, value] of Object.entries(fields)) {
+    if (value === undefined || value === "") continue;
+    try {
+      assertNoPrivateData(value, ctx);
+    } catch (err) {
+      if (!(err instanceof MemoryError)) throw err;
+      throw new MemoryError(err.code, `${name}: ${err.message}`, { ...(err.hint ? { hint: err.hint } : {}), details: { ...err.details, field: name } });
+    }
+  }
+}

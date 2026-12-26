@@ -515,8 +515,8 @@ describe("GitHubStore.snapshot", () => {
     expect(snoozly.version).toBe(await gitBlobSha(UNICODE));
   });
 
-  it("nests the query deep enough for four-segment paths", () => {
-    expect(SNAPSHOT_QUERY.match(/\.\.\. on Tree/g)).toHaveLength(4);
+  it("nests the query deep enough for five-segment paths (project document parts)", () => {
+    expect(SNAPSHOT_QUERY.match(/\.\.\. on Tree/g)).toHaveLength(5);
   });
 
   it("includes evals only when asked, cached separately", async () => {

@@ -7,6 +7,8 @@
 #   GITHUB_CLIENT_SECRET   Client secret of that GitHub OAuth app
 #   MEMORY_GITHUB_TOKEN    Fine-grained token for the private memory repo only:
 #                          Contents read and write, Metadata read
+#   FILE_URL_SECRET        Only with file storage (end of this file): at least 32 random characters that sign
+#                          upload and download URLs, e.g. `openssl rand -base64 48 | npx wrangler secret put FILE_URL_SECRET`
 
 name = "mcp-commonplace"
 main = "src/worker/index.ts"
@@ -57,3 +59,13 @@ enabled = true
 # [[kv_namespaces]]
 # binding = "INDEX_KV"
 # id = "<index-kv-namespace-id>"
+
+# File storage (optional): the bytes of PDFs, images and Office files that agents store with memory_request_upload.
+# Git keeps only each file's metadata (files/<slug>.md). Without this binding and the FILE_URL_SECRET secret the
+# file tools answer NOT_CONFIGURED; saved text documents (memory_save_document) need neither. See docs/setup.md step 13.
+# 1. Create a private bucket (keep public access and r2.dev off):
+#      npx wrangler r2 bucket create mcp-commonplace-files
+# 2. Uncomment the block below, set FILE_URL_SECRET (see the top of this file) and redeploy.
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "mcp-commonplace-files"
