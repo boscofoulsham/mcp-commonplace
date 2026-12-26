@@ -1,6 +1,6 @@
 # MCP specification support
 
-What mcp-commonplace v2 supports from the MCP specification, checked on 9 December 2026 against the installed packages: `@modelcontextprotocol/server` 2.4.0 (with `@modelcontextprotocol/core` 2.4.0), `agents` 0.35.0 (`createMcpHandler` from `agents/mcp/server`) and `@cloudflare/workers-oauth-provider` 1.4.0. The spec pages are the [2026-07-28 changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog) and the 2025-11-25 revision.
+What mcp-commonplace supports from the MCP specification, checked on 9 December 2026 against the installed packages: `@modelcontextprotocol/server` 2.4.0 (with `@modelcontextprotocol/core` 2.4.0), `agents` 0.35.0 (`createMcpHandler` from `agents/mcp/server`) and `@cloudflare/workers-oauth-provider` 1.4.0. The spec pages are the [2026-07-28 changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog) and the 2025-11-25 revision.
 
 Every row names the code or test that shows it. Library paths are under `node_modules/`; line numbers are for the versions above. "SDK automatically" means the SDK does it for any server built on it and a test here shows it happening for this server; it is not code we wrote.
 

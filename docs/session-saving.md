@@ -158,7 +158,7 @@ Every file of a snapshot is checked against its Git hash, so a text that is not 
 
 A new file is only created after GitHub has said, for the exact commit the change is based on, that the path does not exist.
 
-Requests to GitHub: a save makes 3 (snapshot, commit, tidy log), one more when it creates a file, one more while this month has no tidy log yet (last month's is read), and up to 2 more to read `keep.json` when a fact says `replaces: "none"` or a decision is open; an undo makes 3 and a tidy 6. With the vector index on, a save also updates the index for up to three of its files, at up to 11 requests a file; other files are indexed on a later search. That stays under the free plan's 50.
+Requests to GitHub: a save makes 3 (snapshot, commit, tidy log), one more when it creates a file, one more while this month has no tidy log yet (last month's is read), and up to 2 more to read `keep.json` when a fact says `replaces: "none"` or a decision is open; an undo makes 3 and a tidy 6. With the vector index on, a save also updates the index for up to three of its files, at about 10 requests a file; other files are indexed on a later search. That stays under the free plan's 50.
 
 A save (a dry run too), an undo and a tidy always read the memory afresh, never the snapshot of up to 30 seconds ago that search and the brief may use. So what another app has just saved or undone counts.
 

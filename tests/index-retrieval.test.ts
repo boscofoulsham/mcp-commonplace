@@ -38,6 +38,7 @@ async function seededStore(n: number) {
   return store;
 }
 
+vi.setConfig({ testTimeout: 30_000 }); // some tests index 300 files
 beforeEach(() => resetReconcileState());
 afterEach(() => vi.restoreAllMocks());
 
