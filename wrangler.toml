@@ -43,7 +43,8 @@ MEMORY_BRANCH = "main"
 # Live run state dashboards on other origins (docs/runs.md): exact https origins, comma-separated. Default none.
 # DASHBOARD_ORIGINS = "https://dashboard.example.com"
 
-# Once a night, 03:17 UTC. It runs in the memory object; without it a deployed Worker skips it. Every tidy is one commit that memory_undo can reverse. See docs/session-saving.md.
+# Once a night, 03:17 UTC: the tidy, then the vector index if hybrid search is on. It runs in the memory object; without
+# it a deployed Worker skips it. Every tidy is one commit that memory_undo can reverse. See docs/session-saving.md.
 [triggers]
 crons = ["17 3 * * *"]
 
@@ -77,7 +78,7 @@ new_sqlite_classes = ["MemoryEngine"]
 #    1,000 free KV writes a day that sign-ins need:
 #      npx wrangler kv namespace create INDEX_KV
 # 3. Uncomment the three blocks below, put in the INDEX_KV id that step 2 printed, and redeploy.
-#    The index fills itself on the first searches after the deploy.
+#    The index fills itself after the first searches, and at night if [triggers] is there.
 # [ai]
 # binding = "AI"
 #

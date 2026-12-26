@@ -297,7 +297,7 @@ describe("where the work runs", () => {
     const jobs = SCHEDULED_JOBS.splice(0, Infinity, async (_env, cfg, at) => ran.push(`${cfg.memoryRepo.repo} ${at.toISOString()}`));
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      expect(jobs).toHaveLength(1);
+      expect(jobs).toHaveLength(2); // the tidy, then the index
       const time = Date.parse("2026-12-26T03:17:00Z");
       const { env } = withEngine();
       const object = new MemoryEngine({} as DurableObjectState, env);

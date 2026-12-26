@@ -11,15 +11,19 @@
 //   The manifest lives in its own KV namespace (INDEX_KV), so indexing never spends the 1,000 free daily KV writes
 //   that sign-ins need in OAUTH_KV.
 // - The manifest changes only after Vectorize has accepted the change: vectors are written before the manifest
-//   claims them, and deleted before the manifest drops them. If a Vectorize call fails the manifest is left as it
-//   was, so the next sync sees the same difference and tries again; in particular the vector of a deleted line
-//   stays listed until it is really gone, and is never forgotten while still searchable.
+//   claims them, and deleted before the manifest drops them. If a Vectorize call fails or is given up on, nobody knows
+//   whether it took effect, so the manifest notes its ids as "unsure" and drops the path's signature. The next sync
+//   then writes those it wants again and deletes the others. A call that takes effect after it was given up on makes
+//   its ids unsure once more, because a later sync may have settled them in between.
+// - A manifest write that failed is remembered in memory (ManifestMemory) and made again, so KV catches up with what
+//   Vectorize holds, also when an old write lands late, over a newer one.
 // - Inside batch() (used by syncIndex) manifest writes are held back and made once per path at the end, so a
 //   one-line edit costs one KV write, not one for the upsert and another for the delete.
 // - Vectorize returns at most 50 matches when metadata comes back. A path prefix filter is applied to those, so a
 //   narrow prefix can return fewer than topK; the lexical channel still covers it.
 // - Vectorize mutations are applied asynchronously; a vector is searchable a few seconds after the write.
 import type { EmbedKind, Embedder, Reranker, VectorRecord } from "../../core/types.ts";
+import { TooSlow } from "../../core/retrieval/timeout.ts";
 import type { BatchingVectorIndex } from "./sync.ts";
 import { contentHash, normalise, queryText } from "./text.ts";
 
@@ -28,6 +32,8 @@ export const WORKERS_AI_RERANK_MODEL = "@cf/baai/bge-reranker-base";
 /** Most texts one embeddings call accepts (the model's input schema: `text` has maxItems 100). */
 export const WORKERS_AI_EMBED_BATCH = 100;
 const VECTORIZE_UPSERT_CHUNK = 500;
+/** Ids per Vectorize delete call. */
+export const VECTORIZE_DELETE_CHUNK = 100;
 const VECTORIZE_MAX_TOPK_WITH_METADATA = 50;
 
 /** The part of the Workers AI binding we use. The real `Ai` binding satisfies it. */
@@ -103,11 +109,17 @@ export interface VectorizeLike {
   deleteByIds(ids: string[]): Promise<unknown>;
 }
 
+export interface PathEntry {
+  ids: string[];
+  /** Ids a failed call was about; they may be in `ids` too. */
+  unsure: string[];
+}
+
 /** Which full ids are stored for each path. Needed because Vectorize cannot list by path. */
 export interface PathManifest {
-  get(path: string): Promise<string[]>;
-  /** An empty list removes the entry. */
-  set(path: string, ids: string[]): Promise<void>;
+  entry(path: string): Promise<PathEntry>;
+  /** No ids at all removes the entry. */
+  set(path: string, ids: string[], unsure?: string[]): Promise<void>;
 }
 
 /** Order-independent signature of a set of vector ids; equal sets give equal signatures. */
@@ -127,25 +139,70 @@ export interface KvLike {
   }>;
 }
 
+/** What KV should hold for the paths whose last write failed. Shared by every manifest on one namespace. */
+export type ManifestMemory = Map<string, { entry: PathEntry; saved: boolean; hanging: number }>;
+
+const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
+
 export class KvPathManifest implements PathManifest {
   private readonly kv: KvLike;
   private readonly prefix: string;
+  private readonly memory: ManifestMemory;
+  private readonly onLate: (path: string) => void;
 
-  constructor(kv: KvLike, prefix = "idx:") {
+  /** `onLate` is called when a write that was given up on has ended after all; save() then puts KV right. */
+  constructor(kv: KvLike, opts: { prefix?: string; memory?: ManifestMemory; onLate?: (path: string) => void } = {}) {
     this.kv = kv;
-    this.prefix = prefix;
+    this.prefix = opts.prefix ?? "idx:";
+    this.memory = opts.memory ?? new Map();
+    this.onLate = opts.onLate ?? (() => undefined);
   }
 
   async get(path: string): Promise<string[]> {
-    const raw = await this.kv.get(this.prefix + path);
-    if (raw === null) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+    return (await this.entry(path)).ids;
   }
 
-  async set(path: string, ids: string[]): Promise<void> {
-    if (ids.length === 0) await this.kv.delete(this.prefix + path);
-    else await this.kv.put(this.prefix + path, JSON.stringify(ids), { metadata: { sig: await idsSignature(ids) } });
+  async entry(path: string): Promise<PathEntry> {
+    const known = this.memory.get(path);
+    if (known) return known.entry;
+    const raw = await this.kv.get(this.prefix + path);
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    if (Array.isArray(parsed)) return { ids: strings(parsed), unsure: [] };
+    const both = parsed as { ids?: unknown; unsure?: unknown } | null;
+    return { ids: strings(both?.ids), unsure: strings(both?.unsure) };
+  }
+
+  async set(path: string, ids: string[], unsure: string[] = []): Promise<void> {
+    const entry = { ids, unsure };
+    try {
+      if (unsure.length > 0) await this.kv.put(this.prefix + path, JSON.stringify(entry), { metadata: { sig: "" } });
+      else if (ids.length === 0) await this.kv.delete(this.prefix + path);
+      else await this.kv.put(this.prefix + path, JSON.stringify(ids), { metadata: { sig: await idsSignature(ids) } });
+    } catch (e) {
+      const note = this.memory.get(path) ?? { entry, saved: false, hanging: 0 };
+      Object.assign(note, { entry, saved: false });
+      this.memory.set(path, note);
+      if (e instanceof TooSlow && e.landed) {
+        note.hanging++;
+        const ended = (): void => {
+          note.hanging--;
+          note.saved = false;
+          this.onLate(path);
+        };
+        e.landed.then(ended, ended);
+      }
+      throw e;
+    }
+    const note = this.memory.get(path);
+    if (!note) return;
+    Object.assign(note, { entry, saved: true });
+    if (note.hanging === 0) this.memory.delete(path);
+  }
+
+  /** Makes the path's last write again if KV may not have it. */
+  async save(path: string): Promise<void> {
+    const note = this.memory.get(path);
+    if (note && !note.saved) await this.set(path, note.entry.ids, note.entry.unsure);
   }
 
   /** path to signature for every indexed path, in one KV list call per 1000 paths. */
@@ -158,9 +215,11 @@ export class KvPathManifest implements PathManifest {
         const sig = (k.metadata as { sig?: unknown } | undefined)?.sig;
         out.set(k.name.slice(this.prefix.length), typeof sig === "string" ? sig : "");
       }
-      if (page.list_complete || !page.cursor) return out;
+      if (page.list_complete || !page.cursor) break;
       cursor = page.cursor;
     }
+    for (const [path, note] of this.memory) if (!note.saved) out.set(path, "");
+    return out;
   }
 }
 
@@ -170,58 +229,94 @@ function pathOfId(id: string): string {
   return hash === -1 ? id : id.slice(0, hash);
 }
 
+interface Known {
+  ids: Set<string>;
+  unsure: Set<string>;
+}
+
+function groupByPath(ids: string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const id of ids) {
+    const list = out.get(pathOfId(id));
+    if (list) list.push(id);
+    else out.set(pathOfId(id), [id]);
+  }
+  return out;
+}
+
 export class VectorizeVectorIndex implements BatchingVectorIndex {
   private readonly binding: VectorizeLike;
   private readonly manifest: PathManifest;
-  /** Manifest contents as stored in KV, read or written by this instance (one instance serves one request). */
-  private readonly known = new Map<string, Set<string>>();
-  /** Inside batch(): the new id set of every path changed so far, written when the batch succeeds. */
-  private held?: Map<string, Set<string>>;
+  private readonly onLate: (ids: string[]) => void;
+  /** Manifest contents as this instance read or wrote them. So one instance serves one piece of work, not a whole request. */
+  private readonly known = new Map<string, Known>();
+  /** Inside batch(): the new state of every path changed so far, written when the batch ends. */
+  private held?: Map<string, Known>;
 
-  constructor(binding: VectorizeLike, manifest: PathManifest) {
+  /** `onLate` is called with the ids of a call that was given up on and took effect after all: pass them to doubt(). */
+  constructor(binding: VectorizeLike, manifest: PathManifest, onLate: (ids: string[]) => void = () => undefined) {
     this.binding = binding;
     this.manifest = manifest;
+    this.onLate = onLate;
   }
 
-  private async stored(path: string): Promise<Set<string>> {
-    let set = this.known.get(path);
-    if (!set) {
-      set = new Set(await this.manifest.get(path));
-      this.known.set(path, set);
-    }
-    return set;
+  private async current(path: string): Promise<Known> {
+    const now = this.held?.get(path) ?? this.known.get(path);
+    if (now) return now;
+    const entry = await this.manifest.entry(path);
+    const read = { ids: new Set(entry.ids), unsure: new Set(entry.unsure) };
+    this.known.set(path, read);
+    return read;
   }
 
-  private async current(path: string): Promise<Set<string>> {
-    return this.held?.get(path) ?? (await this.stored(path));
-  }
-
-  /** Records a path's new id set: held back inside a batch, otherwise written now. */
-  private async commit(path: string, ids: Set<string>): Promise<void> {
+  /** Records a path's new state: held back inside a batch, otherwise written now. */
+  private async commit(path: string, state: Known): Promise<void> {
     if (this.held) {
-      this.held.set(path, ids);
+      this.held.set(path, state);
       return;
     }
-    await this.manifest.set(path, [...ids]);
-    this.known.set(path, ids);
+    await this.manifest.set(path, [...state.ids], [...state.unsure]);
+    this.known.set(path, state);
   }
 
+  /** Notes that nobody knows whether these ids are stored. */
+  async doubt(ids: string[]): Promise<void> {
+    for (const [path, some] of groupByPath(ids)) {
+      const { ids: stored, unsure } = await this.current(path);
+      if (some.every((id) => unsure.has(id))) continue;
+      await this.commit(path, { ids: stored, unsure: new Set([...unsure, ...some]) });
+    }
+  }
+
+  /** One Vectorize call that changes these ids. */
+  private async change(ids: string[], call: () => Promise<unknown>): Promise<void> {
+    try {
+      await call();
+    } catch (e) {
+      if (e instanceof TooSlow) e.landed?.then(() => this.onLate(ids), () => undefined);
+      // The first error is the one to report. If this fails too, the manifest's memory has it.
+      await this.doubt(ids).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** One manifest write per changed path when `fn` ends. If it fails, what did succeed is still recorded. */
   async batch<T>(fn: () => Promise<T>): Promise<T> {
     if (this.held) return fn(); // nested: the outer batch writes
-    const held = new Map<string, Set<string>>();
+    const held = new Map<string, Known>();
     this.held = held;
+    const write = async (): Promise<void> => {
+      this.held = undefined;
+      await Promise.all([...held].map(([path, state]) => this.commit(path, state)));
+    };
     let out: T;
     try {
       out = await fn();
-    } finally {
-      this.held = undefined;
+    } catch (e) {
+      await write().catch(() => undefined);
+      throw e;
     }
-    await Promise.all(
-      [...held].map(async ([path, ids]) => {
-        await this.manifest.set(path, [...ids]);
-        this.known.set(path, ids);
-      }),
-    );
+    await write();
     return out;
   }
 
@@ -234,24 +329,28 @@ export class VectorizeVectorIndex implements BatchingVectorIndex {
       })),
     );
     for (let i = 0; i < rows.length; i += VECTORIZE_UPSERT_CHUNK) {
-      await this.binding.upsert(rows.slice(i, i + VECTORIZE_UPSERT_CHUNK));
-    }
-    const byPath = new Map<string, string[]>();
-    for (const r of records) byPath.set(r.metadata.path, [...(byPath.get(r.metadata.path) ?? []), r.id]);
-    for (const [path, ids] of byPath) {
-      await this.commit(path, new Set([...(await this.current(path)), ...ids]));
+      const chunk = rows.slice(i, i + VECTORIZE_UPSERT_CHUNK);
+      const ids = chunk.map((r) => r.metadata.id);
+      await this.change(ids, () => this.binding.upsert(chunk));
+      for (const [path, some] of groupByPath(ids)) {
+        const now = await this.current(path);
+        const done = new Set(some);
+        await this.commit(path, { ids: new Set([...now.ids, ...some]), unsure: new Set([...now.unsure].filter((id) => !done.has(id))) });
+      }
     }
   }
 
   async deleteByIds(ids: string[]): Promise<void> {
-    if (ids.length === 0) return;
-    const hashed = await Promise.all(ids.map(async (id) => (await contentHash(id)).slice(0, 32)));
-    await this.binding.deleteByIds(hashed);
-    const byPath = new Map<string, string[]>();
-    for (const id of ids) byPath.set(pathOfId(id), [...(byPath.get(pathOfId(id)) ?? []), id]);
-    for (const [path, gone] of byPath) {
-      const drop = new Set(gone);
-      await this.commit(path, new Set([...(await this.current(path))].filter((id) => !drop.has(id))));
+    for (let i = 0; i < ids.length; i += VECTORIZE_DELETE_CHUNK) {
+      const chunk = ids.slice(i, i + VECTORIZE_DELETE_CHUNK);
+      const hashed = await Promise.all(chunk.map(async (id) => (await contentHash(id)).slice(0, 32)));
+      await this.change(chunk, () => this.binding.deleteByIds(hashed));
+      for (const [path, some] of groupByPath(chunk)) {
+        const now = await this.current(path);
+        const gone = new Set(some);
+        const left = (set: Set<string>): Set<string> => new Set([...set].filter((id) => !gone.has(id)));
+        await this.commit(path, { ids: left(now.ids), unsure: left(now.unsure) });
+      }
     }
   }
 
@@ -273,6 +372,10 @@ export class VectorizeVectorIndex implements BatchingVectorIndex {
   }
 
   async idsForPath(path: string): Promise<string[]> {
-    return [...(await this.current(path))];
+    return [...(await this.current(path)).ids];
+  }
+
+  async unsureForPath(path: string): Promise<string[]> {
+    return [...(await this.current(path)).unsure];
   }
 }

@@ -1,6 +1,6 @@
-// The Worker's scheduled handler: one nightly tidy of the memory (src/core/session/tidy.ts). It has no user and no
-// request, so it never touches OAuth, Workers AI or Vectorize: search reads end dates from the repository itself, and
-// the vector index brings the edited files up to date on a later search.
+// The nightly tidy of the memory (src/core/session/tidy.ts), run by the Worker's scheduled handler. It has no user and no
+// request, and never touches OAuth, Workers AI or Vectorize: the job after it (nightlyIndex in retrieval.ts) brings the
+// vector index up to date with what it changed.
 import { runTidy, type TidyOutcome } from "../core/session/tidy.ts";
 import type { MemoryStore } from "../core/types.ts";
 

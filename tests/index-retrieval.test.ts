@@ -147,7 +147,7 @@ describe("self-heal", () => {
 
   it("a search schedules one reconcile; later searches finish the job and record the head", async () => {
     const { env, vectorize, kv } = makeEnv();
-    const store = await seededStore(12);
+    const store = await seededStore(300);
     const { ctx, settle } = makeCtx();
     const deps = retrievalDepsFromEnv(env, store, ctx)!;
 
@@ -156,7 +156,7 @@ describe("self-heal", () => {
     await settle();
     const firstPass = [...kv.store.keys()].filter((k) => k.startsWith("idx:")).length;
     expect(firstPass).toBeGreaterThan(0);
-    expect(firstPass).toBeLessThan(12);
+    expect(firstPass).toBeLessThan(300);
     expect(kv.store.has(HEAD_KEY)).toBe(false);
 
     for (let i = 0; i < 5 && !kv.store.has(HEAD_KEY); i++) {
@@ -164,9 +164,9 @@ describe("self-heal", () => {
       await deps.index!.query(query(), 5);
       await settle();
     }
-    expect([...kv.store.keys()].filter((k) => k.startsWith("idx:"))).toHaveLength(12);
+    expect([...kv.store.keys()].filter((k) => k.startsWith("idx:"))).toHaveLength(300);
     expect(kv.store.get(HEAD_KEY)?.value).toBe((await store.snapshot()).head);
-    expect(vectorize.rows.size).toBeGreaterThanOrEqual(12);
+    expect(vectorize.rows.size).toBeGreaterThanOrEqual(300);
   });
 
   it("does not schedule anything without an execution context", async () => {
@@ -244,10 +244,11 @@ describe("self-heal", () => {
   });
 
   it("worst-case cost per file: manifest read, embeds, upserts, delete, manifest write, failure record", () => {
-    expect(pathSyncCost(0)).toBe(4);
-    expect(pathSyncCost(1)).toBe(6);
-    expect(pathSyncCost(RECONCILE_MAX_DOCS)).toBe(7);
-    expect(pathSyncCost(201)).toBe(9);
+    expect(pathSyncCost(0, 0)).toBe(3);
+    expect(pathSyncCost(0, 1)).toBe(4);
+    expect(pathSyncCost(1, 100)).toBe(6);
+    expect(pathSyncCost(200, 0)).toBe(6);
+    expect(pathSyncCost(201, 250)).toBe(11);
   });
 
   it("splits a 1,200-line file under the 64 KB cap across reconciles, within the budget on every pass", async () => {
@@ -284,12 +285,12 @@ describe("self-heal", () => {
 
   it("stops before the budget when many files are out of date", async () => {
     const p = parts();
-    const store = await seededStore(30);
+    const store = await seededStore(300);
     const r = await reconcile({ store, ...p.bindings }, NOW);
     expect(r.complete).toBe(false);
     expect(r.paths).toBeGreaterThan(0);
     expect(r.subrequests).toBeLessThanOrEqual(RECONCILE_SUBREQUEST_BUDGET);
-    expect(r.subrequests).toBeGreaterThan(RECONCILE_SUBREQUEST_BUDGET - pathSyncCost(RECONCILE_MAX_DOCS));
+    expect(r.subrequests).toBeGreaterThan(RECONCILE_SUBREQUEST_BUDGET - pathSyncCost(RECONCILE_MAX_DOCS, 0));
   });
 
   it("a file that keeps failing is recorded, then skipped, and does not block the files after it", async () => {

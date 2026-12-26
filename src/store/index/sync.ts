@@ -41,11 +41,16 @@ export interface SyncResult {
 }
 
 /**
- * An index that can hold back its per-path bookkeeping while `fn` runs and write it once at the end, and not at
- * all if `fn` fails (VectorizeVectorIndex: one manifest write per path per sync instead of one per call).
+ * An index that can hold back its per-path bookkeeping while `fn` runs and write it once at the end
+ * (VectorizeVectorIndex: one manifest write per path per sync instead of one per call).
  */
 export interface BatchingVectorIndex extends VectorIndex {
   batch<T>(fn: () => Promise<T>): Promise<T>;
+  /**
+   * Ids of a path that may or may not be stored, because the call that wrote or deleted them failed or was given up
+   * on. A sync writes the wanted ones again and deletes the rest.
+   */
+  unsureForPath(path: string): Promise<string[]>;
 }
 
 function isBatching(index: VectorIndex): index is BatchingVectorIndex {
@@ -123,15 +128,16 @@ export async function syncIndex(
     await Promise.all(
       pathList.slice(i, i + PATH_PARALLELISM).map(async (path) => {
         const existing = new Set(await index.idsForPath(path));
+        const unsure = new Set(isBatching(index) ? await index.unsureForPath(path) : []);
         const wanted = desiredByPath.get(path) ?? [];
         const wantedIds = new Set(wanted.map((w) => w.id));
         const missing: Planned[] = [];
         for (const w of wanted) {
-          if (existing.has(w.id)) reused++;
+          if (existing.has(w.id) && !unsure.has(w.id)) reused++;
           else missing.push(w);
         }
         missingByPath.set(path, missing);
-        staleByPath.set(path, [...existing].filter((id) => !wantedIds.has(id)));
+        staleByPath.set(path, [...new Set([...existing, ...unsure])].filter((id) => !wantedIds.has(id)));
       }),
     );
   }

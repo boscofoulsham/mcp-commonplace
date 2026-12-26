@@ -13,26 +13,32 @@
 //   large file is finished by the self-heal). With an ExecutionContext the work runs in ctx.waitUntil, so the write
 //   returns at once; failures are logged and never fail the write.
 // - self-heal: a freshly deployed Worker has an empty index and nobody to run a command. The first search in an
-//   isolate (and then at most once a minute) schedules a reconcile in waitUntil. It compares the current head with
-//   "retrieval:head" in KV (the last head that was fully indexed). If they differ it lists the signature of every
-//   indexed path, picks the files whose signature differs plus indexed paths that no longer exist, and indexes as
-//   many of them as fit its budget. Later searches continue where the last one stopped, and "retrieval:head" is
-//   written only when nothing is left.
+//   isolate (and then at most once a minute) starts a reconcile in waitUntil, and so does the nightly job. It compares
+//   the current head with "retrieval:head" in KV (the last head that was fully indexed). If they differ it lists the
+//   signature of every indexed path, picks the files whose signature differs plus indexed paths that no longer exist,
+//   and indexes as many of them as fit its budget. A later one continues where the last one stopped, and
+//   "retrieval:head" is written only when nothing is left.
+// All of it goes through the queue in index-work.ts, one file at a time and with a time limit on every call.
 //
-// Workers limits: the free plan allows 50 subrequests and 1,000 calls to Cloudflare's own services per invocation.
-// Cloudflare's page does not say which of the two Workers AI and Vectorize calls count against, so the reconcile
-// counts every binding call it makes against RECONCILE_SUBREQUEST_BUDGET (40), which stays under 50 either way,
-// leaving room for the search that scheduled it. Before each
-// file it checks the worst case for that file (pathSyncCost) still fits, and embeds at most RECONCILE_MAX_DOCS new
-// lines per pass; a file with more is split across passes. Embedding is batched 100 texts per AI call (the model's
-// documented maximum). A file that fails is recorded under "idx-failed:<path>" with a count and the head; after
-// MAX_ATTEMPTS failures at one head it is skipped, so the files after it still get indexed, and it is tried again
-// once the repo changes.
+// Workers limits. "Workers on the free plan remain limited to 50 external subrequests and 1000 subrequests to
+// Cloudflare services per invocation" (developers.cloudflare.com/changelog/post/2026-02-11-subrequests-limit/). The
+// pages name R2, KV and D1 as examples; Workers AI and Vectorize are Cloudflare services too, though no page lists them
+// by name. So a reconcile may make RECONCILE_SUBREQUEST_BUDGET (900) binding calls, and the snapshot is its one external
+// call. Should Cloudflare count some of them against the 50 after all, the call fails with "Too many subrequests": the
+// pass then ends without blaming the file, keeps what it has done, and the next one goes on from there.
+//
+// Before each file it checks that the worst case for that file (pathSyncCost) still fits, and embeds at most
+// RECONCILE_MAX_DOCS new lines per pass, DOCS_PER_PIECE at a time. That is about 200 neurons of the 10,000 a day that
+// are free. Embedding is batched 100 texts per AI call (the model's documented maximum). A file that fails or gets no
+// answer in time is recorded under "idx-failed:<path>" with a count and the head; after MAX_ATTEMPTS failures at one
+// head it is skipped, so the files after it still get indexed, and it is tried again once the repo changes.
 import { buildCorpus, fileCorpus } from "../core/retrieval/index.ts";
+import { inTime, TooSlow } from "../core/retrieval/timeout.ts";
 import type { MemoryStore, RetrievalDeps, RetrievalDoc, VectorIndex } from "../core/types.ts";
 import { unreadAt } from "../core/unread.ts";
 import {
   KvPathManifest,
+  VECTORIZE_DELETE_CHUNK,
   VectorizeVectorIndex,
   WORKERS_AI_EMBED_BATCH,
   WorkersAiEmbedder,
@@ -40,31 +46,43 @@ import {
   idsSignature,
 } from "../store/index/workers-ai.ts";
 import type { AiLike, KvLike, VectorizeLike } from "../store/index/workers-ai.ts";
-import { UPSERT_CHUNK, createOnWrite, desiredVectorIds, syncIndex } from "../store/index/sync.ts";
+import { UPSERT_CHUNK, desiredVectorIds, syncIndex, type SyncResult } from "../store/index/sync.ts";
+import { IndexWork, limited, TIMING, type Bindings, type Meter, type Piece } from "./index-work.ts";
 
 export const HEAD_KEY = "retrieval:head";
 export const FAILED_PREFIX = "idx-failed:";
-/** Binding calls one reconcile may make: a conservative budget, well under the free plan's per-invocation limits. */
-export const RECONCILE_SUBREQUEST_BUDGET = 40;
-/** New lines one reconcile embeds; bounds its wall time as well as its subrequests. */
-export const RECONCILE_MAX_DOCS = 200;
-/** New lines one write indexes straight away: at most 11 subrequests (pathSyncCost(500) less the failure record). */
-export const ON_WRITE_MAX_DOCS = 500;
+/** Binding calls one reconcile may make: under the 1,000 of the free plan, with room for the request that started it. */
+export const RECONCILE_SUBREQUEST_BUDGET = 900;
+/** New lines one reconcile embeds; bounds its CPU and wall time as well as its calls. */
+export const RECONCILE_MAX_DOCS = 2500;
+/** New lines indexed as one piece of work, so that it ends well within its time. */
+export const DOCS_PER_PIECE = 500;
+/** New lines one write indexes straight away; a reconcile does the rest. */
+export const ON_WRITE_MAX_DOCS = DOCS_PER_PIECE;
+/** Files that got no answer in time after which a reconcile stops: the service is not answering anybody. */
+export const MAX_TIMEOUTS = 3;
 /** Failed attempts at one head after which a file is skipped until the repo changes. */
 export const MAX_ATTEMPTS = 3;
 /** Failure records expire on their own, so a file deleted while failing leaves nothing behind for long. */
 const FAILURE_TTL_SECONDS = 7 * 24 * 60 * 60;
 /** The snapshot: one GitHub GraphQL call (more only for files too large to come inline, which are rare). */
 const SNAPSHOT_SUBREQUESTS = 1;
-const RECONCILE_MIN_INTERVAL_MS = 60_000;
 
-/** Isolate-wide state: one reconcile at a time, and not more than one start a minute. */
-const state = { running: false, lastStart: 0 };
+/** Isolate-wide state: one reconcile at a time (`until` is when a running one has used up its time), and not more than one start a minute. */
+const state: { pass: object | undefined; until: number; lastStart: number } = { pass: undefined, until: 0, lastStart: 0 };
+
+/** One queue per KV namespace, which in a deployed Worker is one. */
+const queues = new WeakMap<KvLike, IndexWork>();
+
+function workOn(kv: KvLike): IndexWork {
+  let work = queues.get(kv);
+  if (!work) queues.set(kv, (work = new IndexWork((calls) => calls.delete(HEAD_KEY))));
+  return work;
+}
 
 /** Test hook: forget the isolate state. */
 export function resetReconcileState(): void {
-  state.running = false;
-  state.lastStart = 0;
+  Object.assign(state, { pass: undefined, until: 0, lastStart: 0 });
 }
 
 function message(e: unknown): string {
@@ -81,70 +99,19 @@ export function rerankEnabled(env: Pick<Env, "RERANK">): boolean {
 }
 
 /**
- * Worst-case subrequests for syncing one file with at most `newDocs` new lines: manifest read, embed calls
- * (100 texts each), Vectorize upserts (syncIndex sends UPSERT_CHUNK records each), one Vectorize delete, one
- * manifest write, and one write or delete of its failure record.
+ * Worst-case binding calls for syncing one file with at most `newDocs` new lines and `stored` ids in its manifest:
+ * manifest read, embed calls (100 texts each), Vectorize upserts (syncIndex sends UPSERT_CHUNK records each), Vectorize
+ * deletes (100 ids each), one manifest write, and one write or delete of its failure record.
  */
-export function pathSyncCost(newDocs: number): number {
-  return 1 + Math.ceil(newDocs / WORKERS_AI_EMBED_BATCH) + Math.ceil(newDocs / UPSERT_CHUNK) + 1 + 1 + 1;
+export function pathSyncCost(newDocs: number, stored: number): number {
+  return 1 + Math.ceil(newDocs / WORKERS_AI_EMBED_BATCH) + Math.ceil(newDocs / UPSERT_CHUNK) + Math.ceil(stored / VECTORIZE_DELETE_CHUNK) + 1 + 1;
 }
 
-/** The most new lines (up to `cap`) whose worst case fits in `room` subrequests, or -1 if not even none fit. */
-function newDocsWithin(room: number, cap: number): number {
+/** The most new lines (up to `cap`) whose worst case fits in `room` calls, or -1 if not even none fit. */
+function newDocsWithin(room: number, cap: number, stored: number): number {
   let n = cap;
-  while (n >= 0 && pathSyncCost(n) > room) n--;
+  while (n >= 0 && pathSyncCost(n, stored) > room) n--;
   return n;
-}
-
-interface Meter {
-  n: number;
-}
-
-function meteredAi(ai: AiLike, meter: Meter): AiLike {
-  return {
-    run: (model, inputs) => {
-      meter.n++;
-      return ai.run(model, inputs);
-    },
-  };
-}
-
-function meteredVectorize(v: VectorizeLike, meter: Meter): VectorizeLike {
-  return {
-    query: (vector, options) => {
-      meter.n++;
-      return v.query(vector, options);
-    },
-    upsert: (vectors) => {
-      meter.n++;
-      return v.upsert(vectors);
-    },
-    deleteByIds: (ids) => {
-      meter.n++;
-      return v.deleteByIds(ids);
-    },
-  };
-}
-
-function meteredKv(kv: KvLike, meter: Meter): KvLike {
-  return {
-    get: (key) => {
-      meter.n++;
-      return kv.get(key);
-    },
-    put: (key, value, options) => {
-      meter.n++;
-      return kv.put(key, value, options);
-    },
-    delete: (key) => {
-      meter.n++;
-      return kv.delete(key);
-    },
-    list: (options) => {
-      meter.n++;
-      return kv.list(options);
-    },
-  };
 }
 
 interface Failure {
@@ -180,23 +147,38 @@ export interface ReconcileResult {
   subrequests: number;
 }
 
-/** Brings as many out-of-date files into the index as the budget allows. Exported for tests. */
-export async function reconcile(
-  deps: { store: MemoryStore; ai: AiLike; vectorize: VectorizeLike; kv: KvLike },
-  now: Date,
-): Promise<ReconcileResult> {
-  const meter: Meter = { n: SNAPSHOT_SUBREQUESTS };
-  const kv = meteredKv(deps.kv, meter);
-  const embedder = new WorkersAiEmbedder(meteredAi(deps.ai, meter));
-  const manifest = new KvPathManifest(kv);
-  const index = new VectorizeVectorIndex(meteredVectorize(deps.vectorize, meter), manifest);
+/** Brings one file's vectors in line with `docs`, at most `maxNew` new lines of them. */
+async function syncPath(piece: Piece, path: string, docs: RetrievalDoc[], maxNew: number): Promise<SyncResult> {
+  const result = await syncIndex(docs, piece.embedder, piece.index, { knownPaths: [path], batchSize: WORKERS_AI_EMBED_BATCH, maxNew });
+  await piece.manifest.save(path);
+  return result;
+}
 
-  const snapshot = await deps.store.snapshot();
-  if ((await kv.get(HEAD_KEY)) === snapshot.head) return { complete: true, paths: 0, skipped: 0, subrequests: meter.n };
+/** Cloudflare refuses further calls in this invocation (both wordings are in use), so nothing more can be done in it. */
+function outOfCalls(e: unknown): boolean {
+  return /too many (subrequests|api requests)/i.test(message(e));
+}
+
+/** Brings as many out-of-date files into the index as the budget allows. */
+export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Date): Promise<ReconcileResult> {
+  const meter: Meter = { n: SNAPSHOT_SUBREQUESTS };
+  const until = Date.now() + TIMING.pass;
+  // No file is started that could not be finished, with its failure record, before the pass has used up its time.
+  const lastCall = until - 2 * TIMING.piece - TIMING.call;
+  const work = workOn(deps.kv);
+  const since = work.now();
+  const { kv } = limited(deps, meter, until);
+
+  const snapshot = await inTime(TIMING.snapshot, () => deps.store.snapshot());
+  if (!work.isSuspect() && (await kv.get(HEAD_KEY)) === snapshot.head) return { complete: true, paths: 0, skipped: 0, subrequests: meter.n };
 
   const byPath = new Map<string, RetrievalDoc[]>();
-  for (const d of buildCorpus(snapshot, now)) byPath.set(d.path, [...(byPath.get(d.path) ?? []), d]);
-  const indexed = await manifest.signatures();
+  for (const d of buildCorpus(snapshot, now)) {
+    const docs = byPath.get(d.path);
+    if (docs) docs.push(d);
+    else byPath.set(d.path, [d]);
+  }
+  const indexed = await work.run(deps, meter, (piece) => piece.manifest.signatures());
   const failures = await readFailures(kv);
 
   const outOfDate: string[] = [];
@@ -209,7 +191,28 @@ export async function reconcile(
   const skippedPaths: string[] = [];
   let complete = true;
   let paths = 0;
+  let timeouts = 0;
   let docsLeft = RECONCILE_MAX_DOCS;
+
+  /** One piece of work on one file. "stop" ends the pass, "leave" goes on to the next file. */
+  const onePiece = (path: string, pathDocs: RetrievalDoc[]): Promise<"stop" | "leave" | "more" | "done"> =>
+    work.run(deps, meter, async (piece) => {
+      if (Date.now() > until - TIMING.piece) return "stop";
+      // The write that came in since has its own update, from a newer text than this snapshot's.
+      if (work.writtenSince(since, path)) return "leave";
+      // Keep one call for the final head write.
+      const room = RECONCILE_SUBREQUEST_BUDGET - 1 - meter.n;
+      const cap = Math.min(docsLeft, pathDocs.length, DOCS_PER_PIECE);
+      const enough = (n: number): boolean => n > 0 || (n === 0 && pathDocs.length === 0);
+      if (!enough(newDocsWithin(room, cap, 0))) return "stop";
+      const stored = (await piece.index.idsForPath(path)).length + (await piece.index.unsureForPath(path)).length;
+      const n = newDocsWithin(room, cap, stored);
+      if (!enough(n)) return "stop";
+      const r = await syncPath(piece, path, pathDocs, n);
+      docsLeft -= r.embedded;
+      return r.pending > 0 ? "more" : "done";
+    });
+
   for (const path of outOfDate) {
     const failure = failures.get(path);
     const attempts = failure?.head === snapshot.head ? failure.count : 0;
@@ -217,63 +220,107 @@ export async function reconcile(
       skippedPaths.push(path);
       continue;
     }
-    const pathDocs = byPath.get(path) ?? [];
-    // Keep one subrequest for the final head write.
-    const n = newDocsWithin(RECONCILE_SUBREQUEST_BUDGET - 1 - meter.n, Math.min(docsLeft, pathDocs.length));
-    if (n < 0 || (n === 0 && pathDocs.length > 0)) {
-      complete = false;
-      break;
-    }
+    let step: "stop" | "leave" | "more" | "done" = "more";
     try {
-      const r = await syncIndex(pathDocs, embedder, index, { knownPaths: [path], batchSize: WORKERS_AI_EMBED_BATCH, maxNew: n });
-      docsLeft -= r.embedded;
-      if (r.pending > 0) complete = false;
-      else paths++;
-      if (failure) await kv.delete(FAILED_PREFIX + path);
+      while (step === "more") step = Date.now() > lastCall ? "stop" : await onePiece(path, byPath.get(path) ?? []);
+      if (step === "done") {
+        paths++;
+        if (failure) await kv.delete(FAILED_PREFIX + path);
+      }
     } catch (e) {
       complete = false;
+      if (outOfCalls(e)) {
+        logFailure("index reconcile, which goes on in the next one,", e);
+        break;
+      }
       const count = attempts + 1;
       logFailure(`indexing ${path} (attempt ${count} of ${MAX_ATTEMPTS})`, e);
-      await kv.put(FAILED_PREFIX + path, JSON.stringify({ count, head: snapshot.head, error: message(e).slice(0, 200) }), {
-        metadata: { count, head: snapshot.head },
-        expirationTtl: FAILURE_TTL_SECONDS,
-      });
+      try {
+        await kv.put(FAILED_PREFIX + path, JSON.stringify({ count, head: snapshot.head, error: message(e).slice(0, 200) }), {
+          metadata: { count, head: snapshot.head },
+          expirationTtl: FAILURE_TTL_SECONDS,
+        });
+      } catch (e2) {
+        logFailure(`recording that ${path} failed`, e2);
+      }
+      if (e instanceof TooSlow && ++timeouts >= MAX_TIMEOUTS) break;
+      continue;
     }
+    if (step !== "done") complete = false;
+    if (step === "stop") break;
   }
   if (complete) {
-    await kv.put(HEAD_KEY, snapshot.head);
-    if (skippedPaths.length > 0) {
-      console.error(
-        `mcp-commonplace: index is up to date except ${skippedPaths.join(", ")}, which failed ${MAX_ATTEMPTS} times; they are tried again after the next change to the repo.`,
-      );
-    }
+    complete = await work.run(deps, meter, async (piece) => {
+      if (work.writtenSince(since) || Date.now() > until - TIMING.piece) return false;
+      try {
+        await piece.kv.put(HEAD_KEY, snapshot.head);
+      } catch (e) {
+        // It may still land, on top of a newer state.
+        if (e instanceof TooSlow) e.landed?.then(() => work.distrust(), () => undefined);
+        throw e;
+      }
+      work.trust();
+      return true;
+    });
+  }
+  if (complete && skippedPaths.length > 0) {
+    console.error(
+      `mcp-commonplace: index is up to date except ${skippedPaths.join(", ")}, which failed ${MAX_ATTEMPTS} times; they are tried again after the next change to the repo.`,
+    );
   }
   return { complete, paths, skipped: skippedPaths.length, subrequests: meter.n };
 }
 
-export function retrievalDepsFromEnv(env: Env, store: MemoryStore, ctx?: Pick<ExecutionContext, "waitUntil">): RetrievalDeps | undefined {
+/** Runs a reconcile unless one is running, and logs what it did. One that has used up its time no longer counts as running. */
+async function runPass(deps: { store: MemoryStore } & Bindings, now: Date): Promise<void> {
+  if (state.pass && Date.now() < state.until) return;
+  if (state.pass) console.error("mcp-commonplace: the last index reconcile never ended; starting another");
+  const pass = {};
+  Object.assign(state, { pass, until: Date.now() + TIMING.pass, lastStart: Date.now() });
+  try {
+    const r = await inTime(TIMING.pass, () => reconcile(deps, now));
+    if (r.paths > 0 || !r.complete) {
+      console.log(`mcp-commonplace: index reconcile: ${r.paths} files done, ${r.complete ? "complete" : "more to do"}, ${r.subrequests} calls`);
+    }
+  } catch (e) {
+    logFailure("index reconcile", e);
+  } finally {
+    if (state.pass === pass) state.pass = undefined;
+  }
+}
+
+function bindingsFrom(env: Env): Bindings | undefined {
   if (!env.AI || !env.VECTORIZE || !env.INDEX_KV) return undefined;
-  const ai = env.AI as unknown as AiLike;
-  const vectorize = env.VECTORIZE as unknown as VectorizeLike;
-  const kv = env.INDEX_KV as unknown as KvLike;
+  return { ai: env.AI as unknown as AiLike, vectorize: env.VECTORIZE as unknown as VectorizeLike, kv: env.INDEX_KV as unknown as KvLike };
+}
+
+/** The nightly reconcile (SCHEDULED_JOBS in serve.ts), so the index also fills and catches up when nobody searches. */
+export async function nightlyIndex(env: Env, store: MemoryStore, now: Date): Promise<void> {
+  const bindings = bindingsFrom(env);
+  if (bindings) await runPass({ store, ...bindings }, now);
+}
+
+export function retrievalDepsFromEnv(env: Env, store: MemoryStore, ctx?: Pick<ExecutionContext, "waitUntil">): RetrievalDeps | undefined {
+  const bindings = bindingsFrom(env);
+  if (!bindings) return undefined;
+  const { ai, vectorize, kv } = bindings;
+  // For searching only, which has a time limit of its own (src/core/retrieval/timeout.ts).
   const embedder = new WorkersAiEmbedder(ai);
   const inner = new VectorizeVectorIndex(vectorize, new KvPathManifest(kv));
-  const sync = createOnWrite({ embedder, index: inner }, fileCorpus, {
-    batchSize: WORKERS_AI_EMBED_BATCH,
-    maxNew: ON_WRITE_MAX_DOCS,
-  });
+  const work = workOn(kv);
+
+  async function update(path: string, docs: RetrievalDoc[]): Promise<void> {
+    work.wrote(path);
+    try {
+      await work.run({ ai, vectorize, kv }, { n: 0 }, (piece) => syncPath(piece, path, docs, ON_WRITE_MAX_DOCS));
+    } catch (e) {
+      work.distrust();
+      throw e;
+    }
+  }
 
   function scheduleReconcile(): void {
-    if (!ctx || state.running || Date.now() - state.lastStart < RECONCILE_MIN_INTERVAL_MS) return;
-    state.running = true;
-    state.lastStart = Date.now();
-    ctx.waitUntil(
-      reconcile({ store, ai, vectorize, kv }, new Date())
-        .catch((e: unknown) => logFailure("index reconcile", e))
-        .finally(() => {
-          state.running = false;
-        }),
-    );
+    if (ctx && Date.now() - state.lastStart >= TIMING.between) ctx.waitUntil(runPass({ store, ai, vectorize, kv }, new Date()));
   }
 
   // Searching is the trigger for the self-heal, so an idle Worker does no indexing work.
@@ -291,10 +338,10 @@ export function retrievalDepsFromEnv(env: Env, store: MemoryStore, ctx?: Pick<Ex
     embedder,
     index,
     ...(rerankEnabled(env) ? { reranker: new WorkersAiReranker(ai) } : {}),
-    onWrite: async (change) => {
-      const work = sync(change);
-      if (!ctx) return work;
-      ctx.waitUntil(work.catch((e: unknown) => logFailure("index update", e)));
+    onWrite: async ({ path, content, version }) => {
+      const done = update(path, content === null || version === null ? [] : fileCorpus(path, content, version));
+      if (!ctx) return done;
+      ctx.waitUntil(done.catch((e: unknown) => logFailure("index update", e)));
     },
   };
 }

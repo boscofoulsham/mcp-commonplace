@@ -11,7 +11,7 @@ import { DATA_NOTICE, LIMITS, MemoryError, type FileChange, type StoredFile, typ
 import { checkedChanges, unreadWarning } from "./unread.ts";
 
 export const MAX_FACTS = 50;
-/** Files of one save the vector index hears about at once: up to 11 subrequests each, and the free plan allows 50. */
+/** Files of one save the vector index hears about at once: about 10 calls to Cloudflare each. */
 const INDEX_UPDATES = 3;
 
 const FactSchema = z.object({

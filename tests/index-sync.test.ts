@@ -238,6 +238,7 @@ describe("syncIndex", () => {
       },
       query: (v, k, f) => inner.query(v, k, f),
       idsForPath: (p) => inner.idsForPath(p),
+      unsureForPath: async () => [],
       batch: async (fn) => {
         events.push("begin");
         const out = await fn();

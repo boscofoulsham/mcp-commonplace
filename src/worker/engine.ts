@@ -2,8 +2,8 @@
 // 30 seconds of CPU Cloudflare documents for an object's request. src/worker/engine-client.ts is the only way in.
 //
 // It keeps no state of its own and writes nothing to its SQLite storage: Git, D1 and R2 stay the only stores. What it
-// gains is one memory snapshot and one parsed index shared by every chat. It sets no timer and holds no connection
-// between requests, so it can hibernate; what it had in memory is then read again.
+// gains is one memory snapshot and one parsed index shared by every chat. Between requests it holds no
+// connection, and no timer once background indexing (index-work.ts) has ended, so it can hibernate; what it had in memory is then read again.
 import { DurableObject } from "cloudflare:workers";
 import { isAllowed } from "./allowlist.ts";
 import { readProps } from "./auth.ts";

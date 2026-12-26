@@ -13,7 +13,7 @@ import type { Props } from "./auth.ts";
 import { loadConfig, type WorkerConfig } from "./config.ts";
 import { fileDepsFromEnv } from "./files.ts";
 import { nightly } from "./nightly.ts";
-import { retrievalDepsFromEnv } from "./retrieval.ts";
+import { nightlyIndex, retrievalDepsFromEnv } from "./retrieval.ts";
 import { VERSION } from "./version.ts";
 
 // The store holds the storage token (a server secret, the same for every user) and a 30-second
@@ -69,6 +69,7 @@ export function serveMcp(request: Request, env: Env, ctx: ExecutionContext, cfg:
 /** Work for cron triggers, in order. A nightly job goes in this list and nowhere else. */
 export const SCHEDULED_JOBS: ((env: Env, cfg: WorkerConfig, at: Date) => Promise<unknown>)[] = [
   (env, cfg, at) => nightly(env, storeFor(cfg), at),
+  (env, cfg, at) => nightlyIndex(env, storeFor(cfg), at),
 ];
 
 /** These jobs read the whole memory, so like memory_brief they run on a deployed Worker only through the object. */

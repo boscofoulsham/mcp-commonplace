@@ -32,6 +32,7 @@ vi.mock("../src/worker/retrieval.ts", () => ({
     depsCalls.push(args);
     return depsResult;
   },
+  nightlyIndex: async () => undefined,
 }));
 
 const entry = await import("../src/worker/index.ts");

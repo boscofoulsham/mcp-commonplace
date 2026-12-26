@@ -85,7 +85,7 @@ All three bindings are needed. With any one missing the Worker stays lexical.
 
 ### 4. Deploy
 
-If you pulled the latest `main` (v3) rather than the v2 tag, your `wrangler.local.toml` also needs the memory object, or the server will not offer `memory_brief`. Run `scripts/setup.sh`, which adds it, keeps your settings and deploys. Or copy the `[[durable_objects.bindings]]` and `[[migrations]]` blocks from `wrangler.toml` into your file and deploy as below. The object is in use from that deploy on. To create it first and switch over later, put `USE_MEMORY_ENGINE = "off"` under `[vars]` in your file before you deploy.
+If you pulled the latest `main` (v3) rather than the v2 tag, your `wrangler.local.toml` also needs the memory object, or the server will not offer `memory_brief`, and the `[triggers]` block for the nightly job. Run `scripts/setup.sh`, which adds both, keeps your settings and deploys. Or copy the `[[durable_objects.bindings]]`, `[[migrations]]` and `[triggers]` blocks from `wrangler.toml` into your file and deploy as below. The object is in use from that deploy on. To create it first and switch over later, put `USE_MEMORY_ENGINE = "off"` under `[vars]` in your file before you deploy.
 
 ```sh
 npx wrangler deploy -c wrangler.local.toml
@@ -103,7 +103,7 @@ Expect `HTTP/2 401` with a `WWW-Authenticate` header, exactly as before. A `500`
 
 You do not run anything. A freshly deployed Worker has an empty index, so it fills it in small steps:
 
-- The first `memory_search` after the deploy schedules a background pass. Each pass stays within 40 Cloudflare subrequests and 200 new lines, which is about 4 to 8 small files, and a new pass starts no more than once a minute. A repo of 40 files is therefore complete after about 8 minutes of normal searching; a bigger one takes proportionally longer. Vectorize then takes a few minutes to make new vectors searchable (Vectorize reported all vectors about 3 minutes after the last pass in the live check).
+- The first `memory_search` after the deploy starts a background pass. A pass makes at most 900 calls to Cloudflare's services (Workers Free allows 1,000 per invocation), indexes at most 2,500 new lines, and stops starting new files after about a minute and a half. A repo of 80 files and 2,000 lines should therefore need one or two passes. A new pass starts with a search, no more than once a minute, and with the nightly job if you have the `[triggers]` block. A call that gets no answer within 10 seconds counts as a failed attempt for that file, and the pass goes on. Vectorize then takes a few minutes to make new vectors searchable (Vectorize reported all vectors about 3 minutes after the last pass in the live check).
 - Every write afterwards re-indexes just the file it touched, in the background, without delaying the reply. Keyword search reads the committed file, so it finds the new line at once; search by meaning finds it once Vectorize has applied the change (about 2 minutes in the live check).
 - Until the index is complete, search still works. Hybrid results simply improve as more files are indexed, and the keyword side always covers everything.
 
@@ -117,7 +117,7 @@ To check on it:
    npx wrangler kv key get "retrieval:head" --binding INDEX_KV --remote --text -c wrangler.local.toml
    ```
 
-4. **Watch for errors:** `npx wrangler tail -c wrangler.local.toml` and search for `index reconcile failed` or `index update failed`. Index failures are logged and never fail a search or a write.
+4. **Watch for errors:** `npx wrangler tail -c wrangler.local.toml` and search for `index reconcile`, which says after each pass how many files it did and whether there is more to do, and for `index update failed`. Index failures are logged and never fail a search or a write.
 
 These checks follow the code (`src/worker/retrieval.ts`, `src/store/index/workers-ai.ts`) and the wrangler CLI help. The code behind them was run against real Workers AI, Vectorize and KV on a test Worker (see the README's live check), but the wrangler commands above were not run there; if a command or flag differs on your wrangler version, `npx wrangler <command> --help` is the reference. `retrieval:head` holds the commit id of the memory repo's head, the same value `git rev-parse HEAD` prints in an up-to-date clone.
 
@@ -181,7 +181,7 @@ Paste this into the pull request description.
 - [ ] Note the current deployed commit (`git rev-parse HEAD` in the server clone) so you can roll back.
 - [ ] `git pull` (or check out the v2 release), then `npm ci` and `npm run check`; all three finish without errors.
 - [ ] Optional hybrid search: `npx wrangler vectorize create mcp-commonplace-memory --dimensions=384 --metric=cosine` and `npx wrangler kv namespace create INDEX_KV`, then add the `[ai]`, `[[vectorize]]` and `INDEX_KV` blocks to `wrangler.local.toml`.
-- [ ] With v3 code: the `[[durable_objects.bindings]]` and `[[migrations]]` blocks are in `wrangler.local.toml` (`scripts/setup.sh` adds them and deploys).
+- [ ] With v3 code: the `[[durable_objects.bindings]]`, `[[migrations]]` and `[triggers]` blocks are in `wrangler.local.toml` (`scripts/setup.sh` adds them and deploys).
 - [ ] `npx wrangler deploy -c wrangler.local.toml`, then `curl -i https://<worker>/mcp` returns `401` with a `WWW-Authenticate` header.
 - [ ] From a connected client, run `memory_search` on a known fact: it returns the right line, and with hybrid search on, `mode` is `hybrid`.
 - [ ] Wait about 10 minutes of normal use, then `npx wrangler vectorize info mcp-commonplace-memory` shows vectors stored, and `npx wrangler tail -c wrangler.local.toml` shows no `index reconcile failed`.
