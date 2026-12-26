@@ -1,18 +1,19 @@
 # Resume point: v3
 
-For a new chat picking this up, in any AI app. Contracts: [docs/v3-contracts.md](docs/v3-contracts.md). Last updated 26 December 2026, 16:50 UTC.
+For a new chat picking this up, in any AI app. Contracts: [docs/v3-contracts.md](docs/v3-contracts.md). Last updated 26 December 2026, 19:30 UTC.
 
 ## State
-- **Live server:** `main` at 8b47f3e: v2, live runs, documents, setup scripts. Every push to `main` deploys by itself (Workers Builds, `npm run deploy:live`). The run and document tools have not been called on the live server yet. Search is keywords only. Binary files answer NOT_CONFIGURED because R2 is not enabled.
-- **Rollback:** proved by going from v2 to v1 and back.
-- **In fix and review, on branches of the same name:** `v3-brief` (last fix: put a replacement line back under the right label), `v3-save` (three medium findings, contains `v3-brief`), `v3-retrieval` (removing wording-based folding, then merging `v3-brief`).
-- **`v3-evals` (local):** scorers for the held-out set and the v2 baseline, in progress.
-- **Backup:** branch `backup/pre-v3-2026-12-26` in the private memory repo.
+- **Live server:** `main` at 6df3a4c: v2, live runs, documents, setup scripts, `memory_brief`. Heavy work runs in the Durable Object `MEMORY_ENGINE` on the free plan, switched on by the variable `USE_MEMORY_ENGINE=on`. Every push to `main` deploys by itself. Search is keywords only. Binary files answer NOT_CONFIGURED because R2 is not enabled.
+- **Live test, 19:06 UTC:** 8 of 8 briefs and 10 calls at once worked.
+- **Rollback:** version `f947ee94-14b9-4bc9-a839-8b5d8d04a91e` (code of efba75d plus an empty class), proved both ways. Cloudflare refuses versions older than that one, because they lack the class.
+- **`v3-engine` (2ec4c32), in review:** clear errors when the object dies mid-call, safer first deploys, docs. Contains `main`.
+- **`v3-save` (3a0f8ab):** search upgrades, session saving, undo, nightly tidy. Reviewed; `main` is being merged into it. Contains `v3-brief` and `v3-retrieval`.
+- **`v3-evals` (local):** scorers for the held-out set and the v2 baseline.
 
 ## Next, in order
-1. When a branch passes a fresh review with no high or medium finding and CI is green, push it to `main` and check the build and the live tools. Order: brief, retrieval, saving.
-2. Create the free Vectorize index and KV namespace for search by meaning, and set the build variables.
-3. Call the run, document, brief and save tools on the live server from a fresh session, and check CPU use.
+1. `v3-engine` passes review with CI green: push to `main`, check the live tools.
+2. Merge it into `v3-save`, fresh review, CI, push to `main`, test saving and undo live. The GitHub GraphQL folder lookup has never run against real GitHub: check it first, rollback ready.
+3. Create the free Vectorize index and KV namespace for search by meaning, and set the build variables.
 4. Run the held-out set once on the final code and report before and after, with tokens.
 5. Whole-system review, version 3.0.0.
 
