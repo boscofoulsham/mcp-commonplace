@@ -10,7 +10,7 @@
 
 import { assertCommitPaths, entryKind, MEMORY_ROOTS, normalisePath } from "../core/paths.ts";
 import { MemoryError, type CommitInfo, type CommittedFiles, type FileChange, type LastCommit, type MemoryStore, type Snapshot, type StoredFile, type UnreadFile, type Version } from "../core/types.ts";
-import { isUsedPath, NO_CONTENT, NOT_TEXT, NOT_UTF8, SUBMODULE, SYMLINK, TOO_DEEP, TOO_LARGE, unreadError } from "../core/unread.ts";
+import { inexact, isUsedPath, NO_CONTENT, NOT_TEXT, SUBMODULE, SYMLINK, TOO_DEEP, TOO_LARGE, unreadError } from "../core/unread.ts";
 import { TtlCache } from "./cache.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
 import { gitBlobSha } from "./memory.ts";
@@ -241,12 +241,14 @@ export class GitHubStore implements MemoryStore {
     const truncated: string[] = [];
     const missed: UnreadFile[] = [];
     walkTree(entries, "", TREE_DEPTH, { files, truncated, unread: missed });
-    // GitHub's text has U+FFFD where the bytes were not UTF-8, and where the file really says so: the hash tells which.
-    for (const f of [...files]) {
-      if (!f.content.includes("\uFFFD") || (await gitBlobSha(f.content)) === f.version) continue;
-      files.splice(files.indexOf(f), 1);
-      missed.push({ path: f.path, reason: NOT_UTF8 });
-    }
+    // An edited copy must change nothing else, so a text that is not that of its blob counts as not read.
+    const texts = await Promise.all(files.map(blobText));
+    const read = files.splice(0);
+    read.forEach((f, i) => {
+      const content = texts[i];
+      if (content === undefined) missed.push({ path: f.path, reason: inexact(f.content) });
+      else files.push({ ...f, content });
+    });
     // Each truncated blob costs one or two more requests, so only re-read files the tools can use;
     // large unrelated files in the repository must not exhaust the Worker's subrequest budget.
     for (const path of truncated) {
@@ -439,11 +441,17 @@ export class GitHubStore implements MemoryStore {
       },
     };
     let oid: string | undefined;
+    // Whether a try may have made the commit although no answer said so. Only a plain refusal of the only try rules it out.
+    let unsure = true;
     try {
-      const { res } = await this.request("POST", `${this.apiBase}/graphql`, { body: { query: COMMIT_MUTATION, variables: { input } } });
+      const { res, retried } = await this.request("POST", `${this.apiBase}/graphql`, { body: { query: COMMIT_MUTATION, variables: { input } } });
+      unsure = retried || res.status >= 500;
       if (!res.ok) throw await this.failure(res, "write");
+      unsure = true;
       const json = (await readJson(res)) as GqlResponse & { data?: { createCommitOnBranch?: { commit?: { oid?: string } } | null } | null };
       const errors = json.errors ?? [];
+      // An error of a known type is a refusal. One without a type can be a timeout inside GitHub.
+      if (errors.length > 0) unsure = retried || errors.some((e) => !e.type);
       // The branch moved since the snapshot (another write, or an earlier attempt of this one that answered 5xx).
       if (errors.some((e) => e.type === "STALE_DATA" || /expected branch to point to/i.test(e.message ?? ""))) {
         throw new MemoryError("VERSION_CONFLICT", "The memory changed since it was read", { hint: "Read again and retry." });
@@ -454,9 +462,7 @@ export class GitHubStore implements MemoryStore {
         throw new MemoryError("UPSTREAM_ERROR", "GitHub did not confirm the commit", { hint: "Check the memory repository's history, then retry." });
       }
     } catch (err) {
-      // Lost on the way back, perhaps: only a refusal (4xx) says that nothing was written.
-      const status = err instanceof MemoryError ? err.details?.status : undefined;
-      if (!(err instanceof MemoryError) || err.code !== "UPSTREAM_ERROR" || (typeof status === "number" && status < 500)) throw err;
+      if (!unsure || !(err instanceof MemoryError)) throw err;
       throw new MemoryError(err.code, err.message, { hint: err.hint, details: { ...err.details, maybe_written: true } });
     } finally {
       this.cache.clear();
@@ -681,8 +687,25 @@ function incomplete(what: string): MemoryError {
 /** A file with the text GitHub sent, if that is all of it: an edited copy must change nothing else. */
 async function exactFile(path: string, content: string, sha: string): Promise<StoredFile> {
   if (content.includes("\0")) throw unreadError(path, NOT_TEXT);
-  if ((await gitBlobSha(content)) !== sha) throw unreadError(path, NOT_UTF8);
+  if ((await gitBlobSha(content)) !== sha) throw unreadError(path, inexact(content));
   return { path, content, version: sha };
+}
+
+/** Blobs whose text was found right, with whether GitHub left out their byte order mark: each is hashed once per isolate. */
+const rightBlobs = new Map<Version, { length: number; mark: string }>();
+const MAX_RIGHT_BLOBS = 5000;
+
+/** The text of the file's blob, or undefined when GitHub sent something else, such as U+FFFD for bytes that are no UTF-8. */
+async function blobText({ content, version }: StoredFile): Promise<string | undefined> {
+  const known = rightBlobs.get(version);
+  if (known?.length === content.length) return known.mark + content;
+  for (const mark of ["", "\uFEFF"]) {
+    if ((await gitBlobSha(mark + content)) !== version) continue;
+    if (rightBlobs.size >= MAX_RIGHT_BLOBS) rightBlobs.clear();
+    rightBlobs.set(version, { length: content.length, mark });
+    return mark + content;
+  }
+  return undefined;
 }
 
 /** `depth` is how many levels the query asked for: the folders on the last one come without their contents. */

@@ -180,7 +180,7 @@ describe("secrets", () => {
     `The door code for customers' parcels is with Dana, and the alarm code is ${v("90", "3312")}.`,
     `The code for the front door is ${v("48", "21")}.`,
     `The code to the gate at the back is ${v("48", "21#")}.`,
-    `The user's code for the building is now ${v("C48", "21")}.`,
+    `The user's code for the entrance is now ${v("C48", "21")}.`,
     `Code for the key safe: ${v("48", "21")}`,
     `The key safe code is ${v("48", "21")}.`,
     `The safe code is ${v("48", "21")}.`,
@@ -265,6 +265,10 @@ describe("secrets", () => {
     "The code for the alarm is in alarm2024.ts.",
     "The code for the door sensor is in TypeScript.",
     "The code for the building was 2026-11-02.",
+    "The code for the Leeds building is 1042.",
+    "The code for the building is B1234 in the asset register.",
+    "The entrance code of practice is 2019.",
+    "The access code of practice is 2019A.",
     "The code for the safe mode is 48210.",
     "The safe is 48210 grams.",
     "The keypad has 1200 users.",
@@ -276,9 +280,12 @@ describe("secrets", () => {
   it("catches a card's security code and an account number that is said to be one", () => {
     expect(rules(`The CVV is ${v("1", "23")}.`)).toEqual(["card-check-code"]);
     expect(rules(`CVC: ${v("12", "34")}`)).toEqual(["card-check-code"]);
+    expect(rules(`cvv=${v("1", "23")}`.toUpperCase())).toEqual(["card-check-code"]);
+    expect(rules(`The user's Visa card has CVV ${v("1", "23")}.`)).toEqual(["card-check-code"]);
+    expect(rules(`CVV ${v("1", "23")} is on the back of the card.`)).toEqual(["card-check-code"]);
     expect(rules(`The account number is ${v("1234", "5678")}.`)).toEqual(["account-number"]);
     expect(rules(`Sort code 12-34-56, account number: ${v("1234", "5678")}`)).toEqual(["sort-code-account"]);
-    for (const text of ["The CVV is never stored.", "CVV has 3 digits.", "The CVC team has 12 people.", "The account number is 8 digits.", "The account number is 12345678-01.", "Company 12345678 has an account number."]) expect(rules(text), text).toEqual([]);
+    for (const text of ["The CVV is never stored.", "CVV has 3 digits.", "The CVC team has 12 people.", "CVC 2024 is a conference on computer vision.", "The user invested in CVC 2023 through a fund.", "CVC 500 was the model number.", "The account number is 8 digits.", "The account number is 12345678-01.", "Company 12345678 has an account number."]) expect(rules(text), text).toEqual([]);
   });
 
   it("does not catch these, and docs/memory-format.md says so", () => {

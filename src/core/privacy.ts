@@ -376,7 +376,7 @@ function scanFinancial(line: string, prev: string, lineNo: number, inPeople: boo
   }
 
   if (R.STATED_ACCOUNT.test(line) && !out.findings.some((f) => f.line === lineNo && f.rule === "sort-code-account")) out.add("bank_details", "account-number", lineNo, "[account number]");
-  if (R.CARD_CHECK_CODE.test(line)) out.add("payment_card", "card-check-code", lineNo, "[card security code]");
+  if (R.CARD_CHECK_CODE.test(line) || R.CARD_CHECK_CODE_BY_CARD.test(line)) out.add("payment_card", "card-check-code", lineNo, "[card security code]");
 
   const context = `${prev}\n${line}`;
   const nhsLabelled = R.NHS_LABEL.test(context);

@@ -110,19 +110,24 @@ export async function commitChange(store: MemoryStore, snap: Snapshot, change: C
 }
 
 /**
- * After a failed commit: whether its record is there, because the commit was made and only the answer was lost. When that
- * cannot be told, the error names the save_id, so that the change can still be undone if it turns out to be there.
+ * After a failed commit: whether its record is there, because the commit was made and only the answer was lost, or a try
+ * after it got another error. When that cannot be told, the error names the save_id, so that the change can still be
+ * undone if it turns out to be there.
  */
 export async function landed(store: MemoryStore, saveId: string, err: unknown): Promise<boolean> {
+  const e = err as MemoryError;
+  const unsure = err instanceof MemoryError && err.details?.maybe_written === true;
   const code = errorCode(err);
-  if (code !== "UPSTREAM_ERROR" && code !== "VERSION_CONFLICT") return false;
+  if (!unsure && code !== "UPSTREAM_ERROR" && code !== "VERSION_CONFLICT") return false;
+  let absent = false;
   try {
     if (await store.get(recordPath(saveId))) return true;
+    absent = true;
   } catch {
     // Still unknown.
   }
-  const e = err as MemoryError;
-  if (!e.details?.maybe_written) return false;
+  // A branch that has moved on takes this commit no more, so it is there by now or never.
+  if (!unsure || (absent && code === "VERSION_CONFLICT")) return false;
   throw new MemoryError(e.code, e.message, {
     hint: `${e.hint ? `${e.hint} ` : ""}The change may have been written although no answer came. Its save_id would be "${saveId}": memory_undo with it reverses the change, or says NOT_FOUND if there is none.`,
     details: { ...e.details, save_id: saveId },
@@ -139,13 +144,10 @@ export async function withRetry<T>(
   plan: (snap: Snapshot) => Promise<{ change: Change | null; result: T; logs?: FileChange[] }>,
   meta: { tool: string; actor: Actor },
 ): Promise<{ result: T; committed: Committed | null }> {
-  let last: T | undefined;
   for (let attempt = 1; ; attempt++) {
     // Fresh, also the first time: a plan can end without a commit, and then nothing else would notice an old snapshot.
     const snap = await store.snapshot({ fresh: true });
     const { change, result, logs } = await plan(snap);
-    // The commit can have landed although the answer was lost (GitHub said 5xx). Then a second plan finds all of it stored.
-    if (attempt > 1 && last !== undefined && (await store.get(recordPath(saveId)))) return { result: last, committed: { commit: null, saved: [] } };
     if (!change && !logs?.length) return { result, committed: null };
     try {
       if (!change) {
@@ -155,11 +157,8 @@ export async function withRetry<T>(
       }
       return { result, committed: await commitChange(store, snap, change, meta.tool, meta.actor) };
     } catch (err) {
-      if (errorCode(err) !== "VERSION_CONFLICT" || attempt >= MAX_ATTEMPTS) {
-        if (change && (await landed(store, saveId, err))) return { result, committed: { commit: null, saved: [] } };
-        throw err;
-      }
-      last = result;
+      if (change && (await landed(store, saveId, err))) return { result, committed: { commit: null, saved: [] } };
+      if (errorCode(err) !== "VERSION_CONFLICT" || attempt >= MAX_ATTEMPTS) throw err;
     }
   }
 }

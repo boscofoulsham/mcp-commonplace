@@ -270,7 +270,6 @@ const memoryUndo = defineTool({
     const now = ctx.now();
     const id = newSaveId(now);
     for (let attempt = 1; ; attempt++) {
-      if (attempt > 1 && (await ctx.store.get(recordPath(id)))) return undone(targetId, id, null, []);
       // The record first, then a fresh snapshot, so that the memory it is compared with already has the change.
       const file = await ctx.store.get(path);
       const target = file ? parseRecord(file.content) : null;
@@ -312,9 +311,9 @@ const memoryUndo = defineTool({
         await notifyAll(ctx, saved, change.files.filter((f) => f.content === null).map((f) => f.path));
         return undone(targetId, id, commit, change.files.map((f) => f.path));
       } catch (err) {
+        if (await landed(ctx.store, id, err)) return undone(targetId, id, null, change.files.map((f) => f.path));
         // Something else wrote first: read again, and let the plan decide whether the lines are still untouched.
         if (errorCode(err) === "VERSION_CONFLICT" && attempt < MAX_ATTEMPTS) continue;
-        if (await landed(ctx.store, id, err)) return undone(targetId, id, null, change.files.map((f) => f.path));
         throw err;
       }
     }

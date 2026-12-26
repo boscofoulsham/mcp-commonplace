@@ -6,7 +6,7 @@ import { isDotted } from "../retrieval/updates.ts";
 import { errorCode } from "../tool-kit.ts";
 import { MemoryError, type Actor, type FileChange, type MemoryStore } from "../types.ts";
 import { closeInto, lineKey, lineView, otherProject, pairKey, type LineView } from "./plan.ts";
-import { commitChange, fileRecord, newSaveId, SAVE_SCHEMA_ID } from "./record.ts";
+import { commitChange, fileRecord, landed, newSaveId, SAVE_SCHEMA_ID } from "./record.ts";
 import { MemoryView, rank, type StoredLine } from "./view.ts";
 
 export const TIDY_TOOL = "nightly_tidy";
@@ -218,6 +218,7 @@ export async function runTidy(opts: TidyOptions): Promise<TidyOutcome> {
     );
     return { status: "done", save_id: saveId, commit, plan };
   } catch (err) {
+    if (saveId && (await landed(store, saveId, err))) return { status: "done", save_id: saveId, commit: null, plan };
     if (errorCode(err) === "VERSION_CONFLICT") return { status: "skipped", why: "something was written while the tidy was planning" };
     throw err;
   }

@@ -142,11 +142,11 @@ describe("a model that never answers", () => {
   ])("costs a few seconds, not the search: %s", async (what, retrieval) => {
     const { call } = await setup(rent(), retrieval);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    // The store hashes in the background, so the wait starts a little after the call.
+    // The store hashes in the background, so the wait starts a little after the call: real time (Date) bounds this loop.
     const settle = async <T>(work: Promise<T>): Promise<T> => {
       let done = false;
       void work.finally(() => (done = true));
-      for (let i = 0; !done && i < 200; i++) {
+      for (const end = Date.now() + 4000; !done && Date.now() < end; ) {
         await new Promise((r) => setImmediate(r));
         await vi.advanceTimersByTimeAsync(100);
       }

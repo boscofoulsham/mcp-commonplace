@@ -547,8 +547,9 @@ describe("GitHubStore.snapshot", () => {
   it("never pairs a head with folders of another commit: it reads again when the branch moved in between", async () => {
     const fake = await seeded();
     const { store } = makeStore(fake, { cacheTtlMs: 0 });
+    const sha = await gitBlobSha("- [stated] newer\n");
     fake.between = () => {
-      fake.files.set("areas/snoozly.md", { content: "- [stated] newer\n", sha: "newer" });
+      fake.files.set("areas/snoozly.md", { content: "- [stated] newer\n", sha });
       fake.headSha = "head-2";
     };
     const snap = await store.snapshot();

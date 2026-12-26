@@ -19,6 +19,7 @@ import { normalisePath, sectionOf, slugOf } from "../paths.ts";
 import { scanPrivacy } from "../privacy.ts";
 import { byteLength } from "../tool-kit.ts";
 import { LIMITS, MemoryError, type FactLine, type PrivacyCategory, type Provenance } from "../types.ts";
+import { unreadAt } from "../unread.ts";
 import { closedLine, plainText, rewriteFact } from "./lines.ts";
 import { placeFact, USER_FILES } from "./place.ts";
 import { rank, type MemoryView, type StoredLine } from "./view.ts";
@@ -312,6 +313,10 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
     const place = placeFact(text, view.names);
     return askFile(pathProblem, place.path === null ? place.options : [place.path]);
   }
+
+  // Whether the fact is in there cannot be told, and writing it would replace the whole file.
+  const unread = path === undefined ? undefined : unreadAt(view.unread, path);
+  if (unread) return ask(`${unread.path} is in the memory repository but could not be read: ${unread.reason}. Nothing was written for this fact, and the file may hold it already. Try again later; if it stays like this, tell the user that the file has to be repaired. Do not save the fact somewhere else to get around this.`);
 
   const target = input.replaces?.trim() && !separate ? findTarget(input.replaces.trim(), path, view) : undefined;
   const plain = plainText(text);

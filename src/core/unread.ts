@@ -5,12 +5,16 @@ import { entryKind, MEMORY_ROOTS } from "./paths.ts";
 import { MemoryError, type FileChange, type Snapshot, type StoredFile, type UnreadFile } from "./types.ts";
 
 export const NOT_UTF8 = "it is not valid UTF-8 text";
+export const NOT_SAME = "what arrived is not the text of the file";
 export const NOT_TEXT = "it is not a text file";
 export const NO_CONTENT = "GitHub sent no text for it";
 export const SYMLINK = "it is a symbolic link";
 export const SUBMODULE = "it is a Git submodule";
 export const TOO_LARGE = "it is too large";
 export const TOO_DEEP = "it is a folder too deep to read";
+
+/** Why a text is not that of its blob: only a replacement character says that the bytes were no UTF-8. */
+export const inexact = (content: string): string => (content.includes("\uFFFD") ? NOT_UTF8 : NOT_SAME);
 
 /** The server uses this path, or could keep files below it. Pictures and the like in the repository are nobody's business. */
 export function isUsedPath(path: string): boolean {
@@ -40,7 +44,7 @@ export function assertRead(snap: Pick<Snapshot, "unread">, paths: Iterable<strin
 
 /** The text is what the repository holds, byte for byte, so an edited copy of it changes nothing else. */
 export async function assertExact(files: Iterable<StoredFile>): Promise<void> {
-  for (const f of files) if ((await gitBlobSha(f.content)) !== f.version) throw unreadError(f.path, NOT_UTF8);
+  for (const f of files) if ((await gitBlobSha(f.content)) !== f.version) throw unreadError(f.path, inexact(f.content));
 }
 
 /**

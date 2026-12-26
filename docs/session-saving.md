@@ -69,6 +69,7 @@ An `[inferred]` fact never closes a `[stated]` or `[observed]` line, even with `
 - The same text is stored in that file under another heading. It may be the same fact or one about something else.
 - `stored_line_id` does not name a current line of the file with this text.
 - The same text is stored as history in that file, closed and perhaps replaced: it may come from an old source.
+- The file is in the repository but could not be read (it is not UTF-8 text, or GitHub sent something else than the file holds). The other facts of the call are saved.
 - The file is full, or the line cannot be closed without losing something in it.
 
 To settle it, call again with one of the facts in `next`, or with `replaces` or `path` as the reason says. `replaces: "none"` means it is a separate fact and all of them are true. It is saved, and the server notes in `evals/tidy/keep.json` that it is separate from the lines shown as similar and from those the last tidy listed with it, so the tidy does not list those pairs again.
@@ -138,7 +139,9 @@ Tidies before 26 December 2026 also folded across files. Two such copies with th
 
 ## Cost on Cloudflare
 
-If GitHub makes the commit and its answer is lost, the save and the undo look for their record and report success when it is there. When that cannot be told either, the error names the `save_id` (`details.save_id`), so `memory_undo` can still reverse the change.
+If GitHub makes the commit and its answer is lost, also when the next try then gets another error such as a rate limit, the save, the undo and the tidy look for their record and report success when it is there. When that cannot be told either, the error says that the change may have been written and names the `save_id` (`details.save_id`), so `memory_undo` can still reverse the change.
+
+Every file of a snapshot is checked against its Git hash, so a text that is not exactly the file's is never edited or taken for the file: it is named as not read. A byte order mark that GitHub leaves out is put back. Hashing 1 MB in 300 files takes about 15 ms of CPU in Node, once per version of a file; later snapshots hash only what has changed.
 
 A new file is only created after GitHub has said, for the exact commit the change is based on, that the path does not exist.
 

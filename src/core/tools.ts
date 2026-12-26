@@ -166,6 +166,9 @@ function assertStorable(path: string, text: string): void {
   });
 }
 
+/** The new text of a file, with the byte order mark its old text starts with. */
+const keepMark = (old: string | undefined, text: string): string => (old?.startsWith("\uFEFF") ? `\uFEFF${text}` : text);
+
 /** Body lines outside fenced code blocks (the only lines the reader can take as facts), with their 0-based index. */
 function factCandidateLines(text: string): Array<{ line: string; index: number }> {
   const lines = text.split("\n");
@@ -1335,7 +1338,7 @@ const memoryAppend = defineTool({
       if (existing) assertExistingFrontmatterKept(path, existing.content);
       fm.updated = at;
       addSource(fm, ctx.actor.client);
-      const text = serialiseMemoryFile(fm, insertFacts(parsed?.body ?? "", added));
+      const text = keepMark(existing?.content, serialiseMemoryFile(fm, insertFacts(parsed?.body ?? "", added)));
       assertStorable(path, text);
       assertSize(path, text);
       const possible = updates.slice(0, MAX_POSSIBLE_UPDATES);
@@ -1740,7 +1743,7 @@ const memorySupersede = defineTool({
       if (!fm.description) fm.description = DEFAULT_DESCRIPTION;
       fm.updated = at;
       addSource(fm, ctx.actor.client);
-      const text = serialiseMemoryFile(fm, body.join("\n"));
+      const text = keepMark(content, serialiseMemoryFile(fm, body.join("\n")));
       assertStorable(path, text);
       assertSize(path, text);
 

@@ -4,14 +4,14 @@
 import { mkdtemp, readFile, rm, symlink, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { recordPath } from "../src/core/session/record.ts";
 import { parseKeep, runTidy } from "../src/core/session/tidy.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import type { FileDeps, ToolContext } from "../src/core/types.ts";
 import { FsStore } from "../src/store/fs.ts";
 import { GitHubStore } from "../src/store/github.ts";
-import { InMemoryStore } from "../src/store/memory.ts";
+import { gitBlobSha, InMemoryStore } from "../src/store/memory.ts";
 import { FakeGitHub } from "./github-fake.ts";
 import type { TreeNode } from "./snapshot-fake.ts";
 
@@ -39,6 +39,7 @@ const WAYS: Record<string, (gh: FakeGitHub) => void> = {
   "file without an object": (gh) => void (gh.node = blob(null)),
   "symbolic link": (gh) => void (gh.node = (p, n) => (p === "people/dana.md" ? { ...n, mode: 0o120000 } : n)),
   submodule: (gh) => void (gh.node = (p, n) => (p === "people/dana.md" ? { ...n, type: "commit", mode: 0o160000, object: null } : n)),
+  "file whose text is not that of its blob": (gh) => void (gh.node = blob({ oid: "f".repeat(40) })),
   "file that is not UTF-8": (gh) => gh.addBytes("people/dana.md", Buffer.concat([Buffer.from(DANA), Buffer.from([0x2d, 0x20, 0xe9, 0x0a])])),
 };
 
@@ -48,9 +49,26 @@ describe.each(Object.entries(WAYS))("a %s", (_, spoil) => {
     spoil(gh);
     const before = all(gh);
     for (const dry_run of [false, true]) {
-      await expect(call("memory_save_session", { facts: [FACT], dry_run })).rejects.toThrow(/people\/dana\.md is in the memory repository but could not be read/);
+      const { data, text } = await call("memory_save_session", { facts: [FACT, { ...FACT, path: undefined, replaces: "people/dana.md#L5c1e02aa" }], dry_run });
+      expect(data.results[0]).toMatchObject({ action: "needs_decision", path: "people/dana.md", id: null });
+      expect(data.results[0].reason).toMatch(/people\/dana\.md is in the memory repository but could not be read: .*Nothing was written for this fact/);
+      expect(data.results[1].action).toBe("needs_decision");
+      expect(data.save_id).toBeNull();
+      expect(text).toContain(data.results[0].reason);
     }
     expect(all(gh)).toBe(before);
+  });
+
+  it("does not stop the other facts of the same save", async () => {
+    const { gh, call } = setup();
+    spoil(gh);
+    const old = gh.files.get("people/dana.md");
+    const { data } = await call("memory_save_session", { facts: [FACT, { text: "Tom Hale plays chess.", tag: "stated", path: "people/tom.md" }] });
+    expect(data.results.map((r: any) => r.action)).toEqual(["needs_decision", "added"]);
+    expect(gh.files.get("people/tom.md")).toContain("plays chess");
+    expect(gh.files.get("people/dana.md")).toBe(old);
+    await call("memory_undo", { save_id: data.save_id });
+    expect(gh.files.get("people/tom.md")).toBe(TOM);
   });
 
   it("does not stop a save in another file, which names it", async () => {
@@ -95,6 +113,41 @@ describe.each(Object.entries(WAYS))("a %s", (_, spoil) => {
   });
 });
 
+describe("the text of a snapshot", () => {
+  const one = (text: string, oid: string) => {
+    const s = setup({ "people/dana.md": "x\n" });
+    s.gh.node = (p, n) => (p === "people/dana.md" ? { ...n, object: { ...n.object, text, oid } } : n);
+    return s.store.snapshot();
+  };
+
+  it("says only what is known about a text that is not that of its blob", async () => {
+    const [other] = (await one("- [stated] caf\u00e9\n", "f".repeat(40))).unread!;
+    expect(other).toMatchObject({ path: "people/dana.md", reason: expect.stringMatching(/not the text of the file/) });
+    expect(other!.reason).not.toMatch(/UTF-8/);
+    expect((await one("- [stated] caf\uFFFD\n", "f".repeat(40))).unread![0]!.reason).toMatch(/not valid UTF-8/);
+  });
+
+  it("gets back a byte order mark that GitHub left out", async () => {
+    const snap = await one(DANA, await gitBlobSha(`\uFEFF${DANA}`));
+    expect(snap.unread).toBeUndefined();
+    expect(snap.files[0]!.content).toBe(`\uFEFF${DANA}`);
+  });
+
+  it("is hashed once per blob", async () => {
+    const { store } = setup(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`topics/hashed-${i}.md`, `- [stated] Hashed once ${i}.\n`])));
+    const digest = vi.spyOn(crypto.subtle, "digest");
+    try {
+      await store.snapshot({ fresh: true });
+      const first = digest.mock.calls.length;
+      await store.snapshot({ fresh: true });
+      // The rest is the fake GitHub, which hashes every file for each answer.
+      expect([first, digest.mock.calls.length - first]).toEqual([80, 40]);
+    } finally {
+      digest.mockRestore();
+    }
+  });
+});
+
 describe("a file read on its own", () => {
   it("is refused by every tool that edits it when it is not UTF-8", async () => {
     const { gh, call } = setup();
@@ -123,6 +176,30 @@ describe("a file read on its own", () => {
     expect(gh.files.get("people/dana.md")).toBe(`\uFEFF${DANA}`);
     await call("memory_append", { path: "people/dana.md", lines: ["[stated] Dana Wray likes tea."] });
     expect(gh.files.get("people/dana.md")!.split("name: Dana").length).toBe(2);
+    expect(gh.files.get("people/dana.md")!.startsWith("\uFEFF---\nname: Dana\n")).toBe(true);
+    await call("memory_supersede", { path: "people/dana.md", line_id: /id:(L\w+)/.exec((await call("memory_search", { query: "lives Leeds" })).text)![1]!, new_line: "[stated] Dana Wray lives in York." });
+    expect(gh.files.get("people/dana.md")!.split("\uFEFF").length).toBe(2);
+    expect(gh.files.get("people/dana.md")!.startsWith("\uFEFF")).toBe(true);
+  });
+
+  it.each([
+    ["with frontmatter", `\uFEFF${DANA}`],
+    ["with Windows line endings", `\uFEFF${DANA}`.replace(/\n/g, "\r\n")],
+    ["without frontmatter or a last line break", "\uFEFF- [stated] Dana Wray lives in Leeds.\r\n- [stated] Dana Wray likes tea."],
+  ])("gets its bytes back from an undo when it has a byte order mark: %s", async (_, text) => {
+    const { gh, store, call } = setup({ "people/dana.md": text });
+    const { data } = await call("memory_save_session", { facts: [FACT, { text: "Dana Wray lives in Hull.", tag: "stated", path: "people/dana.md", replaces: "Dana Wray lives in Leeds." }] });
+    expect(data.results.map((r: any) => r.action)).toEqual(["added", "superseded"]);
+    expect(gh.files.get("people/dana.md")).not.toBe(text);
+    await call("memory_undo", { save_id: data.save_id });
+    expect(Buffer.from(gh.files.get("people/dana.md")!).equals(Buffer.from(text))).toBe(true);
+    const twice = `${text}${text.endsWith("\n") ? "" : "\r\n"}- [inferred] Dana Wray lives in Leeds.`;
+    gh.files.set("people/dana.md", twice);
+    gh.head++;
+    const tidy = await runTidy({ store, now: NOW });
+    expect(tidy.status === "done" && tidy.plan.folded.length).toBe(1);
+    await call("memory_undo", { save_id: (tidy as { save_id: string }).save_id });
+    expect(Buffer.from(gh.files.get("people/dana.md")!).equals(Buffer.from(twice))).toBe(true);
   });
 
   it("may hold the replacement character itself", async () => {
@@ -238,6 +315,85 @@ describe("the answer to a commit is lost", () => {
     const err = (await call("memory_save_session", { facts: [FACT] }).catch((e: unknown) => e)) as { hint: string; details: { save_id: string } };
     expect(gh.files.has(recordPath(err.details.save_id))).toBe(true);
     expect(err.hint).toContain(err.details.save_id);
+  });
+});
+
+describe("a commit that is tried again", () => {
+  const limited = (): Response => Response.json({ message: "You have exceeded a secondary rate limit" }, { status: 403, headers: { "retry-after": "60" } });
+  const refused = (): Response => Response.json({ message: "Resource not accessible by personal access token" }, { status: 403 });
+  const typed = (): Response => Response.json({ data: { createCommitOnBranch: null }, errors: [{ type: "FORBIDDEN", message: "Resource not accessible by personal access token" }] });
+
+  /** The commit reaches GitHub (`landed`) or not and answers 502; every later try gets `then`. */
+  function flaky(landed: boolean, then: () => Response, files?: Record<string, string>) {
+    const s = setup(files);
+    const real = s.gh.fetch;
+    let tries = 0;
+    let down = false;
+    const fetch = async (u: string, i?: RequestInit): Promise<Response> => {
+      if (down && String(u).includes("/contents/evals/saves/")) return new Response("", { status: 503 });
+      if (!String(i?.body).includes("mutation MemoryCommit")) return real(u, i);
+      if (tries++ > 0) return then();
+      if (landed) await real(u, i);
+      return new Response("", { status: 502 });
+    };
+    s.ctx.store = new GitHubStore({ owner: "a", repo: "m", token: "SYNTH", apiBase: "https://x.test", sleep: async () => {}, fetch: fetch as typeof globalThis.fetch, cacheTtlMs: 0 });
+    return { ...s, readsFail: () => (down = true), again: () => (tries = 0) };
+  }
+
+  it.each([["a rate limit", limited], ["a refusal", refused], ["a GraphQL refusal", typed]])("finds its record when the first try landed and the next got %s", async (_, then) => {
+    const { gh, call, again } = flaky(true, then);
+    const { data } = await call("memory_save_session", { facts: [FACT] });
+    expect(data.results[0].action).toBe("added");
+    expect(gh.files.has(recordPath(data.save_id))).toBe(true);
+    again();
+    expect((await call("memory_undo", { save_id: data.save_id })).data.undid).toBe(data.save_id);
+    expect(gh.files.get("people/dana.md")).toBe(DANA);
+  });
+
+  it("finds its record for the tidy too", async () => {
+    const { ctx } = flaky(true, limited, { "people/dana.md": `${DANA}${DANA.split("\n")[4]}\n` });
+    const out = await runTidy({ store: ctx.store, now: NOW });
+    expect(out.status === "done" && out.save_id).toMatch(/^sv_/);
+  });
+
+  it("names the save_id when it cannot look either", async () => {
+    const { gh, call, readsFail } = flaky(true, limited);
+    readsFail();
+    const err = (await call("memory_save_session", { facts: [FACT] }).catch((e: unknown) => e)) as { code: string; hint: string; details: { save_id: string } };
+    expect(err.code).toBe("RATE_LIMITED");
+    expect(err.hint).toMatch(/may have been written/);
+    expect(gh.files.has(recordPath(err.details.save_id))).toBe(true);
+  });
+
+  it.each([["a refusal", refused], ["a GraphQL refusal", typed], ["a rate limit", limited]])("does not say that it may have been written after %s alone", async (_, answer) => {
+    const s = setup();
+    const before = all(s.gh);
+    const real = s.gh.fetch;
+    s.ctx.store = new GitHubStore({ owner: "a", repo: "m", token: "SYNTH", apiBase: "https://x.test", sleep: async () => {}, fetch: (async (u: string, i?: RequestInit) => (String(i?.body).includes("mutation MemoryCommit") ? answer() : real(u, i))) as typeof fetch, cacheTtlMs: 0 });
+    const err = (await s.call("memory_save_session", { facts: [FACT] }).catch((e: unknown) => e)) as { hint?: string; details?: Record<string, unknown> };
+    expect(err).toBeInstanceOf(Error);
+    expect(err.hint ?? "").not.toMatch(/may have been written/);
+    expect(err.details ?? {}).not.toHaveProperty("save_id");
+    expect(all(s.gh)).toBe(before);
+  });
+
+  it("plans again when the first try was lost and another write came first", async () => {
+    const s = setup();
+    const real = s.gh.fetch;
+    let tries = 0;
+    s.ctx.store = new GitHubStore({
+      owner: "a", repo: "m", token: "SYNTH", apiBase: "https://x.test", sleep: async () => {}, cacheTtlMs: 0,
+      fetch: (async (u: string, i?: RequestInit) => {
+        if (!String(i?.body).includes("mutation MemoryCommit") || tries++ > 0) return real(u, i);
+        s.gh.files.set("people/tom.md", `${TOM}- [stated] By hand.\n`);
+        s.gh.head++;
+        return new Response("", { status: 502 });
+      }) as typeof fetch,
+    });
+    const { data } = await s.call("memory_save_session", { facts: [FACT] });
+    expect(data.results[0].action).toBe("added");
+    expect(s.gh.files.get("people/dana.md")).toContain("moved to York");
+    expect(s.gh.files.get("people/tom.md")).toContain("By hand");
   });
 });
 
