@@ -145,6 +145,94 @@ describe("secrets", () => {
     for (const n of negatives) expect(rules(n), n).toEqual([]);
   });
 
+  /** Invented values, cut in two so that this file holds nothing that looks like a real secret. */
+  const v = (a: string, b: string): string => a + b;
+  it.each([
+    `The user's password is ${v("hunter2", "secret99")}.`,
+    `The wifi password is ${v("Otter", "2026")}`,
+    `The password for the staging site is ${v("river7", "stone")}.`,
+    `The password to the router is now ${v("p@ss", "word")}!`,
+    `The password was changed to ${v("Autumn", "2026")} on Monday.`,
+    `Dana changed the password to ${v("teal9", "lamp")} yesterday.`,
+    `My password is "${v("sun", "flower")}".`,
+    `The password is \`${v("lantern", "hill")}\`.`,
+    `Passwords are ${v("mango", "44x")} and ${v("lemon", "55y")}.`,
+    `Password for the wifi: ${v("Kettle", "88")}`,
+    `password: ${v("hunter2", "secret99")}`,
+    `The passphrase is ${v("correct-horse", "-battery-9")}.`,
+    `${v("hunter2", "secret99")} is the user's password.`,
+    `The guest wifi password ${v("blue7", "otter22")} works in the hall.`,
+    `The user's PIN is ${v("48", "21")}.`,
+    `PIN ${v("48", "21")} opens the safe.`,
+    `The PIN: ${v("48", "21")}`,
+    `The PIN for the alarm is still ${v("90", "3312")}.`,
+    `**PIN**: ${v("48", "21")}`,
+    `The user's pin number is ${v("48", "21")}.`,
+    `The phone passcode is ${v("7731", "08")}.`,
+    `Passcode: ${v("7731", "08")}`,
+    `${v("48", "21")} is the PIN for the garage.`,
+    `The Netflix password is ${v("Bluebird", "77")} and the user is alex.`,
+    `The password has been changed to ${v("Otter", "2026")}.`,
+    `The door code is ${v("55", "19")}.`,
+    `The login secret is ${v("mist4", "harbour")}.`,
+    `The access code for the office is ${v("C49", "71B")}.`,
+  ])("refuses a password, passcode, PIN or login secret given with its value: %s", (text) => {
+    const found = scanPrivacy(text, topic);
+    expect(found.map((f) => f.category)).toEqual(["secret"]);
+    for (const secret of [v("hunter2", "secret99"), v("48", "21"), v("sun", "flower")]) expect(found[0]!.excerpt).not.toContain(secret);
+  });
+
+  it.each([
+    "The user keeps passwords in a manager.",
+    "A password reset takes two days.",
+    "PIN entry is slow.",
+    "The password is stored in 1Password.",
+    "The user's password manager is 1Password.",
+    "Work passwords are 14 characters long.",
+    "The password is 90 days old.",
+    "The password must have at least 12 characters and 2 digits.",
+    "The password was changed on 3 March 2027.",
+    "The password was last changed 2026-11-02.",
+    "The password is SHA256 hashed.",
+    "Passwords are hashed with Argon2id and a 16-byte salt.",
+    "The password for Office365 is in the vault.",
+    "The password is the same for staging and production.",
+    "The password is required, and it is case-sensitive.",
+    "The staging password is <ask Priya>.",
+    "The database password is $DB_PASSWORD.",
+    "The database password is STAGING_DB_PASSWORD in the CI secrets.",
+    "The PIN is 4 digits.",
+    "The PIN is 4-digit and the passcode is 6-digit.",
+    "A PIN is needed at gate 4821.",
+    "The card PIN is sent by post within 5 days.",
+    "The passcode screen is shown after 5 minutes.",
+    "The passcode is not stored on the server.",
+    "The alarm code changes every 90 days.",
+    "Access codes are valid for 24 hours.",
+    "The login page is at https://example.com/login2.",
+    "The login is handled by Auth0.",
+    "Password login was removed in version 2.4.1.",
+    "1Password is the password manager for 2026.",
+    "ISO27001 is the reason for the password policy.",
+    "The user prefers passkeys to passwords.",
+    "Password rules follow NIST SP800-63B.",
+    "The password was sent to 1200 users by mistake.",
+    "The password is KeePass2 generated.",
+    "The password has 1200 variants.",
+    "The access code is HTTP/2 only.",
+    "The office is in Mumbai, PIN code 400001.",
+    'The error says the password is "incorrect".',
+    "The password field is 40 pixels high.",
+    "Snoozly's password is 1200 characters at most.",
+  ])("does not refuse a sentence that only talks about them: %s", (text) => {
+    expect(scanPrivacy(text, topic)).toEqual([]);
+  });
+
+  it("leaves what it cannot tell from prose: a plain word, or a password with no word for it, or one set off by commas", () => {
+    // docs/memory-format.md states these limits. If one starts being refused, update it.
+    for (const text of [`The wifi password is ${v("sun", "flower")}.`, `Log in as alex with ${v("hunter2", "secret99")}.`, `The user's password, ${v("Otter", "2026")}, is old.`]) expect(scanPrivacy(text, topic), text).toEqual([]);
+  });
+
   it("still flags fixed secret formats when labelled as an id", () => {
     expect(rules(`client id: ${SECRETS["github-token ghp"]}`)).toContain("github-token");
     expect(rules(`Drive file id ${SECRETS["openai-key"]}`)).toContain("openai-key");
@@ -529,6 +617,10 @@ describe("performance", () => {
     ["dotted jwt-like", ("eyJ" + "a".repeat(50) + ".").repeat(1200)],
     ["base64 run", fake(65536)],
     ["assignment spam", "password=".repeat(7281)],
+    ["password spam", "password for a ".repeat(4681)],
+    ["password gaps", "password for the the the the the the the the the is ".repeat(1284)],
+    ["pin spam", "PIN is 1 ".repeat(7281)],
+    ["reverse password spam", "4821 is the user wifi ".repeat(2978)],
     ["iban-like", "GB82 ".repeat(13107)],
     ["sort code spam", "12-34-56 ".repeat(7281)],
     ["health spam", "my IVF ".repeat(9362)],

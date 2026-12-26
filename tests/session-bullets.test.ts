@@ -105,6 +105,66 @@ describe("replacing a line that has more below it", () => {
   });
 });
 
+it("refuses a password given with its value in every tool that writes text, and never repeats it", async () => {
+  const t = await setup(line("Crumb Lane has two ovens."));
+  const secret = ["hunter2", "secret99"].join("");
+  const text = `The user's password is ${secret}.`;
+  const { version, content } = (await t.store.get(PATH))!;
+  const calls: Array<[string, Record<string, unknown>]> = [
+    ["memory_append", { path: PATH, lines: [`[stated] ${text}`] }],
+    ["memory_write", { path: "topics/new.md", content: `${HEAD}- [stated] ${text}\n` }],
+    ["memory_str_replace", { path: PATH, old: "Crumb Lane has two ovens.", new: text, version }],
+    ["memory_supersede", { path: PATH, line_id: /L[0-9a-z]+/.exec((await t.save({ text: "Crumb Lane has two ovens." })).results[0]!.id!)![0], new_line: `[stated] ${text}` }],
+    ["memory_save_document", { title: "Notes", description: "Notes", source_type: "other", source_url: "urn:doc:1", text }],
+  ];
+  for (const [name, input] of calls) {
+    const err = await t.call(name, input).then(() => null, (e: unknown) => e as { code: string; message: string });
+    expect(err?.code, `${name} ${err?.message}`).toBe("PRIVACY_REFUSED");
+    expect(JSON.stringify(err) + err!.message).not.toContain(secret);
+  }
+  const out = await t.save({ text });
+  expect(out.results[0]!.action).toBe("dropped");
+  expect(out.text).not.toContain(secret);
+  expect((await t.store.get(PATH))!.content).toBe(content);
+});
+
+describe("Windows line endings without a final newline", () => {
+  const crlf = (s: string): string => s.replace(/\n/g, "\r\n");
+  /** Every line break is CRLF, and no carriage return stands alone. */
+  const clean = (s: string): boolean => !/(^|[^\r])\n|\r(?!\n)/.test(s);
+  const seed = async () => {
+    const t = await setup("");
+    const before = crlf(`${HEAD}${line("Crumb Lane has two ovens.")}${line("Crumb Lane opens at 7 am.")}`).trimEnd();
+    const file = (await t.store.get(PATH))!;
+    await t.store.put(PATH, before, file.version, { tool: "test", actor: { client: "x", user: "alex" } });
+    return { ...t, before, text: async () => (await t.store.get(PATH))!.content };
+  };
+  it.each([
+    ["replaced", [{ text: "Crumb Lane opens at 6 am.", replaces: "Crumb Lane opens at 7 am." }]],
+    ["added", [{ text: "Crumb Lane sells rye bread.", path: PATH }]],
+    ["replaced and added", [{ text: "Crumb Lane opens at 6 am.", replaces: "Crumb Lane opens at 7 am." }, { text: "Crumb Lane sells rye bread.", path: PATH }]],
+    ["added and replaced", [{ text: "Crumb Lane sells rye bread.", path: PATH }, { text: "Crumb Lane opens at 6 am.", replaces: "Crumb Lane opens at 7 am." }]],
+  ])("stay the same when the last line is %s, and undo restores every byte", async (_, facts) => {
+    const t = await seed();
+    const { save_id } = await t.save(...facts);
+    expect(clean(await t.text()), JSON.stringify(await t.text())).toBe(true);
+    await t.call("memory_undo", { save_id });
+    expect(await t.text()).toBe(t.before);
+  });
+
+  it("stay the same when a save is undone after another line was added", async () => {
+    const t = await seed();
+    const { save_id } = await t.save({ text: "Crumb Lane opens at 6 am.", replaces: "Crumb Lane opens at 7 am." });
+    await t.save({ text: "Crumb Lane sells rye bread.", path: PATH });
+    await t.call("memory_undo", { save_id });
+    const after = await t.text();
+    expect(clean(after), JSON.stringify(after)).toBe(true);
+    expect(after).toContain("7 am. <!-- by:claude-work at:2026-11-02 -->\r\n");
+    expect(after).not.toContain("6 am");
+    expect(after).toContain("rye bread");
+  });
+});
+
 describe("what a result says", () => {
   it("tells how to replace a line without a tag, and does not offer the call that fails", async () => {
     const t = await setup("- Crumb Lane sells rye bread for £3.\n");

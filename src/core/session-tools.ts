@@ -163,7 +163,7 @@ const memorySaveSession = defineTool({
     let plan: SessionPlan;
     let committed: { commit: string | null; saved: StoredFile[] } | null = null;
     if (dry) {
-      view = new MemoryView((await ctx.store.snapshot()).files, today(ctx));
+      view = new MemoryView((await ctx.store.snapshot({ fresh: true })).files, today(ctx));
       plan = planOn(view);
     } else {
       const done = await withRetry(
@@ -260,8 +260,8 @@ const memoryUndo = defineTool({
     const now = ctx.now();
     const id = newSaveId(now);
     for (let attempt = 1; ; attempt++) {
-      const snap = await ctx.store.snapshot();
       if (attempt > 1 && (await ctx.store.get(recordPath(id)))) return undone(targetId, id, null, []);
+      // The record first, then a fresh snapshot, so that the memory it is compared with already has the change.
       const file = await ctx.store.get(path);
       const target = file ? parseRecord(file.content) : null;
       if (!target) {
@@ -275,6 +275,7 @@ const memoryUndo = defineTool({
           details: { save_id: targetId, undone_by: target.undone_by },
         });
       }
+      const snap = await ctx.store.snapshot({ fresh: true });
       const change = await planUndo(target, snap, id, { ts: now.toISOString(), client: ctx.actor.client, user: ctx.actor.user }, async (p) => (await ctx.store.get(p))?.content);
       // Mark the record as undone; undoing an undo also makes the first change undoable again.
       const logs = [{ path, content: `${JSON.stringify({ ...target, undone_by: id }, null, 1)}\n` }];

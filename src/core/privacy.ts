@@ -185,6 +185,54 @@ function looksLikePathOrIdentifier(candidate: string, word: WordTraits): boolean
   return false;
 }
 
+/**
+ * Whether what follows "password is" (or PIN, passcode...) is the secret itself and not the rest of a sentence about it.
+ * Only what is certain by its form: digits, letters with digits or signs, or one word in quotes. A plain word is not.
+ */
+function looksLikeStatedSecret(value: string, quote: string, rest: string): boolean {
+  if (value.length < 4 || isPlaceholder(value) || R.NOT_A_SECRET.test(value)) return false;
+  // A PIN or a passcode in digits, but not "1200 users".
+  if (/^\d+$/.test(value)) return value.length <= 12 && !R.COUNTED.test(rest);
+  // Dates, versions, addresses, links, handles and names of variables.
+  if (/^[\d.,:/-]+$/.test(value) || /^\w+:\/\//.test(value) || /^[@#]/.test(value) || /@[\w-]+\.\w/.test(value)) return false;
+  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(value)) return false;
+  const letters = /\p{L}/u.test(value);
+  if (R.DESCRIBES.test(rest)) return false;
+  if (letters && value.length >= 5 && (/\d/.test(value) || /[!@#$%^*~]/.test(value))) return true;
+  return letters && quote !== "" && quote !== "(" && /^["'`\u2019\u201d]/.test(rest) && !R.QUOTED_STATE.test(value);
+}
+
+/** With nothing between the word and the value: digits after PIN or passcode, or letters and digits well mixed. */
+function looksLikeAdjacentSecret(noun: string, value: string, rest: string): boolean {
+  if (!looksLikeStatedSecret(value, "", rest)) return false;
+  if (/^\d+$/.test(value)) return /^(?:PINs?\b|pin (?:code|number)|pass[ -]?code)/.test(noun) && value.length <= 8;
+  return /^pass/i.test(noun) && value.length >= 8 && !value.includes("-") && /\d.*\d/.test(value) && /\p{L}\d+\p{L}/u.test(value);
+}
+
+function scanStatedSecrets(line: string, lineNo: number, out: Collector): void {
+  if (!R.SECRET_HINT.test(line)) return;
+  const found = (noun: string, raw: string, quote: string, end: number, check: (value: string, rest: string) => boolean): boolean => {
+    const value = raw.replace(/[.)\]}>!?:*]+$/, "");
+    // India's postal codes are called PIN codes and have six digits.
+    if (/^pin codes?$/i.test(noun) && /^[1-8]\d{5}$/.test(value)) return false;
+    if (!check(value, line.slice(end - raw.length + value.length, end + 40))) return false;
+    out.add("secret", "stated-secret", lineNo, `${noun.toLowerCase()} [redacted]`);
+    return true;
+  };
+  for (const re of [R.STATED_SECRET, R.CHANGED_SECRET]) {
+    for (const m of matchesOf(re, line)) {
+      const quote = m[2] ?? "";
+      if (found(m[1]!, m[3]!, quote, m.index + m[0].length, (v, rest) => looksLikeStatedSecret(v, quote, rest))) return;
+    }
+  }
+  for (const m of matchesOf(R.ADJACENT_SECRET, line)) {
+    if (found(m[1]!, m[3]!, "", m.index + m[0].length, (v, rest) => looksLikeAdjacentSecret(m[1]!, v, rest))) return;
+  }
+  for (const m of matchesOf(R.SECRET_IS, line)) {
+    if (found(m[2]!, m[1]!, "", m.index + m[1]!.length, (v) => looksLikeStatedSecret(v, "", ""))) return;
+  }
+}
+
 function scanSecrets(line: string, prev: string, lineNo: number, out: Collector): void {
   const covered: Span[] = [];
   const cover = (m: RegExpExecArray): void => {
@@ -533,6 +581,7 @@ export function scanPrivacy(text: string, ctx: PrivacyContext): PrivacyFinding[]
     const lineNo = i + 1;
     if (line.trim().length > 0) {
       scanSecrets(line, prev, lineNo, out);
+      if (!out.findings.some((f) => f.line === lineNo)) scanStatedSecrets(line, lineNo, out);
       scanFinancial(line, prev, lineNo, inPeople, out);
       scanHealth(line, lineNo, inPeople, out);
       scanInjection(line, lineNo, out);

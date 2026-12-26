@@ -503,7 +503,7 @@ describe("GitHubStore.snapshot", () => {
       owner: "octo-org",
       name: "memory",
       qualifiedName: "refs/heads/live",
-      ...Object.fromEntries(["areas", "people", "topics", "projects", "docs", "files"].map((r) => [r, `live:${r}`])),
+      ...Object.fromEntries(["areas", "people", "topics", "projects", "docs", "files"].map((r) => [r, `refs/heads/live:${r}`])),
     });
     for (const literal of ["octo-org", "memory", "live"]) expect(body.query).not.toContain(literal);
     expect(body.query).toContain("$owner");
@@ -565,6 +565,22 @@ describe("GitHubStore.snapshot", () => {
     fake.between = move;
     expect((await caught(store.snapshot())).code).toBe("UPSTREAM_ERROR");
     expect(fake.requests).toHaveLength(3);
+  });
+
+  it("reads the branch, not a tag of the same name", async () => {
+    const fake = await seeded();
+    const tagged: TreeNode[] = [{ name: "areas", type: "tree", mode: 0o040000, object: { entries: [] } }];
+    const answer = fake.fetch;
+    // Git resolves a short name to the tag first: only refs/heads/<name> is always the branch.
+    fake.fetch = async (input, init) => {
+      const body = JSON.parse(String(init?.body)) as { variables: Record<string, string> };
+      const res = (await (await answer(input, init)).json()) as { data: { repository: Record<string, unknown> } };
+      for (const [k, v] of Object.entries(body.variables)) if (v.startsWith("main:")) res.data.repository[k] = k === "areas" ? { oid: "tag", entries: tagged[0]!.object!.entries } : null;
+      return json(200, res);
+    };
+    const { store } = makeStore(fake, { branch: "main" });
+    expect((await store.snapshot()).files.map((f) => f.path)).toEqual(["areas/snoozly.md", "profile.md", "projects/demo/areas/deep.md"]);
+    expect(fake.requests).toHaveLength(1);
   });
 
   it("skips a memory folder that is a submodule or a symbolic link, and leaves out folders it does not know", async () => {

@@ -29,7 +29,7 @@ export function snapshotAnswer(query: string, variables: Record<string, string>,
   const branch = (variables.qualifiedName ?? "").replace("refs/heads/", "");
   const folder = (name: string): unknown => {
     const e = later.map(withIds).find((x) => x.name === name);
-    if (!e || variables[name] !== `${branch}:${name}`) return null;
+    if (!e || variables[name] !== `refs/heads/${branch}:${name}`) return null;
     return e.type === "tree" ? { oid: e.oid, entries: e.object?.entries ?? [] } : { oid: e.oid };
   };
   const bare = entries.map((e) => (e.type === "tree" ? { ...e, object: {} } : e));

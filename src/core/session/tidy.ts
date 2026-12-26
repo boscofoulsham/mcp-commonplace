@@ -170,7 +170,7 @@ export async function runTidy(opts: TidyOptions): Promise<TidyOutcome> {
     if (age < quiet * 60_000) return { status: "skipped", why: `something was written in the last ${quiet} minutes` };
     if (last.subject.startsWith(`memory: ${TIDY_TOOL}`) && !last.subject.endsWith(MORE)) return { status: "skipped", why: "nothing has changed since the last tidy" };
   }
-  const snap = await store.snapshot();
+  const snap = await store.snapshot({ fresh: true });
   const logPath = tidyLogPath(now);
   const [log, settled] = [await store.get(logPath), await store.get(KEEP_PATH)];
   const view = new MemoryView(snap.files, now.toISOString().slice(0, 10));

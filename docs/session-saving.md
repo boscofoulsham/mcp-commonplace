@@ -117,6 +117,8 @@ Two folded copies with the same text and date in different files have the same l
 
 Requests to GitHub: a save makes 3 (snapshot, commit, tidy log), one more while this month has no tidy log yet (last month's is read), and up to 2 more to read `keep.json` when a fact says `replaces: "none"` or a decision is open; an undo makes 3 and a tidy 6. With the vector index on, a save also updates the index for up to three of its files, at up to 11 requests a file; other files are indexed on a later search. That stays under the free plan's 50.
 
+A save (a dry run too), an undo and a tidy always read the memory afresh, never the snapshot of up to 30 seconds ago that search and the brief may use. So what another app has just saved or undone counts.
+
 The snapshot has no `evals/` files, so records and logs do not make later calls slower: in a test with 1,825 save records, about five years of one a day, it was the same size as with none. A record of 10 facts is about 4 KB. A record is read only to undo that save, and a tidy log only by a save, an undo and the next tidy.
 
 CPU time in Node 22 on a shared 4-core machine, which is not a Worker, for reading the memory and planning, with an invented memory of 41 files whose lines are put together from few words, so that many are alike. Median of 15 runs in a warm process; the middle one of three such measurements:

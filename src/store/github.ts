@@ -111,7 +111,7 @@ function treeSelection(depth: number): string {
 /**
  * The normal snapshot: the files at the root, a bare list of the folders there, and the contents of the memory folders.
  * evals/ grows with every save and handback, so its contents are never asked for. The head and the root list come from
- * one commit object. The folders are looked up by branch name next to it, so the store compares their ids with the root
+ * one commit object. The folders are looked up by the branch's full ref next to it (a short name could be a tag), so the store compares their ids with the root
  * list and reads again if the branch moved in between.
  */
 export const SNAPSHOT_QUERY = `query MemorySnapshot($owner: String!, $name: String!, $qualifiedName: String!, ${MEMORY_ROOTS.map((r) => `$${r}: String!`).join(", ")}) {
@@ -242,7 +242,7 @@ export class GitHubStore implements MemoryStore {
     const variables = { owner: this.owner, name: this.repo, qualifiedName: `refs/heads/${this.branch}` };
     const body = everything
       ? { query: FULL_SNAPSHOT_QUERY, variables }
-      : { query: SNAPSHOT_QUERY, variables: { ...variables, ...Object.fromEntries(MEMORY_ROOTS.map((r) => [r, `${this.branch}:${r}`])) } };
+      : { query: SNAPSHOT_QUERY, variables: { ...variables, ...Object.fromEntries(MEMORY_ROOTS.map((r) => [r, `${variables.qualifiedName}:${r}`])) } };
     for (let read = 1; ; read++) {
       const { res } = await this.request("POST", `${this.apiBase}/graphql`, { body });
       if (!res.ok) throw await this.failure(res, "snapshot");

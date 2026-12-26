@@ -133,6 +133,8 @@ export class Draft {
   private rows: Row[];
   private parsed: FactLine[] | undefined;
   private readonly crlf: boolean;
+  /** The last line had no line ending, so in a CRLF file it gets one once another line follows. */
+  private open: Row | undefined;
 
   constructor(path: string, before: string | null, initial = "") {
     this.path = path;
@@ -140,6 +142,8 @@ export class Draft {
     const metaLines = before === null ? bodyStartLine(initial) - 1 : 0;
     this.rows = (before ?? initial).split("\n").map((raw, i) => ({ raw, was: before === null ? null : raw, ...(i < metaLines ? { meta: true as const } : {}) }));
     this.crlf = before !== null && /\r\n/.test(before);
+    const last = this.rows.at(-1)!;
+    if (last.raw !== "" && !last.raw!.endsWith("\r")) this.open = last;
   }
 
   get content(): string {
@@ -158,8 +162,10 @@ export class Draft {
   /** Returns a function that puts the draft back as it is now. */
   checkpoint(): () => void {
     const rows = this.rows.map((r) => ({ ...r }));
+    const open = this.open && this.rows.indexOf(this.open);
     return () => {
       this.rows = rows;
+      if (open !== undefined) this.open = rows[open];
       this.parsed = undefined;
     };
   }
@@ -170,13 +176,26 @@ export class Draft {
 
   replace(line: number, raw: string): void {
     const row = this.rows[line - 1]!;
-    this.rows[line - 1] = { ...row, raw: row.raw?.endsWith("\r") ? `${raw}\r` : raw };
+    row.raw = row.raw?.endsWith("\r") ? `${raw}\r` : raw;
     this.parsed = undefined;
   }
 
   insertAfter(line: number, raw: string): void {
     this.rows.splice(line, 0, { raw: this.put(raw), was: null });
+    this.endings();
     this.parsed = undefined;
+  }
+
+  /**
+   * In a CRLF file, `\r` is the end of every line but the last one. After a line was added or taken out at the end, the
+   * line that is no longer last gets one, and the line that is last now loses it.
+   */
+  private endings(): void {
+    if (!this.crlf) return;
+    const rows = this.rows.filter((r) => r.raw !== null);
+    const last = rows.at(-1);
+    if (last?.raw?.endsWith("\r") && !this.before!.endsWith("\r")) last.raw = last.raw.slice(0, -1);
+    for (const r of rows) if (r !== last && (r.was === null || r === this.open) && !r.raw!.endsWith("\r")) r.raw += "\r";
   }
 
   /** Marks a line this change depends on, so undoing it is refused once that line has changed. */
@@ -201,7 +220,8 @@ export class Draft {
     while (at > first && (this.rows[at - 1]!.raw ?? "").trim() === "") at--;
     this.insertAfter(at, raw);
     // Keep a heading apart from the list, and the file ending in a newline.
-    if (at === this.rows.length - 1 || (end < this.rows.length && at === end)) this.rows.splice(at + 1, 0, { raw: this.put("").replace(/^\r$/, end < this.rows.length ? "\r" : ""), was: null });
+    if (at === this.rows.length - 1 || (end < this.rows.length && at === end)) this.rows.splice(at + 1, 0, { raw: this.put(""), was: null });
+    this.endings();
     this.parsed = undefined;
     return at + 1;
   }
@@ -260,11 +280,13 @@ export class Draft {
     const missing: LineChange[] = [];
     const found = new Map<LineChange, Row>();
     const claimed = new Set<Row>();
+    // The last line of a CRLF file gets a line ending when another follows it. That is no edit of the line.
+    const bare = (raw: string | null): string | null => (exact || !this.crlf ? raw : (raw?.replace(/\r$/, "") ?? null));
     const find = (raw: string, near: number): Row | undefined => {
       let best: Row | undefined;
       let distance = Infinity;
       rows.forEach((r, i) => {
-        if (r.raw === raw && !claimed.has(r) && Math.abs(i - near) < distance) {
+        if (bare(r.raw) === bare(raw) && !claimed.has(r) && Math.abs(i - near) < distance) {
           best = r;
           distance = Math.abs(i - near);
         }
@@ -287,7 +309,8 @@ export class Draft {
       const row = found.get(c);
       if (row) {
         if (c.old === c.new) row.relies = true;
-        else row.raw = c.old;
+        else if (exact || c.old === null || !this.crlf) row.raw = c.old;
+        else row.raw = `${bare(c.old)}${row.raw!.endsWith("\r") ? "\r" : ""}`;
         if (c.meta) row.meta = true;
         continue;
       }
@@ -308,6 +331,7 @@ export class Draft {
         this.rows[line - 1] = back; // As stored, without a second line ending.
       }
     }
+    if (!exact) this.endings();
     this.parsed = undefined;
     return [];
   }

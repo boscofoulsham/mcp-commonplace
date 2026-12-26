@@ -217,6 +217,8 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
     if (JSON.stringify(after) !== JSON.stringify(before)) last = changed ? { id: changed, before } : null;
 
     const problems: string[] = [];
+    // A CRLF file stays one, to its last line.
+    if (/(^|[^\r])\n|\r(?!\n)/.test(after["areas/tideglow.md"]!)) problems.push(`mixed line endings: ${JSON.stringify(after["areas/tideglow.md"])}`);
     const now_ = factsIn(after);
     const records = undo ? Object.entries(await all(true)).filter(([p]) => p.startsWith("evals/saves/")).map(([, c]) => c).join("\n") : "";
     const total = (facts: Array<{ path: string; f: FactLine }>, x: { path: string; f: FactLine }): number => facts.filter((y) => y.path === x.path && y.f.text === x.f.text).length;

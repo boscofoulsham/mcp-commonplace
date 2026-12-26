@@ -76,6 +76,7 @@ Residual risks for files: a signed URL's claims are signed, not encrypted, so th
 
 ## Residual risks
 
+- The privacy filter refuses a password, passcode or PIN given with its value only when the value looks like one (digits, or letters with digits or signs, or a word in quotes). "The password is sunflower" is stored. [docs/memory-format.md](docs/memory-format.md#privacy-filter) lists the limits.
 - Anyone who controls an allowlisted GitHub account can read and write all memory. Use a strong, two-factor-protected account.
 - The storage token can read and write the whole memory repo. If it leaks, rotate it.
 - The privacy filter is best effort. It will miss things, so do not rely on it as the only control over what you tell an agent to store.

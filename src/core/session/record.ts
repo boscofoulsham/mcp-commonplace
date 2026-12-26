@@ -120,7 +120,8 @@ export async function withRetry<T>(
 ): Promise<{ result: T; committed: Committed | null }> {
   let last: T | undefined;
   for (let attempt = 1; ; attempt++) {
-    const snap = await store.snapshot();
+    // Fresh, also the first time: a plan can end without a commit, and then nothing else would notice an old snapshot.
+    const snap = await store.snapshot({ fresh: true });
     const { change, result, logs } = await plan(snap);
     // The commit can have landed although the answer was lost (GitHub said 5xx). Then a second plan finds all of it stored.
     if (attempt > 1 && last !== undefined && (await store.get(recordPath(saveId)))) return { result: last, committed: { commit: null, saved: [] } };

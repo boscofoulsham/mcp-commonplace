@@ -103,7 +103,7 @@ One GitHub GraphQL request fetches the memory folders and the files at the root 
 
 Refuses with `PRIVACY_REFUSED`, naming the category and a redacted snippet (never echoing the secret):
 
-1. **Secrets**: private key blocks, AWS, GitHub, Slack, Stripe, OpenAI, Anthropic, Google and Cloudflare token formats, JWTs, `password=`/`token=` assignments, and long high-entropy strings.
+1. **Secrets**: private key blocks, AWS, GitHub, Slack, Stripe, OpenAI, Anthropic, Google and Cloudflare token formats, JWTs, `password=`/`token=` assignments, passwords and PINs given with their value in a sentence, and long high-entropy strings.
 2. **Payment cards**: 13 to 19 digit runs that pass Luhn.
 3. **Bank and government IDs**: IBANs (mod-97), UK sort code with account number, National Insurance numbers, NHS numbers (mod-11 check), passport-style labelled numbers.
 4. **Personal health data**: personal health records about an identifiable person, such as diagnoses, test results with values, prescriptions and conditions tied to "I", "my" or a person, or anything in `people/`. Product-level facts ("Snoozly shows a weekly sleep summary") are allowed, so that memory about a health-related product can describe what the product does.
