@@ -114,7 +114,7 @@ function updatesSection(u: UpdatesResult, splits: Split[]): string {
   return [
     "## Suite 5: unmarked update check",
     "",
-    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months). Written by the author of the check, before it.",
+    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing.",
     "",
     table(
       ["Split", "Updates", "Caught", "Lookalikes", "Wrongly flagged", "Precision", "Recall"],
@@ -206,6 +206,7 @@ export function renderMarkdown(report: BenchReport): string {
   ];
   if (report.retrieval) out.push(retrievalSection(report.retrieval, m.splits));
   if (report.stale) out.push(staleSection(report.stale, m.splits));
+  if (report.updates) out.push(updatesSection(report.updates, m.splits));
   if (report.privacy) out.push(privacySection(report.privacy));
   if (report.consolidate) out.push(consolidateSection(report.consolidate));
   return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;

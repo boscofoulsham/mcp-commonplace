@@ -1,10 +1,10 @@
 {
   "meta": {
-    "date": "2026-12-10T16:18:51.880Z",
-    "commit": "61a65857bedbbfa45012a0209007682c109d06d8",
+    "date": "2026-12-26T15:09:54.336Z",
+    "commit": "7e131978dbe69858f95a07f89b99a8536d7d2724",
     "embedder": "Xenova/bge-small-en-v1.5",
     "reranker": "Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)",
-    "node": "v22.23.5",
+    "node": "v22.24.0",
     "clock": "2026-12-01T12:00:00.000Z",
     "splits": [
       "dev",
@@ -724,6 +724,612 @@
             ]
           }
         }
+      },
+      {
+        "system": "v3-lexical",
+        "splits": {
+          "dev": {
+            "overall": {
+              "n": 36,
+              "recall5": 0.5555555555555556,
+              "mrr": 0.44481922398589074,
+              "ndcg10": 0.4899071319494539
+            },
+            "byType": {
+              "alias": {
+                "n": 4,
+                "recall5": 1,
+                "mrr": 0.7083333333333333,
+                "ndcg10": 0.7520362672273767
+              },
+              "entity": {
+                "n": 2,
+                "recall5": 0.5,
+                "mrr": 0.5555555555555556,
+                "ndcg10": 0.6505149978319906
+              },
+              "keyword": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 0.9,
+                "ndcg10": 0.9261859507142916
+              },
+              "multihop": {
+                "n": 2,
+                "recall5": 0.5,
+                "mrr": 0.5714285714285714,
+                "ndcg10": 0.5407988564632678
+              },
+              "paraphrase": {
+                "n": 18,
+                "recall5": 0.2222222222222222,
+                "mrr": 0.14404761904761904,
+                "ndcg10": 0.1935569147520778
+              },
+              "temporal": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 0.7666666666666667,
+                "ndcg10": 0.8261859507142916
+              }
+            },
+            "missed": [
+              "a-r-007",
+              "a-r-008",
+              "a-r-009",
+              "a-r-012",
+              "a-r-018",
+              "a-r-019",
+              "a-r-020",
+              "a-r-021",
+              "a-r-048",
+              "b-r-004",
+              "b-r-005",
+              "b-r-008",
+              "b-r-010",
+              "b-r-016",
+              "b-r-017",
+              "b-r-036"
+            ],
+            "goldFolded": []
+          },
+          "test": {
+            "overall": {
+              "n": 81,
+              "recall5": 0.6604938271604939,
+              "mrr": 0.6055849500293945,
+              "ndcg10": 0.6225552655275582
+            },
+            "byType": {
+              "alias": {
+                "n": 8,
+                "recall5": 1,
+                "mrr": 0.9375,
+                "ndcg10": 0.9538662191964322
+              },
+              "entity": {
+                "n": 9,
+                "recall5": 0.7777777777777778,
+                "mrr": 0.6455026455026456,
+                "ndcg10": 0.7037037037037037
+              },
+              "keyword": {
+                "n": 8,
+                "recall5": 1,
+                "mrr": 0.9375,
+                "ndcg10": 0.9538662191964322
+              },
+              "multihop": {
+                "n": 8,
+                "recall5": 0.6875,
+                "mrr": 0.875,
+                "ndcg10": 0.7544921283965136
+              },
+              "paraphrase": {
+                "n": 37,
+                "recall5": 0.3783783783783784,
+                "mrr": 0.29034749034749036,
+                "ndcg10": 0.3287815374733084
+              },
+              "temporal": {
+                "n": 11,
+                "recall5": 1,
+                "mrr": 0.9545454545454546,
+                "ndcg10": 0.966448159415587
+              }
+            },
+            "missed": [
+              "a-r-003",
+              "a-r-010",
+              "a-r-011",
+              "a-r-014",
+              "a-r-015",
+              "a-r-023",
+              "a-r-024",
+              "a-r-025",
+              "a-r-026",
+              "a-r-027",
+              "a-r-028",
+              "a-r-038",
+              "b-r-002",
+              "b-r-003",
+              "b-r-006",
+              "b-r-007",
+              "b-r-009",
+              "b-r-011",
+              "b-r-013",
+              "b-r-015",
+              "b-r-019",
+              "b-r-022",
+              "b-r-023",
+              "b-r-038"
+            ],
+            "goldFolded": []
+          }
+        }
+      },
+      {
+        "system": "v3-lexical+also",
+        "splits": {
+          "dev": {
+            "overall": {
+              "n": 36,
+              "recall5": 0.8472222222222222,
+              "mrr": 0.6913139329805995,
+              "ndcg10": 0.7595881991841155
+            },
+            "byType": {
+              "alias": {
+                "n": 4,
+                "recall5": 1,
+                "mrr": 0.875,
+                "ndcg10": 0.8876626356799113
+              },
+              "entity": {
+                "n": 2,
+                "recall5": 0.5,
+                "mrr": 0.2222222222222222,
+                "ndcg10": 0.4005149978319906
+              },
+              "keyword": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "multihop": {
+                "n": 2,
+                "recall5": 0.75,
+                "mrr": 0.5,
+                "ndcg10": 0.6493433238349883
+              },
+              "paraphrase": {
+                "n": 18,
+                "recall5": 0.7777777777777778,
+                "mrr": 0.6523809523809523,
+                "ndcg10": 0.7247830927887278
+              },
+              "temporal": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 0.64,
+                "ndcg10": 0.7297424628754914
+              }
+            },
+            "missed": [
+              "a-r-018",
+              "b-r-004",
+              "b-r-010",
+              "b-r-017",
+              "b-r-036"
+            ],
+            "goldFolded": []
+          },
+          "test": {
+            "overall": {
+              "n": 81,
+              "recall5": 0.845679012345679,
+              "mrr": 0.7613658632177152,
+              "ndcg10": 0.7962504803413596
+            },
+            "byType": {
+              "alias": {
+                "n": 8,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "entity": {
+                "n": 9,
+                "recall5": 0.7777777777777778,
+                "mrr": 0.6049382716049383,
+                "ndcg10": 0.6736543892007663
+              },
+              "keyword": {
+                "n": 8,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "multihop": {
+                "n": 8,
+                "recall5": 0.6875,
+                "mrr": 0.5604166666666667,
+                "ndcg10": 0.5635661553492657
+              },
+              "paraphrase": {
+                "n": 37,
+                "recall5": 0.7837837837837838,
+                "mrr": 0.6687258687258687,
+                "ndcg10": 0.7276991935688949
+              },
+              "temporal": {
+                "n": 11,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              }
+            },
+            "missed": [
+              "a-r-014",
+              "a-r-015",
+              "a-r-023",
+              "a-r-027",
+              "a-r-028",
+              "a-r-038",
+              "b-r-001",
+              "b-r-015",
+              "b-r-019",
+              "b-r-038"
+            ],
+            "goldFolded": []
+          }
+        }
+      },
+      {
+        "system": "v3-hybrid",
+        "splits": {
+          "dev": {
+            "overall": {
+              "n": 36,
+              "recall5": 0.7916666666666666,
+              "mrr": 0.6040454144620812,
+              "ndcg10": 0.6857231545173935
+            },
+            "byType": {
+              "alias": {
+                "n": 4,
+                "recall5": 1,
+                "mrr": 0.5208333333333333,
+                "ndcg10": 0.6580620076500426
+              },
+              "entity": {
+                "n": 2,
+                "recall5": 0.5,
+                "mrr": 0.55,
+                "ndcg10": 0.6445324131589439
+              },
+              "keyword": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "multihop": {
+                "n": 2,
+                "recall5": 0.75,
+                "mrr": 0.625,
+                "ndcg10": 0.5572065140536727
+              },
+              "paraphrase": {
+                "n": 18,
+                "recall5": 0.6666666666666666,
+                "mrr": 0.40623897707231044,
+                "ndcg10": 0.5361282043111534
+              },
+              "temporal": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              }
+            },
+            "missed": [
+              "a-r-021",
+              "b-r-004",
+              "b-r-005",
+              "b-r-008",
+              "b-r-016",
+              "b-r-017",
+              "b-r-036"
+            ],
+            "goldFolded": []
+          },
+          "test": {
+            "overall": {
+              "n": 81,
+              "recall5": 0.8580246913580247,
+              "mrr": 0.7602488732118363,
+              "ndcg10": 0.7939889480204182
+            },
+            "byType": {
+              "alias": {
+                "n": 8,
+                "recall5": 0.875,
+                "mrr": 0.8958333333333333,
+                "ndcg10": 0.9195258983885028
+              },
+              "entity": {
+                "n": 9,
+                "recall5": 0.7777777777777778,
+                "mrr": 0.6195767195767196,
+                "ndcg10": 0.7093619629771263
+              },
+              "keyword": {
+                "n": 8,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "multihop": {
+                "n": 8,
+                "recall5": 0.625,
+                "mrr": 0.6220238095238096,
+                "ndcg10": 0.6081176024115139
+              },
+              "paraphrase": {
+                "n": 37,
+                "recall5": 0.8513513513513513,
+                "mrr": 0.6719219219219219,
+                "ndcg10": 0.7218297058502595
+              },
+              "temporal": {
+                "n": 11,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              }
+            },
+            "missed": [
+              "a-r-010",
+              "a-r-015",
+              "a-r-023",
+              "a-r-046",
+              "b-r-009",
+              "b-r-011",
+              "b-r-035",
+              "b-r-038",
+              "b-r-049"
+            ],
+            "goldFolded": []
+          }
+        }
+      },
+      {
+        "system": "v3-hybrid+also",
+        "splits": {
+          "dev": {
+            "overall": {
+              "n": 36,
+              "recall5": 0.9027777777777778,
+              "mrr": 0.8476851851851853,
+              "ndcg10": 0.8754935927320262
+            },
+            "byType": {
+              "alias": {
+                "n": 4,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 0.9799301972870469
+              },
+              "entity": {
+                "n": 2,
+                "recall5": 0.5,
+                "mrr": 0.55,
+                "ndcg10": 0.6445324131589439
+              },
+              "keyword": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 0.9,
+                "ndcg10": 0.9261859507142916
+              },
+              "multihop": {
+                "n": 2,
+                "recall5": 0.75,
+                "mrr": 0.625,
+                "ndcg10": 0.5706417189553201
+              },
+              "paraphrase": {
+                "n": 18,
+                "recall5": 0.8888888888888888,
+                "mrr": 0.8148148148148148,
+                "ndcg10": 0.8631539184113763
+              },
+              "temporal": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              }
+            },
+            "missed": [
+              "b-r-004",
+              "b-r-017",
+              "b-r-036"
+            ],
+            "goldFolded": []
+          },
+          "test": {
+            "overall": {
+              "n": 81,
+              "recall5": 0.9320987654320988,
+              "mrr": 0.8617283950617285,
+              "ndcg10": 0.8847177906629898
+            },
+            "byType": {
+              "alias": {
+                "n": 8,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "entity": {
+                "n": 9,
+                "recall5": 0.7777777777777778,
+                "mrr": 0.6175925925925925,
+                "ndcg10": 0.7073765789162814
+              },
+              "keyword": {
+                "n": 8,
+                "recall5": 1,
+                "mrr": 0.9166666666666667,
+                "ndcg10": 0.9375
+              },
+              "multihop": {
+                "n": 8,
+                "recall5": 0.625,
+                "mrr": 0.5614583333333334,
+                "ndcg10": 0.5932489536421208
+              },
+              "paraphrase": {
+                "n": 37,
+                "recall5": 0.9864864864864865,
+                "mrr": 0.9031531531531533,
+                "ndcg10": 0.9202637893059102
+              },
+              "temporal": {
+                "n": 11,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              }
+            },
+            "missed": [
+              "b-r-035",
+              "b-r-038",
+              "b-r-049"
+            ],
+            "goldFolded": []
+          }
+        }
+      },
+      {
+        "system": "v3-hybrid+rerank",
+        "splits": {
+          "dev": {
+            "overall": {
+              "n": 36,
+              "recall5": 0.7916666666666666,
+              "mrr": 0.65489417989418,
+              "ndcg10": 0.7303179178958292
+            },
+            "byType": {
+              "alias": {
+                "n": 4,
+                "recall5": 1,
+                "mrr": 0.875,
+                "ndcg10": 0.9127302324517832
+              },
+              "entity": {
+                "n": 2,
+                "recall5": 0.5,
+                "mrr": 0.55,
+                "ndcg10": 0.6445324131589439
+              },
+              "keyword": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "multihop": {
+                "n": 2,
+                "recall5": 0.25,
+                "mrr": 0.3214285714285714,
+                "ndcg10": 0.5015345226292314
+              },
+              "paraphrase": {
+                "n": 18,
+                "recall5": 0.7222222222222222,
+                "mrr": 0.462962962962963,
+                "ndcg10": 0.5749105690481318
+              },
+              "temporal": {
+                "n": 5,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              }
+            },
+            "missed": [
+              "a-r-008",
+              "a-r-021",
+              "b-r-004",
+              "b-r-005",
+              "b-r-017",
+              "b-r-036",
+              "b-r-045"
+            ],
+            "goldFolded": []
+          },
+          "test": {
+            "overall": {
+              "n": 81,
+              "recall5": 0.8827160493827161,
+              "mrr": 0.8123946698020773,
+              "ndcg10": 0.8337269187397637
+            },
+            "byType": {
+              "alias": {
+                "n": 8,
+                "recall5": 0.875,
+                "mrr": 0.890625,
+                "ndcg10": 0.9144331095982161
+              },
+              "entity": {
+                "n": 9,
+                "recall5": 0.7777777777777778,
+                "mrr": 0.5975308641975308,
+                "ndcg10": 0.6912249528392586
+              },
+              "keyword": {
+                "n": 8,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              },
+              "multihop": {
+                "n": 8,
+                "recall5": 0.6875,
+                "mrr": 0.8125,
+                "ndcg10": 0.7005370607409694
+              },
+              "paraphrase": {
+                "n": 37,
+                "recall5": 0.8918918918918919,
+                "mrr": 0.7513835263835263,
+                "ndcg10": 0.7943539048555148
+              },
+              "temporal": {
+                "n": 11,
+                "recall5": 1,
+                "mrr": 1,
+                "ndcg10": 1
+              }
+            },
+            "missed": [
+              "a-r-010",
+              "a-r-015",
+              "a-r-028",
+              "a-r-046",
+              "b-r-011",
+              "b-r-035",
+              "b-r-038"
+            ],
+            "goldFolded": []
+          }
+        }
       }
     ]
   },
@@ -965,8 +1571,242 @@
             }
           }
         }
+      },
+      {
+        "system": "v3-lexical",
+        "splits": {
+          "dev": {
+            "marked": {
+              "n": 12,
+              "accuracyAt1": 0.5,
+              "currentInTop5": 0.8333333333333334,
+              "staleLeakRate": 0,
+              "staleFlaggedRate": 0,
+              "currentFoldedRate": 0
+            },
+            "unmarked": {
+              "n": 5,
+              "accuracyAt1": 0.8,
+              "currentInTop5": 0.8,
+              "staleLeakRate": 0.4,
+              "staleFlaggedRate": 0.6,
+              "currentFoldedRate": 0
+            },
+            "all": {
+              "n": 17,
+              "accuracyAt1": 0.5882352941176471,
+              "currentInTop5": 0.8235294117647058,
+              "staleLeakRate": 0.11764705882352941,
+              "staleFlaggedRate": 0.17647058823529413,
+              "currentFoldedRate": 0
+            }
+          },
+          "test": {
+            "marked": {
+              "n": 25,
+              "accuracyAt1": 0.68,
+              "currentInTop5": 0.92,
+              "staleLeakRate": 0,
+              "staleFlaggedRate": 0,
+              "currentFoldedRate": 0
+            },
+            "unmarked": {
+              "n": 17,
+              "accuracyAt1": 0.7058823529411765,
+              "currentInTop5": 0.8823529411764706,
+              "staleLeakRate": 0.47058823529411764,
+              "staleFlaggedRate": 0.47058823529411764,
+              "currentFoldedRate": 0
+            },
+            "all": {
+              "n": 42,
+              "accuracyAt1": 0.6904761904761905,
+              "currentInTop5": 0.9047619047619048,
+              "staleLeakRate": 0.19047619047619047,
+              "staleFlaggedRate": 0.19047619047619047,
+              "currentFoldedRate": 0
+            }
+          }
+        }
+      },
+      {
+        "system": "v3-lexical+also",
+        "unavailable": "the stale queries have no other phrasings",
+        "splits": {}
+      },
+      {
+        "system": "v3-hybrid",
+        "splits": {
+          "dev": {
+            "marked": {
+              "n": 12,
+              "accuracyAt1": 0.8333333333333334,
+              "currentInTop5": 1,
+              "staleLeakRate": 0,
+              "staleFlaggedRate": 0,
+              "currentFoldedRate": 0
+            },
+            "unmarked": {
+              "n": 5,
+              "accuracyAt1": 0.8,
+              "currentInTop5": 0.8,
+              "staleLeakRate": 0.4,
+              "staleFlaggedRate": 0.6,
+              "currentFoldedRate": 0
+            },
+            "all": {
+              "n": 17,
+              "accuracyAt1": 0.8235294117647058,
+              "currentInTop5": 0.9411764705882353,
+              "staleLeakRate": 0.11764705882352941,
+              "staleFlaggedRate": 0.17647058823529413,
+              "currentFoldedRate": 0
+            }
+          },
+          "test": {
+            "marked": {
+              "n": 25,
+              "accuracyAt1": 0.92,
+              "currentInTop5": 1,
+              "staleLeakRate": 0,
+              "staleFlaggedRate": 0,
+              "currentFoldedRate": 0
+            },
+            "unmarked": {
+              "n": 17,
+              "accuracyAt1": 0.6470588235294118,
+              "currentInTop5": 0.9411764705882353,
+              "staleLeakRate": 0.4117647058823529,
+              "staleFlaggedRate": 0.47058823529411764,
+              "currentFoldedRate": 0
+            },
+            "all": {
+              "n": 42,
+              "accuracyAt1": 0.8095238095238095,
+              "currentInTop5": 0.9761904761904762,
+              "staleLeakRate": 0.16666666666666666,
+              "staleFlaggedRate": 0.19047619047619047,
+              "currentFoldedRate": 0
+            }
+          }
+        }
+      },
+      {
+        "system": "v3-hybrid+also",
+        "unavailable": "the stale queries have no other phrasings",
+        "splits": {}
+      },
+      {
+        "system": "v3-hybrid+rerank",
+        "splits": {
+          "dev": {
+            "marked": {
+              "n": 12,
+              "accuracyAt1": 0.9166666666666666,
+              "currentInTop5": 1,
+              "staleLeakRate": 0,
+              "staleFlaggedRate": 0,
+              "currentFoldedRate": 0
+            },
+            "unmarked": {
+              "n": 5,
+              "accuracyAt1": 0.6,
+              "currentInTop5": 1,
+              "staleLeakRate": 0.4,
+              "staleFlaggedRate": 0.6,
+              "currentFoldedRate": 0
+            },
+            "all": {
+              "n": 17,
+              "accuracyAt1": 0.8235294117647058,
+              "currentInTop5": 1,
+              "staleLeakRate": 0.11764705882352941,
+              "staleFlaggedRate": 0.17647058823529413,
+              "currentFoldedRate": 0
+            }
+          },
+          "test": {
+            "marked": {
+              "n": 25,
+              "accuracyAt1": 0.92,
+              "currentInTop5": 1,
+              "staleLeakRate": 0,
+              "staleFlaggedRate": 0,
+              "currentFoldedRate": 0
+            },
+            "unmarked": {
+              "n": 17,
+              "accuracyAt1": 0.7058823529411765,
+              "currentInTop5": 0.9411764705882353,
+              "staleLeakRate": 0.47058823529411764,
+              "staleFlaggedRate": 0.47058823529411764,
+              "currentFoldedRate": 0
+            },
+            "all": {
+              "n": 42,
+              "accuracyAt1": 0.8333333333333334,
+              "currentInTop5": 0.9761904761904762,
+              "staleLeakRate": 0.19047619047619047,
+              "staleFlaggedRate": 0.19047619047619047,
+              "currentFoldedRate": 0
+            }
+          }
+        }
       }
     ]
+  },
+  "updates": {
+    "splits": {
+      "dev": {
+        "tp": 24,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1,
+        "recall": 0.96,
+        "updates": 25,
+        "unrelated": 31,
+        "falseAlarms": [],
+        "missed": [
+          "up-053"
+        ]
+      },
+      "test": {
+        "tp": 36,
+        "fp": 1,
+        "fn": 7,
+        "precision": 0.972972972972973,
+        "recall": 0.8372093023255814,
+        "updates": 43,
+        "unrelated": 59,
+        "falseAlarms": [
+          "cue-no-06"
+        ],
+        "missed": [
+          "up-005",
+          "up-039",
+          "up-051",
+          "up-052",
+          "up-054",
+          "up-055",
+          "up-056"
+        ]
+      }
+    },
+    "corpus": {
+      "currentLines": 430,
+      "flagged": 21,
+      "known": 19,
+      "unlabelled": [
+        {
+          "older": "people/hana-sato.md#La06c76f7",
+          "newer": "areas/hiring.md#Lab599f4a"
+        },
+        {
+          "older": "areas/hiring.md#Lae475d61",
+          "newer": "people/lena-fischer.md#L222cb218"
+        }
+      ]
+    }
   },
   "privacy": {
     "n": 107,

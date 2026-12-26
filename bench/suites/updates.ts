@@ -2,7 +2,8 @@
 // look alike", on labelled pairs (queries/update-pairs.jsonl), and what it flags in the whole corpus.
 //
 // The corpus has no label for every pair, so flagged pairs that no gold file knows are listed for a person to
-// judge, never counted as right or wrong. The pairs were written by the same author as the check, before it.
+// judge, never counted as right or wrong. The pairs were written by the author of the check: the first 130 before the
+// code, 28 more ("cue-" ids) after a unit test showed that no lookalike had a word of change in it.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
