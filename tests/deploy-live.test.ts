@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { experimental_readRawConfig } from "wrangler";
 import { CONFIG_FILE, main, safeErrors, type Binding, type Deps } from "../scripts/deploy-live.ts";
-import { refusal, type GuardInput } from "../scripts/guard-deploy.ts";
+import { refusal, warning, type GuardInput } from "../scripts/guard-deploy.ts";
 
 type Json = Record<string, unknown>;
 
@@ -41,6 +41,8 @@ const tracked = (): Json => experimental_readRawConfig({ config: "wrangler.toml"
 interface World {
   /** Bindings of the live version. */
   bindings: Binding[];
+  /** Bindings of the version before it, when they differ. */
+  olderBindings?: Binding[];
   settings: Json;
   subdomain: Json;
   crons: string[];
@@ -89,7 +91,7 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     ...change,
     wrangler: { code: 0, output: "", goesLive: true, ...wrangler },
   };
-  const versions = new Map<string, Binding[]>([[OLD, w.bindings], [OLDER, w.bindings]]);
+  const versions = new Map<string, Binding[]>([[OLD, w.bindings], [OLDER, w.olderBindings ?? w.bindings]]);
   // Cloudflare's settings call and Wrangler's inherited secrets both follow the newest upload, live or not.
   const latest = { id: OLD };
   const clock = { now: 0 };
@@ -242,6 +244,7 @@ describe("deploy:live", () => {
         MEMORY_REPO: "snoozly-ltd/pillow-notes",
         MEMORY_BRANCH: "main",
         FLAGS: { b: 1, a: [2] },
+        USE_MEMORY_ENGINE: "off",
       },
       kv_namespaces: [{ binding: "OAUTH_KV", id: KV }, { binding: "INDEX_KV", id: KV2 }],
       d1_databases: [{ binding: "RUNS_DB", database_id: DB }],
@@ -269,6 +272,39 @@ describe("deploy:live", () => {
       expect(second.out).not.toContain("creates the Durable Object class");
       expect(second.out).toContain(`--rollback ${NEW}`);
       expect(t.config()).toMatchObject({ durable_objects: { bindings: [{ name: "MEMORY_ENGINE", class_name: "MemoryEngine" }] } });
+    });
+
+    it("starts with the object off when it creates it, says how to switch it on, and leaves the switch alone afterwards", async () => {
+      const t = setup();
+      const first = await t.run();
+      expect(t.config()?.vars).toMatchObject({ USE_MEMORY_ENGINE: "off" });
+      expect(first.out).toMatch(/starts switched off[^]*Variables and Secrets[^]*USE_MEMORY_ENGINE to on/);
+      expect(first.out).toMatch(/Keeping vars: (?!.*USE_MEMORY_ENGINE)/);
+      const second = await t.run();
+      expect(second.out).not.toContain("switched off");
+      expect(t.config()?.vars).toMatchObject({ USE_MEMORY_ENGINE: "off" });
+    });
+
+    it("sets no switch where the object exists already, and keeps one the owner set before the object", async () => {
+      const on = setup({ bindings: [...v1(), ENGINE] });
+      expect((await on.run()).out).not.toContain("switched off");
+      expect(on.config()?.vars).not.toHaveProperty("USE_MEMORY_ENGINE");
+      const set = setup({ bindings: [...v1(), variable("USE_MEMORY_ENGINE", "on")] });
+      expect((await set.run()).out).not.toContain("switched off");
+      expect(set.config()?.vars).toMatchObject({ USE_MEMORY_ENGINE: "on" });
+    });
+
+    it("fails a first deploy that lost the switch", async () => {
+      const t = setup({}, { newBindings: (sent) => sent.filter((b) => b.name !== "USE_MEMORY_ENGINE") });
+      expect((await t.run()).out).toContain("lost or changed: USE_MEMORY_ENGINE");
+    });
+
+    it("explains a refused --rollback to before the object, and only that one", async () => {
+      const past = await setup({ bindings: [...v1(), ENGINE], olderBindings: v1(), rollbackStatus: 400 }).run("--rollback", OLDER);
+      expect(past.code).toBe(1);
+      expect(past.out).toMatch(/HTTP 400, code 10220[^]*from before the memory object[^]*docs\/deploy\.md/);
+      const other = await setup({ bindings: [...v1(), ENGINE], rollbackStatus: 400 }).run("--rollback", OLDER);
+      expect(other.out).not.toContain("memory object");
     });
 
     it("keeps a switch set on the live Worker", async () => {
@@ -327,7 +363,7 @@ describe("deploy:live", () => {
       expect(t.w.active[0]?.version_id).toBe(OLD);
       if (!again) delete t.w.env.INDEX_KV_ID;
       const { code, out } = await t.run();
-      expect(out).toMatch(/newest upload is not the live version \(different: INDEX_KV\b/);
+      expect(out).toMatch(/newest upload is not the live version \(different: .*\bINDEX_KV\b/);
       expect(code).toBe(0);
       expect(t.w.active[0]?.version_id).toBe(NEXT);
       expect(JSON.stringify(t.config()).includes(KV2)).toBe(again);
@@ -590,6 +626,30 @@ describe("guard on a bare wrangler deploy", () => {
     expect(guard({ argv: ["deploy", "--dry-run", "--outdir", "x"] })).toBeNull();
     for (const argv of [["-c", "wrangler.local.toml"], ["--config", "a.toml"], ["--config=a.toml"], ["-c=a.toml"]]) expect(guard({ argv: ["deploy", ...argv] })).toBeNull();
     expect(guard({ toml: toml.replace(/<[^<>]+>/g, "x") })).toBeNull();
+  });
+
+  it("warns, without stopping, when your own config has no memory object", () => {
+    const own = toml.replace(/<[^<>]+>/g, "x");
+    const old = own.replace(/^\[\[(durable_objects\.bindings|migrations)\]\]\n(?:[^[\n].*\n)+/gm, "");
+    expect(old).not.toMatch(/^\[\[migrations/m);
+    const asked: string[] = [];
+    const warn = (argv: string[], text: string | null, command = "deploy") =>
+      warning({ command, argv, toml }, (path) => {
+        asked.push(path);
+        return text;
+      });
+    expect(warn(["deploy", "-c", "wrangler.local.toml"], old)).toMatch(/memory_brief[^]*scripts\/setup\.sh[^]*scripts\/new-instance\.ts/);
+    expect(asked).toEqual(["wrangler.local.toml"]);
+    expect(warn(["deploy", "-c", "a.toml", "--dry-run"], old)).not.toBeNull();
+    expect(warn(["deploy", "-c", "a.toml"], old.replace(/$/, "\n# [[durable_objects.bindings]] and [[migrations]] for MemoryEngine\n"))).not.toBeNull();
+    // Half of it is no use either: the binding needs the migration that creates the class.
+    expect(warn(["deploy", "-c", "a.toml"], own.replace(/^new_sqlite_classes.*$/m, ""))).not.toBeNull();
+    expect(warn(["deploy", "-c", "a.toml"], own)).toBeNull();
+    // Not ours to judge: the config deploy:live writes, a file that cannot be read, other commands, no -c.
+    expect(warn(["deploy", "-c", "a.json"], "{}")).toBeNull();
+    expect(warn(["deploy", "-c", "a.toml"], null)).toBeNull();
+    expect(warn(["dev", "-c", "a.toml"], old, "dev")).toBeNull();
+    expect(warn(["deploy"], old)).toBeNull();
   });
 
   it("stops when the arguments cannot be read, and says how to deploy your own copy", () => {

@@ -76,7 +76,7 @@ How it holds together:
 - **Failure.** If the object restarts, is overloaded or the day's 100,000 free object requests are used up, the Worker answers `503` with `Retry-After`. It does not do the work itself, because a write may already have happened. An answer sent as an event stream (all 2025-era clients) has already begun with `200` by then. In that case the Worker ends the stream with a JSON-RPC error for each request still open. Both answers tell the agent to check first whether a write went through.
 - **Nothing is stored in it.** Its SQLite storage stays empty. Git, D1, R2 and KV hold everything.
 
-**Not yet settled:** Cloudflare's pages do not agree on the Free plan. The Durable Objects limits page gives 30 seconds with no plan named. Its FAQ says objects have the same CPU limits as Workers and links to a table that says 10 ms for Free. Only a live deploy can tell: see [deploy.md](deploy.md#switch-to-the-memory-object).
+**The Free plan:** Cloudflare's pages do not agree. The Durable Objects limits page gives 30 seconds with no plan named. Its FAQ says objects have the same CPU limits as Workers and links to a table that says 10 ms for Free. So it was measured: on 26 December 2026, on the Free plan, a throwaway object used about 5 seconds of CPU in one request and was not stopped. That is far more than the work below needs, but Cloudflare does not promise it; [deploy.md](deploy.md#switch-to-the-memory-object) says what to look at and how to switch the object off.
 
 CPU itself, measured in Node on 26 December 2026 on that 78-file memory, main thread only, on a busy machine:
 
