@@ -25,7 +25,7 @@ The other facts of the call are saved, not held back. Everything a call writes i
 
 ### Similar lines
 
-Every added fact comes back with `similar`: `[{ id, path, line, text, text_below?, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces set to its id and, if it is in the same file, stored_line_id set to the id of this fact. If both are true, do nothing." (`note` in the structured result). `next` has one call ready to send for each line. The other facts of the same call are left out.
+Every added fact comes back with `similar`: `[{ id, path, line, text, text_below?, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces set to its id and, if it is in the same file, stored_line_id set to the id of this fact. If both are true, do nothing." (`note` in the structured result). `next` has one call ready to send for each line, except one with the same text as the fact: in another file it is a fact of its own. The other facts of the same call are left out.
 
 This is a ranking, not a finding. A line scores for each word it shares with the fact, more for a rarer word and less for a number, and long lines score lower. A line in the fact's own file scores 1.25 times as much. The lines may have nothing to do with the fact, and the server does not say that they do.
 
@@ -110,7 +110,7 @@ The record holds memory text, so removing something from the memory for good mea
 
 The parser reads the first line of a bullet. Saving works on the whole bullet:
 
-- `text` in `existing`, `similar`, `candidates` and `open_decisions` is the whole bullet: its wrapped lines joined to the first, and sub-items below it, up to 2,000 characters.
+- `text` in `existing`, `similar`, `candidates` and `open_decisions` is the whole bullet: its wrapped lines joined to the first, and sub-items below it, up to 2,000 characters. A fact is one line, but this quote can be sent back as it is, with its line breaks, together with the line's id in `stored_line_id` or `replaces`: it then stands for its first sentence.
 - Text without an indent directly below a bullet may be the end of its sentence or a label for what follows. It is given apart, as `text_below`, and the server does not guess.
 - A fact counts as stored when it equals the whole sentence, not only its first line. With text that has no indent below it, both readings count.
 - `replaces` accepts the whole sentence or, if no other line has that text, the first line.

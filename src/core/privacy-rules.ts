@@ -110,8 +110,6 @@ export const ADJACENT_SECRET = new RegExp(`(?<![A-Za-z0-9])${SECRET_NOUN}\\s${VA
 export const SECRET_IS = new RegExp(`(?<![^\\s"'\`(])([^\\s"'\`(),;]{4,200})["'\`]?\\s(?:is|was)\\s(?:the|my|his|her|their|our|your|[A-Z][a-z]{0,30}'s)\\s(?:[\\w'-]{1,30}\\s){0,3}?${SECRET_NOUN}(?=\\s(?:for|to|on|of|at|in)\\b|\\s?[.,;!?)]|\\s*$)`, "gi");
 /** The value of a PIN is a number. "GPIO17" and "D4" are pins of a chip or connector. */
 export const PIN_VALUE = /^\*?\d+[#*]?$/;
-/** A code meant to be handed out: "the discount access code", "the access code for customers". Not for a PIN or a password. */
-export const PUBLIC_CODE = /\b(?:discount|promo|voucher|coupon|customers?)\b[^.;:!?=]*\bcodes?\b|\bcodes?\s+(?:for|to|of)\s[^.;:!?=]*\b(?:discount|promo|voucher|coupon|customers?)\b/i;
 /** A number with one of these after it counts something. */
 export const COUNTED = /^\s?(?:[-\u2013+]|to|or)?\s?(?:\d+\s)?(?:characters?|chars?|digits?|letters?|symbols?|words?|bits?|bytes?|pixels?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|times?|attempts?|users?|people|staff|customers?|accounts?|devices?|requests?|tickets?|rounds?|percent|%|pounds?|dollars?|euros?)\b/i;
 /** After a name with a digit, these say what the password is like: "KeePass2 generated", "TLS1.3 only". */

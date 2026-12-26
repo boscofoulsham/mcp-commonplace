@@ -58,7 +58,7 @@ memory_append   possible_updates: [{ index, new_line_id, line_id, path, line, cu
 - `older_same_key`: the only fold. Two current lines of one file share a topic key, and the older is shown under the newer instead of as a result.
 - The same key in two files is ignored, unless it is dotted (`app.launch`). Then it is a `compare_with`.
 - `possible_updates`: the new line is saved in any case. The agent closes the old one with `supersede_with` only if the fact changed. `stored_line_id` in it is the id of the line just saved.
-- `memory_supersede` writes the new line in the old line's place, dated today, and never moves or changes another line, also when one has the same words. Only when the caller names a stored line in `stored_line_id` does that line take the old one's place; the reply says that it was moved and from which heading. The id must be a current line of the same file with exactly the new text and tag, or the call is refused.
+- `memory_supersede` writes the new line in the old line's place, dated today, and never moves or changes a line under another heading, also when one has the same words. If the new text already stands under the old line's heading, the old line is closed against it. Only when the caller names a stored line in `stored_line_id` does that line take the old one's place; the reply says that it was moved and from which heading. The id must be a current line of the same file with exactly the new text and tag, or the call is refused.
 - `similar` in `memory_save_session` (section D) is found in another way, so its lines can differ, but the advice is the same: close the old line if the fact changed, and do nothing if both are true. Either tool's way of closing works on a line the other one saved.
 
 ## C. Context brief

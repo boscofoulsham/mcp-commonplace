@@ -213,28 +213,26 @@ function looksLikeAdjacentSecret(noun: string, value: string, rest: string): boo
 
 function scanStatedSecrets(line: string, lineNo: number, out: Collector): void {
   if (!R.SECRET_HINT.test(line)) return;
-  const found = (noun: string, raw: string, quote: string, end: number, check: (value: string, rest: string) => boolean, about: string): boolean => {
+  const found = (noun: string, raw: string, quote: string, end: number, check: (value: string, rest: string) => boolean): boolean => {
     const value = raw.replace(/[.)\]}>!?:*]+$/, "");
     // India's postal codes are called PIN codes and have six digits.
     if (/^pin codes?$/i.test(noun) && /^[1-8]\d{5}$/.test(value)) return false;
     if (/^pins?\b/i.test(noun) && !R.PIN_VALUE.test(value)) return false;
-    if (/\bcodes?$/i.test(noun) && R.PUBLIC_CODE.test(about)) return false;
     if (!check(value, line.slice(end - raw.length + value.length, end + 40))) return false;
     out.add("secret", "stated-secret", lineNo, `${noun.toLowerCase()} [redacted]`);
     return true;
   };
-  const upTo = (m: RegExpMatchArray, more = 0): string => line.slice(Math.max(0, m.index! - 30), m.index! + m[0].length + more);
   for (const re of [R.STATED_SECRET, R.CHANGED_SECRET]) {
     for (const m of matchesOf(re, line)) {
       const quote = m[2] ?? "";
-      if (found(m[1]!, m[3]!, quote, m.index + m[0].length, (v, rest) => looksLikeStatedSecret(v, quote, rest), upTo(m))) return;
+      if (found(m[1]!, m[3]!, quote, m.index + m[0].length, (v, rest) => looksLikeStatedSecret(v, quote, rest))) return;
     }
   }
   for (const m of matchesOf(R.ADJACENT_SECRET, line)) {
-    if (found(m[1]!, m[3]!, "", m.index + m[0].length, (v, rest) => looksLikeAdjacentSecret(m[1]!, v, rest), upTo(m))) return;
+    if (found(m[1]!, m[3]!, "", m.index + m[0].length, (v, rest) => looksLikeAdjacentSecret(m[1]!, v, rest))) return;
   }
   for (const m of matchesOf(R.SECRET_IS, line)) {
-    if (found(m[2]!, m[1]!, "", m.index + m[1]!.length, (v) => looksLikeStatedSecret(v, "", ""), upTo(m, 40))) return;
+    if (found(m[2]!, m[1]!, "", m.index + m[1]!.length, (v) => looksLikeStatedSecret(v, "", ""))) return;
   }
 }
 

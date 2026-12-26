@@ -208,9 +208,44 @@ describe("closing the old line after the append", () => {
     await change({ line_id: computeLineId(two, "2026-03-01") });
     const now = (await facts()).filter((f) => f.text === NEW);
     expect(now.map((f) => [f.section, f.id])).toEqual([["Germany", NEW_ID], ["France", `${NEW_ID}-2`]]);
-    // Under one heading it is the same fact.
-    await store.seed({ "areas/shop.md": `${HEAD}${old}- [stated] ${NEW} <!-- by:grok at:${TODAY} -->\n` });
-    await expect(change({})).rejects.toMatchObject({ code: "INVALID_FORMAT", hint: expect.stringContaining(`stored_line_id ${NEW_ID}`) as string });
+  });
+
+  it("closes the old line against the new value that already stands under its heading, on any day", async () => {
+    const today = next.replace("2026-04-01", TODAY);
+    for (const [line, id] of [[next, GROK_ID], [today, NEW_ID]]) {
+      await store.seed({ "areas/shop.md": `${HEAD}## Germany\n${old}${between}${line}## France\n${next.replace("by:grok", "by:x")}` });
+      const out = await change({});
+      expect(out.data).toMatchObject({ new_line: { line_id: id } });
+      expect(await body()).toEqual(bare(`## Germany\n${old}${between}${line}## France\n${next}`));
+      const after = await facts();
+      expect(after[0]).toMatchObject({ until: TODAY, supersededBy: id });
+      expect(after[2]).toMatchObject({ id, supersedes: OLD_ID, from: TODAY });
+    }
+  });
+
+  it("does not take a longer sentence, another tag or another key under that heading for the new value", async () => {
+    for (const line of [`${next}  wholesale only\n`, next.replace("stated", "inferred"), next.replace(" -->", " key:trade.price -->")]) {
+      await store.seed({ "areas/shop.md": HEAD + old.replace(" -->", " key:pillow.price -->") + line });
+      const out = await change({});
+      expect(out.data).toMatchObject({ new_line: { line_id: NEW_ID } });
+      expect(await content()).toContain(line);
+    }
+  });
+
+  it("writes the new line when the one under that heading shares its key with another current line", async () => {
+    const keyed = (s: string): string => s.replace(" -->", " key:pillow.price -->");
+    await store.seed({ "areas/shop.md": HEAD + old + keyed(next) + keyed(between) });
+    expect((await change({})).data).toMatchObject({ new_line: { line_id: NEW_ID } });
+    expect(await content()).toContain(keyed(next) + keyed(between));
+  });
+
+  it("closes several old values under two headings with the calls it offers", async () => {
+    const other = (n: number, at: string): string => `- [stated] The pillow costs ${n} pounds. <!-- by:grok at:${at} -->\n`;
+    await store.seed({ "areas/shop.md": `${HEAD}## Germany\n${old}## France\n${other(31, "2026-03-02")}${other(32, "2026-03-03")}` });
+    const updates = (await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW}`] })).data?.possible_updates as { supersede_with: Record<string, unknown> }[];
+    expect(updates).toHaveLength(3);
+    for (const u of updates) await call("memory_supersede", u.supersede_with);
+    expect((await facts()).filter((f) => !f.until).map((f) => [f.section, f.text])).toEqual([["Germany", NEW], ["France", NEW]]);
   });
 
   it("refuses an id that is not a current line of that file with exactly this text", async () => {

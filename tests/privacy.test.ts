@@ -178,6 +178,22 @@ describe("secrets", () => {
     `The access code for the office is ${v("C49", "71B")}.`,
     `The door code for the office is ${v("48", "21#")}.`,
     `The door code for customers' parcels is with Dana, and the alarm code is ${v("90", "3312")}.`,
+    // Whoever the sentence is about.
+    `The customer's office door code is ${v("48", "21")}.`,
+    `The door code for our customer Tideglow is ${v("48", "21#")}.`,
+    `The alarm code for the customer entrance is ${v("48", "21")}.`,
+    `The login code for the customer database is ${v("Xk29", "vb7")}.`,
+    `The sign-in code for the customer database is ${v("Xk29", "vb7")}.`,
+    `The access code to the customer portal admin is ${v("Xk29", "vb7")}.`,
+    `The access secret for customers is ${v("Xk29", "vb7")}`,
+    `The gate code of the customer in Leeds is ${v("190", "55")}.`,
+    `The customer wifi password is ${v("Tideglow", "2026")}.`,
+    `The PIN for the customer card terminal is ${v("48", "21")}.`,
+    `The unlock code for the coupon printer is ${v("771", "20")}.`,
+    `The entry code for the voucher desk is ${v("771", "20#")}.`,
+    `The door code is ${v("48", "21")} for customers.`,
+    // Refused by mistake, as docs/memory-format.md says.
+    `The access code for Tideglow customers is ${v("TIDE", "10")}.`,
   ])("refuses a password, passcode, PIN or login secret given with its value: %s", (text) => {
     const found = scanPrivacy(text, topic);
     expect(found.map((f) => f.category)).toEqual(["secret"]);
@@ -229,9 +245,10 @@ describe("secrets", () => {
     "The PIN for the pump connector is GPIO17.",
     "Reset pin is GPIO4.",
     "The reset pin of the board is PB12.",
-    "The access code for Tideglow customers is TIDE10.",
-    "The discount access code is WELCOME10.",
-    "WELCOME10 is the discount access code.",
+    "The discount code for Tideglow customers is TIDE10.",
+    "The promo code is WELCOME10.",
+    "WELCOME10 is the voucher code.",
+    "The coupon code for new customers is 48210.",
   ])("does not refuse a sentence that only talks about them: %s", (text) => {
     expect(scanPrivacy(text, topic)).toEqual([]);
   });

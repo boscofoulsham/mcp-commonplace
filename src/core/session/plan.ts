@@ -173,8 +173,21 @@ export interface PlanOptions {
   listed?: string[][];
 }
 
-export function planFacts(facts: FactInput[], opts: PlanOptions): SessionPlan {
+/**
+ * A bullet with lines below it is quoted whole, with its line breaks. Sent back like that with the line's id, it stands for
+ * the sentence the bullet starts with.
+ */
+function unquote(f: FactInput, view: MemoryView): FactInput {
+  if (!/[\r\n]/.test(f.text.trim())) return f;
+  const ids = [f.stored_line_id, f.replaces].map((r) => r?.trim().replace(/^.*#/, "").replace(/^id:/, "")).filter(Boolean);
+  const same = (l: StoredLine): boolean => [l.whole, lineView(l).text].some((t) => plainText(t) === plainText(f.text));
+  const line = ids.flatMap((id) => view.withId(id!)).find(same);
+  return line ? { ...f, text: line.sentence } : f;
+}
+
+export function planFacts(sent: FactInput[], opts: PlanOptions): SessionPlan {
   const { view } = opts;
+  const facts = sent.map((f) => unquote(f, view));
   const meta = { by: opts.client, at: view.today };
   /** The texts of this call, with the files they may be in: any file (undefined) without a path, or next to a line named in replaces. */
   const texts = new Map<string, Set<string | undefined>>();
@@ -209,7 +222,7 @@ export function planFacts(facts: FactInput[], opts: PlanOptions): SessionPlan {
     if (send || r.action === "added") {
       const found = index.closest(r.text, r.path, MAX_SIMILAR);
       if (found.length > 0) r.similar = found.map(similarView);
-      if (r.action === "added") r.next = found.filter((l) => l.fact.tag).map((l) => adviceFor(r, l, view));
+      if (r.action === "added") r.next = found.filter((l) => l.fact.tag && !view.says(l, plainText(r.text))).map((l) => adviceFor(r, l, view));
       if (r.next?.length === 0) delete r.next;
       if (send) {
         // The files it names, then those of the closest lines; the user's own files when nothing in it names a file.
@@ -270,7 +283,8 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
   const ask = (reason: string, lines: StoredLine[] = [], failed?: StoredLine): FactResult => {
     const shown = lines.slice(0, 3);
     const next: NextStep[] = [
-      ...shown.filter((l) => l.open && l.fact.tag && l !== failed).map((l) =>
+      // The same text in another file is a fact of its own there, not one this could take the place of.
+      ...shown.filter((l) => l.open && l.fact.tag && l !== failed && !(path && l.path !== path && view.says(l, plainText(text)))).map((l) =>
         // A conclusion never closes what was said or shown, so it needs the user's word first.
         overreach(tag, l)
           ? { when: `the user confirmed it, and it takes the place of "${oneLine(l)}"`, send: send({ replaces: ref(l), tag: "stated" }) }
@@ -325,10 +339,11 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
     const copies = view.linesIn(old.path).filter((l) => l.open && says(l));
     const named = copies.find((l) => l.fact.id === stored);
     if (stored && !named) return ask(`${misnamed(view.linesIn(old.path).find((l) => l.fact.id === stored), old.path)} Without it, the fact is written in the place of the old line.`, [old]);
-    const keep = named ?? copies.find((l) => view.placeOf(l).id === near);
-    const inPlace = keep && (view.placeOf(keep).id === near || within(keep, old));
+    const stays = (l: StoredLine): boolean => view.placeOf(l).id === near || within(l, old);
     // A line that already took the place of another stays there, and this place gets the new value as well.
-    if (keep && (inPlace || !keep.fact.supersedes)) return replaceWithStored(old, keep, fact, inPlace === true);
+    const keep = named && (stays(named) || !named.fact.supersedes) ? named : copies.find((l) => view.placeOf(l).id === near);
+    const inPlace = keep && stays(keep);
+    if (keep) return replaceWithStored(old, keep, fact, inPlace === true);
     if (overreach(tag, old)) return ask(`The line it would replace is [${old.fact.tag}] and this one is only [inferred]. If the user confirmed it, call again with the tag "stated".`, [old]);
     const others = copies.map((l) => `${l.fact.id} ${placeText(view.placeOf(l))}`);
     const done = supersede(old, fact, "you named the line it replaces");

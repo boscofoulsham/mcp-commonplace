@@ -110,6 +110,40 @@ describe("replaces", () => {
     expect(await text()).toBe(before);
   });
 
+  it("takes the whole quoted bullet for a line named by id", async () => {
+    await store.seed({ [PATH]: launches(line(OLD), `${line(NEW, "2026-11-01")}  - in Lyon\n  - at noon\n`) });
+    const id = await idOf(NEW);
+    const quoted = `${NEW}\n- in Lyon\n- at noon`;
+    const before = await text();
+    expect((await save({ text: quoted, path: PATH, stored_line_id: id, replaces: "none" })).first).toMatchObject({ action: "already_known", id, text: NEW });
+    expect((await save({ text: quoted, replaces: id })).first).toMatchObject({ action: "already_known", id });
+    // Not without the id, nor for other words.
+    expect((await save({ text: quoted, path: PATH })).first.action).toBe("dropped");
+    expect((await save({ text: `${quoted}\n- on Monday`, path: PATH, stored_line_id: id, replaces: "none" })).first.action).toBe("dropped");
+    expect(await text()).toBe(before);
+    expect((await save({ text: quoted, replaces: await idOf(OLD), stored_line_id: id })).first).toMatchObject({ action: "superseded", id });
+  });
+
+  it("closes a second old value against the new one under its heading, when the id names the line under another", async () => {
+    await store.seed({ [PATH]: launches(line(OLD), line("The launch is on 4 March 2027.") + line("The launch is on 5 March 2027.")) });
+    const id = (await save({ text: NEW, path: PATH })).first.id!;
+    for (const old of [OLD, "The launch is on 4 March 2027.", "The launch is on 5 March 2027."]) {
+      expect((await save({ text: NEW, replaces: await idOf(old), stored_line_id: id })).first.action).toBe("superseded");
+    }
+    expect((await facts()).filter((f) => !f.until).map((f) => [f.section, f.text])).toEqual([["Germany", NEW], ["France", NEW]]);
+  });
+
+  it("offers no next call for a line with the same text in another file", async () => {
+    const said = { text: "Email is the best way to reach her.", path: "people/priya-marsh.md" };
+    const { first } = await save(said);
+    expect(first.similar!.map((l) => l.text)).toContain(said.text);
+    expect((first.next ?? []).filter((n) => n.send.path === "people/dana-wray.md")).toEqual([]);
+    // Nor when the text named is in two other files.
+    const asked = (await save({ ...said, path: "people/tom-reed.md", replaces: said.text })).first;
+    expect(asked.action).toBe("needs_decision");
+    expect(asked.next!.map((n) => n.send.replaces)).toEqual(["none"]);
+  });
+
   it("the ready call for a fact just added names it, so there is one copy", async () => {
     const said = "The launch in Germany is on 14 April 2027.";
     await store.seed({ [PATH]: launches(line("The launch in Germany is on 3 March 2027."), line("Tom runs it.")) });
