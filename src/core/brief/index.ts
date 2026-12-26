@@ -89,9 +89,13 @@ function plain(text: string): string {
   return text.replace(/\s+/g, " ").trim().replace(/\.$/, "").toLowerCase();
 }
 
+const copyKeys = new WeakMap<RetrievalDoc, string>();
+
 /** Alike word for word, and about the same thing: the same file, heading, key and end date. The same words elsewhere, or with a mark, are another fact. */
 function copyKey(index: LineIndex, d: RetrievalDoc): string {
-  return [index.underClosed.get(d) ?? "", d.path, d.section ?? "", d.key ?? "", d.until ?? "", plain(d.text)].join("\n");
+  let key = copyKeys.get(d);
+  if (key === undefined) copyKeys.set(d, (key = [index.underClosed.get(d) ?? "", d.path, d.section ?? "", d.key ?? "", d.until ?? "", plain(d.text)].join("\n")));
+  return key;
 }
 
 /** "8,9,10,14" as "8-10,14". */
@@ -252,15 +256,16 @@ interface Parts {
   notes: string[];
 }
 
+const place = (l: LeftOut): string => `${l.path}${l.lines ? `:${ranges(l.lines)}` : ""}`;
+
 /** Entries that say the same thing share a line: "- to read before acting: a.md:3,5-9; b.md:4". */
 function leftOutLines(list: LeftOut[]): string[] {
-  const at = (l: LeftOut): string => `${l.path}${l.lines ? `:${ranges(l.lines)}` : ""}`;
   const said = (l: LeftOut): string => (STANDING.test(l.why) ? "Standing lines, not shown: read before acting" : MORE_FACTS.test(l.why) ? "Current facts that did not fit" : "");
   const out = new Map<string, string>();
   for (const l of list) {
     const why = said(l);
-    if (!why) out.set(at(l) + l.why, `- ${at(l)}: ${l.why}`);
-    else out.set(why, out.has(why) ? `${out.get(why)!}; ${at(l)}` : `- ${why}: ${at(l)}`);
+    if (!why) out.set(place(l) + l.why, `- ${place(l)}: ${l.why}`);
+    else out.set(why, out.has(why) ? `${out.get(why)!}; ${place(l)}` : `- ${why}: ${place(l)}`);
   }
   return [...out.values()];
 }
@@ -373,7 +378,12 @@ export async function buildMemoryBrief(
   const droppedRules: RetrievalDoc[] = [];
   const { checks, replaced, hints } = findUpdates(index, found.candidates, marks);
   const candidates = liftNewer(found.candidates, hints);
-  const itemOf = (c: Candidate): BriefItem => item(index, c.doc, c.why, marks, c.group, hints.get(c.doc));
+  const items = new Map<Candidate, BriefItem>();
+  const itemOf = (c: Candidate): BriefItem => {
+    let made = items.get(c);
+    if (!made) items.set(c, (made = item(index, c.doc, c.why, marks, c.group, hints.get(c.doc))));
+    return made;
+  };
   const costs = new Map<RetrievalDoc, number>();
   const lineCost = (c: Candidate): number => {
     let cost = costs.get(c.doc);
@@ -485,7 +495,7 @@ export async function buildMemoryBrief(
   // 5. Everything else, by what it is worth.
   const missed: Candidate[] = [];
   const paths = new Set<string>();
-  const byWorth = candidates.filter((c) => c.value >= FLOOR && c.group !== "rule" && !c.own).sort((a, b) => worth(b) - worth(a) || candidates.indexOf(a) - candidates.indexOf(b));
+  const byWorth = candidates.filter((c) => c.value >= FLOOR && c.group !== "rule" && !c.own).sort((a, b) => worth(b) - worth(a));
   const fill = (list: Candidate[]): void => {
     for (const c of list) {
       if (!free(c)) continue;
@@ -539,7 +549,9 @@ export async function buildMemoryBrief(
     let keep = rest.length;
     let made = fit([...sure, ...rest], []);
     while (made.tokens > maxTokens && keep > 0) {
-      keep--;
+      // Take out most of what is too much at once, and the last of it entry by entry.
+      const excess = (made.tokens - maxTokens) * 3;
+      for (let cut = 0; keep > 0 && cut <= excess; ) cut += place(rest[--keep]!).length;
       made = fit([...sure, ...rest.slice(0, keep)], rest.slice(keep));
     }
     // Guidance in more files than a small budget can name: count the ones that go.
