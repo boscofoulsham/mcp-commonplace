@@ -58,6 +58,7 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 - `task` is the start of the task, 160 characters at most.
 - `tokens` is the size of the default `structuredContent` as JSON (characters / 4, rounded up), so it is the larger of the two forms, and never exceeds `max_tokens` (default 2,000; 300 to 12,000). An app that shows its model both forms uses about twice that.
 - The text of a line is never altered.
+- The newest line of every log among the files that fit the task is shown or, when there is no room, named first in `left_out` (from 500 tokens up). No line of a log stands above a newer one of the same log, except inside `check_first`.
 - `check_first` holds two or more current values recorded under one dotted `key:` in one file.
 - An item carries `section`, the headings above it, when there are any ("Hull Textiles > Terms"). The text shows them too.
 - The same words in another file or under another heading are another fact, and are shown again.

@@ -21,14 +21,14 @@ Every fact ends with `[path:line "heading", line id, how it is known and when]`,
 
 Apps differ. Some give their model only the text block of a tool result, some only `structuredContent`, some both. So each form is complete and holds everything once: the text block is the brief, and `structuredContent` is the same brief in `brief` with a few short fields around it. The lists (`sections`, `left_out` and the others) are there, but empty unless the caller passes `data: true`. `lists_included` says which: when it is `false`, `[]` means the list was not sent.
 
-`tokens` is the size of the default `structuredContent` as JSON, characters / 4, rounded up. That is the larger of the two forms, so `max_tokens` bounds either. An app that shows both forms uses about two copies, and the server cannot know that it does. Mean sizes over the 32 cases of `bench/brief-dev/problems.ts` that use the default budget of 2,000:
+`tokens` is the size of the default `structuredContent` as JSON, characters / 4, rounded up. That is the larger of the two forms, so `max_tokens` bounds either. An app that shows both forms uses about two copies, and the server cannot know that it does. Mean sizes over the 37 cases of `bench/brief-dev/problems.ts` that use the default budget of 2,000:
 
 | The app shows its model | Before | Now |
 |---|---|---|
-| Reported in `tokens` | 1,764 | 1,855 |
-| Only the text block | 1,764 | 1,767 |
-| Only `structuredContent` | 4,403 | 1,855 |
-| Both | 6,167 | 3,622 |
+| Reported in `tokens` | 1,790 | 1,888 |
+| Only the text block | 1,790 | 1,800 |
+| Only `structuredContent` | 4,471 | 1,887 |
+| Both | 6,261 | 3,687 |
 
 Leaving out `structuredContent` would make it one copy everywhere. It was not done because apps that read only `structuredContent` would get nothing, and apps that check it against the published output schema would report an error.
 
@@ -85,9 +85,9 @@ Everything is deterministic: the same memory, input and day give the same brief.
 4. **One hop.** People, projects and areas named in the best facts bring in their three most useful lines.
 5. **Packing.** Each part has a share of the budget, and lines are taken by value until it is full. A fact is shown whole or not at all. The order is:
    1. Values that disagree, up to 22%.
-   2. **The user's own lines** from the root `preferences.md` and rules from `profile.md`, up to 40% (30% when `max_tokens` is below 1,500), whatever words they use. Those that match the task go first, then short ones, because ten short rules help more than one long one. A line of the user's that matches the task and names a memory file ("write as topics/voice.md says") brings in that file's lines too.
+   2. **The user's own lines** from the root `preferences.md` and rules from `profile.md`, up to 40%, whatever words they use. (30% up to 1,000 tokens, and from there it grows evenly to 40% at 2,000.) Those that match the task go first, then short ones, because ten short rules help more than one long one. A line of the user's that matches the task and names a memory file ("write as topics/voice.md says") brings in that file's lines too.
    3. Rules from other files, up to 6%.
-   4. The newest lines of the log the task names, up to 22%.
+   4. The newest line of each log that fits, right after the first rule, then more lines of the log the task names, up to 22%: see [logs](#logs).
    5. Open runs and documents, up to 12% each, then facts.
    6. What room is left goes to lines that fit in it, best first.
 
@@ -118,11 +118,14 @@ The brief does not judge a date in a line, does not rank by it, and never says t
 
 ## Logs
 
-A file is read as a log when at least six lines, and 30% of them, start with a day ("2026-12-26 09:05 Started.", "As of 3 May 2026: open"), or when its name says log, progress, status or changelog and its lines have an `at` date. Its lines go newest first by that day and time. A line without one stands where the line written before it stands.
+A file is read as a log when at least six lines, and 30% of them, start with a day ("2026-12-26 09:05 Started.", "As of 3 May 2026: open"), or when its name says log, worklog, logbook, progress, status, changelog, journal or diary and its lines have an `at` date. Its lines go newest first by that day and time. A line without one stands where the line written before it stands.
 
-The newest lines get a part of their own, up to 22% of the budget, only when the task, `also`, `repo` or `project` names the file or its project. The heading names the file: "Latest in areas/website.md". When several logs fit, one whose own name was given goes first, then the best match. Older lines of that log are shown as "earlier lines, newest first" or named under Left out, so the newest are never missing without a word.
+Where things stand is in the newest line of a log, and no rule about names can say for certain which log is meant. So two things happen:
 
-A log that nobody named is a file like any other: "book a dinner for Saturday" may show the line of a website log that mentions a dinner, but not its last entries.
+- **The newest line of every log that fits is in the brief**, as an ordinary fact with its source. A log fits when its file is the best or second best match for one of the phrasings alone, one of the best three for the task alone, one of the best four for all of them together, or when it is named. Each phrasing is looked at alone because adding phrasings changes which files are best overall. For a log in parts (`paint-log.md`, `paint-log-2.md`) it is the newest line of the part written last. When there is no room, that line is the first thing under Left out: "Newest log lines, did not fit: read first". From 500 tokens up it is always shown or named. Below that, only the log that is named gets this place.
+- **The log that is named gets a part of its own**, up to 22% of the budget, with the file in the heading: "Latest in areas/website.md". A log is named when the task, `also`, `repo` or `project` says all words of its name, title or an alias, in any order, or the name of its project. Words that only say it is a log (log, progress, status, changelog, notes, journal, months) and numbers do not count, so "continue the kiln build" names `kiln-build-progress-2026.md`. A name of one word must fit the rest of the text too: "which weather app should I use" does not name `areas/app.md`. When several logs are named, the one that shares most words with the task is quoted.
+
+A line of a log never stands above a newer line of the same log, so a rule inside a log is shown among its lines. The one exception is Check first, where two values of one key stand together.
 
 ## Safety
 
@@ -155,7 +158,7 @@ node bench/brief-dev/run.ts --problems       # what a brief must show, and how i
 | Cases that pass | Before | Now |
 |---|---|---|
 | The user's own rules are there | 0 of 8 | 8 of 8 |
-| The newest lines of a log the task names are there, or named, and no other log's | 3 of 10 | 10 of 10 |
+| The newest line of a log that fits is there, and no older line above it | 2 of 23 | 23 of 23 |
 | Today, its weekday, a word about past dates, and the day each line was recorded | 0 of 4 | 4 of 4 |
 | Long lines do not take the budget | 3 of 5 | 5 of 5 |
 | 300 tokens give a rule and a fact | 0 of 6 | 6 of 6 |
@@ -178,13 +181,16 @@ Read these with care:
 - The weights and the guess about newer values were tuned on the 8 dev tasks and this corpus. The 6 fresh tasks were written afterwards, by the same author, for the same corpus. They were unseen at first; the shares of the budget were later lowered until they stayed above their floor. Both sets are small: one fact is about 2 points on the dev set and 3 to 4 on the fresh set. Printing headings takes 2 to 4% of a brief on this corpus. Together with showing repeated facts from other files, it cost one needed fact in a few tasks. It was kept because a line without its subject can mislead.
 - The `also` phrasings were written by hand to stand in for a calling agent. The baseline had one search, as v2 asked for; an agent that searches several times would do better than that row, at more tokens.
 - The user's own rules and the newest log lines take room from facts, and `max_tokens` now covers about 90 tokens of JSON around the text. Against the version before, `also` gives 5.7 points more on the dev tasks with keywords, and 3.3 (keywords) to 7.5 points (hybrid) less on the fresh ones.
-- A small budget costs recall: at 1,000 tokens the dev tasks fall to 47.5% (54.2% with `also`; 49.6% and 51.8% before). The user's own lines get 30% instead of 40% below 1,500 tokens because every set found as much or more that way at 600, 800, 1,000 and 1,400 tokens.
+- A small budget costs recall: at 1,000 tokens the dev tasks fall to 47.5% (54.2% with `also`; 49.6% and 51.8% before), and at 1,500 to 61.5% (66.4%; 68.2% and 75.5% before). That is the price of the user's own lines and of naming what is left out.
 - The stale lines shown without a mark are mostly updates in quite different words, such as "Nodlo charges £5.49 per month" against "Nodlo raised its Plus plan to £6.99".
 
 Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 4-core machine, keywords only: about 0.55 s for the first brief on a new snapshot, then about 0.1 s, including for a 10,000-character task. It has not been measured on Cloudflare.
 
 ## Limits
 
+- A log is found by words. A task that says "sea wall" does not find `seawall.md`, unless a line of the log or another phrasing does.
+- At 500 tokens a very long newest line, or the newest lines of several logs, may only be named.
+- A line that states a limit in plain words ("refunds above 50 pounds go to Hana") ranks as a fact, not as a rule, outside `preferences.md`.
 - The association list, the filler words and most rule words are English. Other languages work through plain word matching, file names and the embedding model. For text without spaces between words (Japanese, Chinese, Thai) it compares pairs of characters.
 - The vector index answers with 100 passages at most, documents included. With a very long transcript on the same subject, facts may be found by keywords only.
 - A line with a future date that no current line points to is not mentioned.

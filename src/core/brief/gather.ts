@@ -6,8 +6,8 @@ import { entryKind } from "../paths.ts";
 import type { Embedder, RetrievalDeps, RetrievalDoc, Snapshot } from "../types.ts";
 import { phraseOf, searchMemory } from "../retrieval/index.ts";
 import { documentsToRead } from "./documents.ts";
-import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex } from "./lines.ts";
-import { haystack, isAgentRule, isRule, namedIn, namePhrase, properNameIn, taskQueries, UNSPACED, type NameHaystack, type TaskQuery } from "./words.ts";
+import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex, type LogLine } from "./lines.ts";
+import { haystack, isAgentRule, isRule, namedIn, namePhrase, otherWords, properNameIn, subjectOf, taskQueries, UNSPACED, type NameHaystack, type NamePhrase, type TaskQuery } from "./words.ts";
 import type { BriefRequest, ToRead } from "./types.ts";
 
 export type Group = "rule" | "preference" | "user" | "lesson" | "fact";
@@ -32,6 +32,8 @@ export interface Gathered {
   files: { file: FileInfo; fit: number }[];
   /** Whether the guidance in this file is for this task: outside any project, or in one the task is about. */
   applies: (path: string) => boolean;
+  /** The newest line of each log among the files that fit best, most important first. A brief shows them all if it can. */
+  newest: RetrievalDoc[];
   /** Lines of the log that the task, also, repo or project names, newest first. Empty when they name none. */
   latest: RetrievalDoc[];
   /** Saved documents and stored files that match, best first. */
@@ -102,6 +104,8 @@ interface Matches {
   /** Best raw keyword score of any query, the shared scale. */
   top: number;
   notes: string[];
+  /** The same for each phrasing alone (see TaskQuery.phrase). */
+  alone: Map<number, Map<RetrievalDoc, number>>;
 }
 
 /** With fewer hits than this the middle one says nothing about what an unrelated line scores. */
@@ -133,7 +137,7 @@ async function runQueries(
   queries: TaskQuery[],
   deps: RetrievalDeps | undefined,
   now: Date,
-  before: Matches = { match: new Map(), top: 0, notes: [] },
+  before: Matches = { match: new Map(), top: 0, notes: [], alone: new Map() },
   everything = false,
 ): Promise<Matches> {
   // No reranker: it scores one query against 20 lines, while a brief merges many queries and needs whole files.
@@ -148,7 +152,7 @@ async function runQueries(
   // Raw BM25 scores share one scale across queries, so a part that matches rare words outranks one that
   // matches common ones. Rank fusion would hide that.
   const top = Math.max(before.top, ...outcomes.flatMap(({ out }) => out.results.map((r) => r.channels.lexical?.score ?? 0)));
-  const { match } = before;
+  const { match, alone } = before;
   const raise = (found: RetrievalDoc, v: number): void => {
     const doc = index.shownAs.get(found) ?? found;
     const have = match.get(doc) ?? 0;
@@ -156,6 +160,8 @@ async function runQueries(
     match.set(doc, Math.min(1, Math.max(have, v) + 0.1 * Math.min(have, v)));
   };
   for (const { q, out } of outcomes) {
+    const byPhrase = q.phrase === undefined ? undefined : (alone.get(q.phrase) ?? new Map<RetrievalDoc, number>());
+    if (byPhrase) alone.set(q.phrase!, byPhrase);
     const cosines = out.results.map((r) => r.channels.dense?.score).filter((s) => s !== undefined);
     const own = Math.max(...out.results.map((r) => r.channels.lexical?.score ?? 0));
     const few = cosines.length < FEW_HITS;
@@ -167,9 +173,11 @@ async function runQueries(
       const dense = r.channels.dense && span > 0 ? Math.min(1, Math.max(0, (r.channels.dense.score - usual) / span)) : 0;
       const v = Math.max(lexical, 0.75 * dense, 0.6 * lexical + 0.5 * dense);
       if (v > 0) raise(r.doc, q.weight * Math.min(1, v));
+      const doc = index.shownAs.get(r.doc) ?? r.doc;
+      if (byPhrase) byPhrase.set(doc, Math.max(byPhrase.get(doc) ?? 0, Math.min(1, v)));
     }
   }
-  return { match, top, notes: [...before.notes, ...notes] };
+  return { match, top, alone, notes: [...before.notes, ...notes] };
 }
 
 /** Asks the model once for a text that several searches use. */
@@ -268,6 +276,98 @@ function findProject(index: LineIndex, given: string): { path: string | null; no
   return exact.length > 0 ? { path: found[0]! } : { path: found[0]!, note: `No project is called exactly "${shown}": this brief uses ${found[0]!}.` };
 }
 
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Files looked at for logs: the best for all phrasings together, for the task alone, and for each other phrasing alone. */
+const LOG_FILES = { all: 4, task: 3, phrasing: 2 };
+/** Logs that are named, or belong to a named project, whose newest line is shown whether or not their files fit best. */
+const NAMED_LOGS = 3;
+/** What the newest line of a log is worth. */
+const NEWEST = 0.55;
+
+/**
+ * Where things stand is in the newest line of a log, and no rule about names can say for certain which log is meant.
+ * So the newest line of every log among the best files counts, and a name only adds more lines of that one log.
+ * The best files change when a caller adds phrasings, which is why each phrasing has its own.
+ */
+function logsFor(req: BriefRequest, index: LineIndex, fits: { file: FileInfo; fit: number }[], alone: Matches["alone"], project: string | null): { newest: RetrievalDoc[]; named: FileInfo | undefined } {
+  const files = [...index.files.values()].filter((f) => !isGuidance(f.path));
+  const fitOf = new Map(fits.map((f) => [f.file, f.fit]));
+  const byFit = (a: FileInfo, b: FileInfo): number => (fitOf.get(b) ?? 0) - (fitOf.get(a) ?? 0) || byId(a.doc, b.doc);
+  const phrasings = [req.task, ...req.also, ...hintsOf(req)];
+  const best = phrasings.map((text, k) => {
+    const match = alone.get(k) ?? new Map<RetrievalDoc, number>();
+    const said = haystack(text);
+    return files
+      .map((file) => {
+        const named = Math.max(0, ...file.names.map((n) => (namedIn(said, n) ? index.specificity(n, file.path) * (n.common ? WEIGHTS.commonName : 1) : 0)));
+        return { file, fit: fitFrom(named, file, match) };
+      })
+      .filter((f) => f.fit > 0)
+      .sort((a, b) => b.fit - a.fit || byId(a.file.doc, b.file.doc))
+      .map((f) => f.file);
+  });
+  const overall = fits.map((f) => f.file).filter((f) => !isGuidance(f.path)).slice(0, LOG_FILES.all);
+  // The best of each comes before the second best of any: what a caller says in `also` is often the only clear part.
+  const top = new Set([...best[0]!.slice(0, 1), ...best.slice(1).flatMap((b) => b.slice(0, 1)), ...best[0]!.slice(1, LOG_FILES.task), ...overall, ...best.slice(1).flatMap((b) => b.slice(1, LOG_FILES.phrasing))]);
+
+  const texts = phrasings.map((t) => ({ hay: haystack(t), words: new Set(tokenise(t)) }));
+  const score = (says: (t: (typeof texts)[number]) => boolean, words: number): number => {
+    const k = texts.findIndex(says);
+    return k < 0 ? 0 : k === 0 ? 100 + words : words;
+  };
+  /** 100 for a name in the task itself, and how many words the name has, if a phrasing says them all, in any order; else 0. A name of one word may be an everyday word: `fitsText` decides. */
+  const says = (n: NamePhrase, fitsText: (name: string[], text: Set<string>) => boolean): number => {
+    if (n.exactCase || UNSPACED.test(n.raw)) return score((t) => namedIn(t.hay, n), 1);
+    const about = subjectOf(n.phrase);
+    return about.length === 0 ? 0 : score((t) => about.every((w) => t.words.has(w)) && (about.length > 1 || fitsText(about, t.words)), about.length);
+  };
+  // "Which weather app should I use?" does not mean areas/app.md: nothing in it is about the weather.
+  const isAbout = (file: FileInfo) => (name: string[], text: Set<string>): boolean => {
+    const others = otherWords(text, name);
+    return top.has(file) && (others.length === 0 || others.some((w) => file.lines.some((d) => index.prepared.get(d)!.set.has(w))));
+  };
+  const projects = new Set<string>(project ? [project] : []);
+  for (const file of files) {
+    const p = projectOf(file.path);
+    if (!p || projects.has(p)) continue;
+    const slug = namePhrase(p.split("/")[1]!.replace(/[-_]+/g, " "));
+    if ([...(slug ? [slug] : []), ...(speaksForProject(file.path) ? file.names : [])].some((n) => says(n, () => true) > 0)) projects.add(p);
+  }
+  const logs = files.filter((f) => f.log() !== null).sort(byFit);
+  const newestOf = (f: FileInfo): LogLine => f.log()![0]!;
+  // A long log is continued in "paint-log-2.md": where it stands is in the part written last.
+  const series = (f: FileInfo): string => f.path.replace(/(?:-\d+)?\.md$/, "");
+  const lastPart = (f: FileInfo): FileInfo => logs.filter((l) => series(l) === series(f)).reduce((a, b) => (newestOf(b).when > newestOf(a).when ? b : a), f);
+  /** How many words of the log's own names were said. A word of the task itself counts more than any number of others. */
+  const shared = (f: FileInfo): number => {
+    const about = [...new Set(f.names.flatMap((n) => subjectOf(n.phrase)))];
+    return about.filter((w) => texts[0]!.words.has(w)).length * 100 + about.filter((w) => texts.some((t) => t.words.has(w))).length;
+  };
+  // "The paint in the boat shop" is the paint log of the boat shop, not its general log, and of a project's logs it is
+  // the one whose own name was said. Of equals, a log that was named in full, then the one written last.
+  const named = logs
+    .map((file) => ({ file, full: Math.max(0, ...file.names.map((n) => says(n, isAbout(file)))), shared: shared(file) }))
+    .filter((f) => f.full > 0 || projects.has(projectOf(f.file.path) ?? ""))
+    .sort((a, b) => Math.floor(b.full / 100) - Math.floor(a.full / 100) || b.shared - a.shared || b.full - a.full || (a.full > 0 ? compare(newestOf(b.file).when, newestOf(a.file).when) : 0))
+    .map((f) => f.file);
+  const first = named[0] && lastPart(named[0]);
+  const chosen = new Set([...named.slice(0, NAMED_LOGS), ...[...top].filter((f) => f.log() !== null)].map(lastPart));
+  return { newest: [...chosen].map((f) => newestOf(f).doc), named: first };
+}
+
+/** The repo and the project as words, in the order taskQueries numbers them. */
+function hintsOf(req: BriefRequest): string[] {
+  return [req.project, req.repo?.split("/").pop()].filter((s) => s !== undefined).map((s) => s.replace(/[-_]+/g, " "));
+}
+
+/** How well a file fits: its name, its three best lines, and its description. */
+function fitFrom(named: number, file: FileInfo, match: Map<RetrievalDoc, number>): number {
+  const best = file.lines.map((d) => match.get(d) ?? 0).sort((a, b) => b - a);
+  const lines = ((best[0] ?? 0) + 0.5 * (best[1] ?? 0) + 0.25 * (best[2] ?? 0)) / 1.75;
+  return WEIGHTS.fileName * named + WEIGHTS.fileLines * lines + WEIGHTS.fileDescription * (match.get(file.doc) ?? 0);
+}
+
 export async function gather(
   snapshot: Snapshot,
   index: LineIndex,
@@ -276,8 +376,7 @@ export async function gather(
   now: Date,
 ): Promise<Gathered> {
   const deps = given?.embedder ? { ...given, embedder: embedOnce(given.embedder) } : given;
-  const hints = [req.project, req.repo?.split("/").pop()].filter((s) => s !== undefined).map((s) => s.replace(/[-_]+/g, " "));
-  const queries = taskQueries(req.task, req.also, hints, index.idf);
+  const queries = taskQueries(req.task, req.also, hintsOf(req), index.idf);
   // Facts are searched on their own, so a long transcript takes no place from them. Documents are searched
   // together with the facts, which puts both on one scale: one that shares a common word with the task stays out.
   const hasDocuments = snapshot.files.some((f) => !["memory", null].includes(entryKind(f.path)));
@@ -319,9 +418,7 @@ export async function gather(
   for (const file of index.files.values()) {
     if (isStanding(file.path)) continue;
     const named = Math.max(nameHit.get(file) ?? 0, WEIGHTS.sibling * (projects.get(projectOf(file.path) ?? "") ?? 0));
-    const best = file.lines.map((d) => match.get(d) ?? 0).sort((a, b) => b - a);
-    const lines = ((best[0] ?? 0) + 0.5 * (best[1] ?? 0) + 0.25 * (best[2] ?? 0)) / 1.75;
-    const fit = WEIGHTS.fileName * named + WEIGHTS.fileLines * lines + WEIGHTS.fileDescription * (match.get(file.doc) ?? 0);
+    const fit = fitFrom(named, file, match);
     if (fit > 0) fits.push({ file, fit });
   }
   fits.sort((a, b) => b.fit - a.fit || byId(a.file.doc, b.file.doc));
@@ -435,18 +532,9 @@ export async function gather(
       .forEach(({ d, v }) => offer(d, "fact", v, `about ${name}, named in a fact above`));
   }
 
-  // Where things stand is in the last lines of a log. Whose log it is must be said, by its name or by that of its
-  // project: a log that only shares words with the task ("dinner on Saturday") is a file like any other.
-  const saidProjects = new Set<string>(project ? [project] : []);
-  for (const { path } of index.files.values()) {
-    const p = projectOf(path);
-    const slug = p && namePhrase(p.split("/")[1]!.replace(/[-_]+/g, " "));
-    if (slug && (namedIn(inTask, slug) || namedIn(inAlso, slug))) saidProjects.add(p);
-  }
-  for (const [file, hit] of nameHit) if (hit > 0 && speaksForProject(file.path)) saidProjects.add(projectOf(file.path)!);
-  const byName = fits.find(({ file }) => (nameHit.get(file) ?? 0) > 0 && file.log());
-  const byProject = fits.find(({ file }) => saidProjects.has(projectOf(file.path) ?? "") && file.log());
-  const latest = ((byName ?? byProject)?.file.log() ?? []).map((l) => l.doc);
+  const logs = logsFor(req, index, fits, first.alone, project);
+  const latest = logs.named?.log()!.map((l) => l.doc) ?? [];
+  for (const d of logs.newest) offer(d, "fact", NEWEST, "newest line of a log that fits the task");
   // Every current line of these is shown or named, so none may be too weak to mention.
   for (const d of latest) offer(d, "fact", FLOOR, "in the log of this work");
 
@@ -454,6 +542,7 @@ export async function gather(
     candidates: [...out.values()].sort((a, b) => b.value - a.value || byId(a.doc, b.doc)),
     files: fits,
     applies,
+    newest: logs.newest,
     latest,
     toRead,
     matched: fits.length > 0 || match.size > 0 || toRead.length > 0,

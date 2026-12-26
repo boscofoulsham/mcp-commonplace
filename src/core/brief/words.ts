@@ -53,10 +53,27 @@ export interface TaskQuery {
   weight: number;
   /** Also search by meaning when the server can. Each one costs a model call, so only the main phrasings. */
   semantic: boolean;
+  /** Which phrasing it is: 0 the task, then each `also`, then the repo and the project. None for a part, or for associated words. */
+  phrase?: number;
 }
 
 /** A long task is cut to this for the main query: embedders read about 500 words and more words only blur BM25. */
 const MAX_QUERY_CHARS = 1500;
+/** What a log is called besides what it is about. "Kiln build progress 2026" is about the kiln build. */
+const LOG_WORDS = new Set("log logs logbook worklog changelog progress status notes note journal diary history update updates january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec".split(" ").map(stem));
+/** Words that ask for more of something, and say nothing about what. */
+const RESUME = new Set("continue resume carry pick stop left open happen happened update status progress".split(" ").map(stem));
+
+/** What a name is about: its stemmed words without the ones above and without numbers. */
+export function subjectOf(name: string): string[] {
+  return [...new Set(tokenise(name))].filter((t) => !LOG_WORDS.has(t) && !/^\d+$/.test(t));
+}
+
+/** The words of a text that say what it is about besides `known`. */
+export function otherWords(text: Set<string>, known: string[]): string[] {
+  return [...text].filter((t) => !FILLER.has(t) && !RESUME.has(t) && !known.includes(t));
+}
+
 const MAX_PARTS = 6;
 const MAX_FOCUS_TERMS = 24;
 
@@ -105,7 +122,7 @@ function focus(text: string, idf: (t: string) => number): string {
 export function taskQueries(task: string, also: string[], hints: string[], idf: (t: string) => number): TaskQuery[] {
   const out: TaskQuery[] = [];
   const seen = new Map<string, TaskQuery>();
-  const add = (text: string, weight: number, semantic = false): void => {
+  const add = (text: string, weight: number, semantic = false, phrase?: number): void => {
     const t = text.trim();
     const key = phraseOf(t);
     if (!key) return;
@@ -115,14 +132,14 @@ export function taskQueries(task: string, also: string[], hints: string[], idf: 
       have.semantic ||= semantic;
       return;
     }
-    const q = { text: t, weight, semantic };
+    const q: TaskQuery = { text: t, weight, semantic, ...(phrase === undefined ? {} : { phrase }) };
     seen.set(key, q);
     out.push(q);
   };
-  add(clip(focus(task, idf)), 1);
-  add(clip(task), 0.85, true);
-  for (const a of also) add(clip(a), 0.9, true);
-  for (const h of hints) add(h, 0.7);
+  add(clip(focus(task, idf)), 1, false, 0);
+  add(clip(task), 0.85, true, 0);
+  also.forEach((a, i) => add(clip(a), 0.9, true, i + 1));
+  hints.forEach((h, i) => add(h, 0.7, false, also.length + i + 1));
 
   const mass = (p: string): number => [...new Set(meaningful(p))].reduce((n, t) => n + idf(t), 0);
   const parts = task

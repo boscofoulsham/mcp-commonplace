@@ -296,7 +296,7 @@ describe("a guess about age never hides, moves or judges a line", () => {
     expect(r.check_first).toEqual([]);
     expect(r.brief).not.toMatch(/passed|written as a plan|planned for/);
     expect(r.brief.match(/2026-12-09/g)).toHaveLength(1);
-    expect(r.brief).toContain("Today is Wednesday 2026-12-09.");
+    expect(r.brief).toContain("Today is Wednesday 2026-12-09 (UTC).");
   });
 
   it("calls a line that did not fit exactly that", async () => {

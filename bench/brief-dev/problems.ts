@@ -84,7 +84,7 @@ const before = (first: string, second: string): Check => ({
 });
 /** The brief judges no date. It gives the reader what is needed to: today with its weekday, a word of warning, and when the line was recorded. */
 const comparable = (files: Record<string, string>, ...parts: string[]): Check[] => [
-  { what: "says which day it is, once, and that a line may name a day that is over", ok: (a) => a.text.split("Today is Saturday 2026-12-26").length === 2 && /already past/.test(a.text.split("\n## ")[0]!) },
+  { what: "says which day it is, once, and that a line may name a day that is over", ok: (a) => a.text.split("Today is Saturday 2026-12-26 (UTC)").length === 2 && /already past/.test(a.text.split("\n## ")[0]!) },
   ...parts.map((part) => ({
     what: `shows with the day it was recorded, and no verdict: "${part}"`,
     ok: (a: Answer) => {
@@ -103,6 +103,20 @@ const unaltered = (files: Record<string, string>): Check => ({
       return !m || files[m[2]!]!.split("\n")[Number(m[3]) - 1]!.includes(m[1]!);
     }),
 });
+/** Lines of one file that start with a day and a time never stand below an older one of the same file, in any section. */
+const newestFirst: Check = {
+  what: "puts no line of a log above a newer one",
+  ok: (a) => {
+    const last = new Map<string, string>();
+    return shownPart(a.text).split("\n").every((l) => {
+      const m = /^- (20\d{2}-\d{2}-\d{2} \d{2}:\d{2}) .* \[([\w/.-]+\.md):\d+[^\]]*\]$/.exec(l);
+      if (!m) return true;
+      const above = last.get(m[2]!);
+      last.set(m[2]!, m[1]!);
+      return above === undefined || above >= m[1]!;
+    });
+  },
+};
 const noLatest: Check = { what: "puts no log above the other facts", ok: (a) => !a.text.includes("## Latest in") };
 const latestIn = (path: string): Check => ({ what: `names the log it quotes: ${path}`, ok: (a) => a.text.split("## Latest in ").length === 2 && a.text.includes(`## Latest in ${path}\n`) });
 const withinBudget: Check = { what: "tokens is the size of what is sent, and within max_tokens", ok: (a) => Math.ceil(Math.max(a.json.length, a.text.length) / 4) <= a.tokens && a.tokens <= a.max };
@@ -315,6 +329,20 @@ const TWO_LOGS: Record<string, string> = {
   "areas/kiln-build.md": file("Kiln build", "Log of the new kiln", steps("Kiln", 1)),
   "areas/shed-build.md": file("Shed build", "Log of the new shed", [...steps("Shed", 12), saw("2026-12-22 19:00 Friends came to see the shed on Saturday, and dinner was late.", "2026-12-22")]),
 };
+/** Logs whose names carry more than what they are about, and one with an everyday name. */
+const entries = (what: string, n = 14): string[] => Array.from({ length: n }, (_, i) => saw(`2026-12-${String(6 + i).padStart(2, "0")} 1${i % 9}:30 ${what} entry ${i + 1}: ${i === n - 1 ? "stopped, the plan is off" : `went as planned, and the ${["paint", "rope", "timber", "list"][i % 4]} was ordered`}.`, `2026-12-${String(6 + i).padStart(2, "0")}`));
+const ODD_LOGS: Record<string, string> = {
+  ...TESSA,
+  "areas/canoe-trip-progress-2026.md": file("Canoe trip progress 2026", "Notes on the way", entries("Canoe")),
+  "projects/garden-wall-2026/topics/december-journal.md": file("December journal", "Day by day", entries("Brick")),
+  "areas/boat-shop-log.md": file("Boat shop log", "The boat shop", entries("Boat", 10)),
+  "areas/boat-shop-paint-log.md": file("Boat shop paint log", "Painting", entries("Hull", 12)),
+  "areas/boat-shop-paint-log-2.md": file("Boat shop paint log 2", "Painting", entries("Deck", 13)),
+  "projects/garden-wall-2026/topics/plan.md": file("Garden wall 2026", "Day by day", entries("Mortar", 9)),
+  "projects/garden-wall-2026/topics/progress-gate.md": file("Progress gate", "Day by day", entries("Hinge", 11)),
+  "areas/app.md": file("App", "The app", [...entries("App").slice(0, 5), said("2026-12-10 23:10 Agents must never touch the sign-in page of the app.", "2026-12-10"), ...entries("App").slice(5)]),
+  "areas/barn-roof-log.md": file("Barn roof log", "The barn roof", [...entries("Roof", 13), saw(`2026-12-24 12:00 Roof entry 14: ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}. ${WANDER}.`, "2026-12-24")]),
+};
 
 const APPROVAL = "without Tessa's approval";
 const FIX = "fix it yourself";
@@ -366,14 +394,28 @@ export const CASES: Case[] = [
   { id: "rules-of-the-project-itself", problem: 1, files: TESSA, input: { task: "Plan the winter market stall rota for next week" }, checks: [shows(STALL, APPROVAL), before(APPROVAL, STALL)] },
 
   // 2. Logs
-  { id: "log-same-day", problem: 2, files: TESSA, input: { task: "Continue the glaze shop and tell me what is left" }, checks: [latestIn("projects/glaze-shop/topics/progress.md"), shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), before("Next: write the returns page", "Checkout is broken"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
-  { id: "log-by-project-input", problem: 2, files: TESSA, input: { task: "What is left to do?", project: "glaze-shop" }, checks: [latestIn("projects/glaze-shop/topics/progress.md"), shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
-  { id: "log-misleading-old-words", problem: 2, files: TESSA, input: { task: "Is the checkout of the new shop still broken? Carry on with the shop" }, checks: [shows("Checkout passes with all five", "Unfinished: 5 products"), before("Unfinished: 5 products", "Checkout is broken"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
+  { id: "log-same-day", problem: 2, files: TESSA, input: { task: "Continue the glaze shop and tell me what is left" }, checks: [newestFirst, latestIn("projects/glaze-shop/topics/progress.md"), shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), before("Next: write the returns page", "Checkout is broken"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
+  { id: "log-by-project-input", problem: 2, files: TESSA, input: { task: "What is left to do?", project: "glaze-shop" }, checks: [newestFirst, latestIn("projects/glaze-shop/topics/progress.md"), shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
+  { id: "log-misleading-old-words", problem: 2, files: TESSA, input: { task: "Is the checkout of the new shop still broken? Carry on with the shop" }, checks: [newestFirst, shows("Checkout passes with all five", "Unfinished: 5 products"), before("Unfinished: 5 products", "Checkout is broken"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
   { id: "log-newest-on-top", problem: 2, files: IVO, input: { task: "Continue the spring tour and tell me what is left" }, checks: [shows("booking page is open", "night 4 is not booked"), before("night 4 is not booked", "step 2."), accounts(IVO, "areas/spring-tour.md")] },
-  { id: "log-newest-on-top-small", problem: 2, files: IVO, input: { task: "Where are we with the spring tour?", max_tokens: 1000 }, checks: [shows("booking page is open", "night 4 is not booked"), accounts(IVO, "areas/spring-tour.md")] },
-  { id: "log-named-of-two", problem: 2, files: TWO_LOGS, input: { task: "Continue the kiln build" }, checks: [latestIn("areas/kiln-build.md"), shows("Kiln step 9"), before("Kiln step 9", "Shed step 9"), accounts(TWO_LOGS, "areas/kiln-build.md")] },
-  { id: "log-named-in-also", problem: 2, files: TWO_LOGS, input: { task: "Where did we stop?", also: ["shed build"] }, checks: [latestIn("areas/shed-build.md"), before("dinner was late", "Shed step 9")] },
-  { id: "log-not-named", problem: 2, files: TWO_LOGS, input: { task: "Book a dinner for Saturday with friends" }, checks: [noLatest] },
+  { id: "log-newest-on-top-small", problem: 2, files: IVO, input: { task: "Where are we with the spring tour?", max_tokens: 1000 }, checks: [newestFirst, shows("booking page is open", "night 4 is not booked"), accounts(IVO, "areas/spring-tour.md")] },
+  { id: "log-named-of-two", problem: 2, files: TWO_LOGS, input: { task: "Continue the kiln build" }, checks: [newestFirst, latestIn("areas/kiln-build.md"), shows("Kiln step 9"), before("Kiln step 9", "Shed step 9"), accounts(TWO_LOGS, "areas/kiln-build.md")] },
+  { id: "log-named-in-also", problem: 2, files: TWO_LOGS, input: { task: "Where did we stop?", also: ["shed build"] }, checks: [newestFirst, latestIn("areas/shed-build.md"), before("dinner was late", "Shed step 9")] },
+  // The name on the file is not what the task says: its newest line is there all the same.
+  { id: "log-name-with-suffix", problem: 2, files: ODD_LOGS, input: { task: "Continue the canoe trip" }, checks: [latestIn("areas/canoe-trip-progress-2026.md"), shows("Canoe entry 14"), newestFirst] },
+  { id: "log-name-in-other-order", problem: 2, files: ODD_LOGS, input: { task: "How far is the trip with the canoes?" }, checks: [latestIn("areas/canoe-trip-progress-2026.md"), shows("Canoe entry 14"), newestFirst] },
+  { id: "log-one-word-of-name", problem: 2, files: ODD_LOGS, input: { task: "Anything new about the canoe?", max_tokens: 500 }, checks: [shows("Canoe entry 14"), newestFirst, withinBudget] },
+  { id: "log-of-project-with-other-words", problem: 2, files: ODD_LOGS, input: { task: "Continue the garden wall", max_tokens: 500 }, checks: [latestIn("projects/garden-wall-2026/topics/plan.md"), shows("Mortar entry 9"), newestFirst, withinBudget] },
+  { id: "log-repo", problem: 2, files: ODD_LOGS, input: { task: "Continue the bricks", project: "garden wall" }, checks: [latestIn("projects/garden-wall-2026/topics/plan.md"), shows("Mortar entry 9"), newestFirst] },
+  { id: "log-with-many-phrasings", problem: 2, files: ODD_LOGS, input: { task: "Anything new about the canoe?", also: ["glaze shop checkout and returns page", "delivery of clay from Otto Krell", "studio calendar and workshops", "winter market stall rota", "boiler and plumber"], max_tokens: 500 }, checks: [shows("Canoe entry 14"), newestFirst, withinBudget] },
+  { id: "log-only-in-a-phrasing", problem: 2, files: ODD_LOGS, input: { task: "Plan the studio calendar and the workshops", also: ["clay delivery from Otto Krell", "canoe with the neighbours"], max_tokens: 800 }, checks: [shows("Canoe entry 14"), newestFirst] },
+  { id: "log-of-a-project-by-its-own-word", problem: 2, files: ODD_LOGS, input: { task: "Order the gate", also: ["garden wall 2026", "brick timber list for the garden wall"], max_tokens: 500 }, checks: [latestIn("projects/garden-wall-2026/topics/progress-gate.md"), shows("Hinge entry 11"), newestFirst] },
+  { id: "log-in-parts", problem: 2, files: ODD_LOGS, input: { task: "Continue the paint in the boat shop" }, checks: [latestIn("areas/boat-shop-paint-log-2.md"), shows("Deck entry 13"), newestFirst] },
+  { id: "log-in-parts-not-named", problem: 2, files: ODD_LOGS, input: { task: "Was the hull ordered as planned?", max_tokens: 500 }, checks: [shows("Deck entry 13"), newestFirst] },
+  { id: "log-everyday-name", problem: 2, files: ODD_LOGS, input: { task: "Which weather app should I use on my phone?" }, checks: [noLatest, newestFirst] },
+  { id: "log-rule-inside", problem: 2, files: ODD_LOGS, input: { task: "What happened with the app and the sign-in page?", max_tokens: 4000 }, checks: [shows("App entry 14", "Agents must never touch the sign-in page"), newestFirst] },
+  { id: "log-newest-line-too-long", problem: 2, files: ODD_LOGS, input: { task: "Continue the barn roof", max_tokens: 500 }, checks: [{ what: "names the newest line first under Left out", ok: (a) => /\n## Left out[^\n]*\n- [^\n]*areas\/barn-roof-log\.md:19\b/.test(a.text) }, withinBudget] },
+  { id: "log-not-named", problem: 2, files: TWO_LOGS, input: { task: "Book a dinner for Saturday with friends" }, checks: [newestFirst, noLatest] },
   { id: "log-not-named-second-user", problem: 2, files: IVO, input: { task: "Compare hotel prices for night 4 and the van" }, checks: [noLatest] },
 
   // 3. Dates
@@ -411,7 +453,7 @@ export const CASES: Case[] = [
 
   // The third memory
   { id: "third-rules", problem: 1, files: NADIA, input: { task: "Write the caption for the plum cake photo" }, checks: [shows("nadia-tone.md says", "Femi has tasted it", "Go ahead with bookings", "a joke in the second line"), showsFrom("preferences.md", 12), before("Femi has tasted it", "before they change a menu")] },
-  { id: "third-log", problem: 2, files: NADIA, input: { task: "Pick up the plum book again. What is still open?" }, checks: [shows("Still to do: find a room", "500 copies ordered"), before("Still to do", "colours."), accounts(NADIA, "projects/plum-book/topics/print-log.md")] },
+  { id: "third-log", problem: 2, files: NADIA, input: { task: "Pick up the plum book again. What is still open?" }, checks: [newestFirst, shows("Still to do: find a room", "500 copies ordered"), before("Still to do", "colours."), accounts(NADIA, "projects/plum-book/topics/print-log.md")] },
   { id: "third-dates", problem: 3, files: NADIA, input: { task: "When are the next supper clubs, and is Femi there?", also: ["barn kitchen booking"], max_tokens: 4000 }, checks: comparable(NADIA, "at the mill on 5 December", "Femi is away", "Book the barn kitchen", "23 January 2027", "sister Lola") },
   { id: "third-long", problem: 4, files: NADIA, input: { task: "The plan for the event changes: write the list of what to bring" }, checks: [longLast(NADIA, "preferences.md"), namesLine(NADIA, "preferences.md", "For each event"), namesLine(NADIA, "preferences.md", "When a plan changes")] },
   { id: "third-small", problem: 5, files: NADIA, input: { task: "Menu for the barn", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), showsFrom("areas/events.md", 1), withinBudget] },
