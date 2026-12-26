@@ -100,6 +100,7 @@ function completed(res: Response): Response {
   const reader = (res.body as ReadableStream<Uint8Array>).getReader();
   const passed: Uint8Array[] = [];
   let partial: Uint8Array[] = [];
+  let left = false;
   const end = (controller: ReadableStreamDefaultController<Uint8Array>): void => {
     console.error("memory engine ended in the middle of an answer");
     const answered = answeredIn(passed);
@@ -112,6 +113,8 @@ function completed(res: Response): Response {
     async pull(controller) {
       for (;;) {
         const next = await reader.read().catch(() => null);
+        // The client hung up: nobody is waiting for the rest, and nothing went wrong.
+        if (left) return;
         if (next === null) return end(controller);
         if (next.done) {
           // The server closes a stream only after the last answer, so a clean end needs a look only if nothing, or half
@@ -119,6 +122,7 @@ function completed(res: Response): Response {
           if (passed.length === 0 || partial.length > 0) return end(controller);
           return controller.close();
         }
+        if (next.value.length === 0) continue;
         const cut = endOfEvent(partial.at(-1), next.value);
         if (cut === 0) {
           partial.push(next.value);
@@ -133,7 +137,10 @@ function completed(res: Response): Response {
         return;
       }
     },
-    cancel: (reason) => reader.cancel(reason),
+    cancel(reason) {
+      left = true;
+      return reader.cancel(reason);
+    },
   });
   return new Response(body, { status: res.status, statusText: res.statusText, headers });
 }
