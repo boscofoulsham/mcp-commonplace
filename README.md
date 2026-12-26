@@ -46,6 +46,8 @@ curl -s https://api.github.com/users/YOUR-GITHUB-USERNAME | grep '"id"'
 scripts/setup.sh --github-id YOUR-NUMERIC-ID --memory-repo YOUR-GITHUB-USERNAME/memory
 ```
 
+Add `--hybrid` for search by meaning as well as by keyword (Workers AI, Vectorize and a second KV namespace, within Cloudflare's free allowances for a personal memory). Without it, search matches keywords only.
+
 The first run may ask whether to let ChatGPT sign in (see [the risk](docs/clients.md#redirect-hosts)). A browser tab opens to sign in to Cloudflare: approve it. The script then installs, deploys and prints your server address, for example `Worker URL: https://mcp-commonplace.your-name.workers.dev`. Keep the terminal open: it waits for you in the next step.
 
 ### 4. Create the GitHub sign-in app, then paste three values
@@ -189,11 +191,13 @@ An allowlist of numeric GitHub user ids, checked on every request. A redirect ho
 | Search with keywords only, recall@5 | 0.438 | 0.438 |
 | Task checklist met from one look at memory, no tools (a brief written by hand: 93%) | 56% | **68%** |
 | Task checklist met when the agent uses the memory tools | 90% | 91% |
-| Tokens read per task with the tools | 14,017 | **11,321** |
+| Tokens read per task with the tools (without about 1,700 more tokens of instructions and tool descriptions in v3) | 14,017 | **11,321** |
 | Facts saved from a session | 24 of 25 | 25 of 25 |
 | Saved lines not worth keeping | 19 of 48 | 24 of 58 |
+| True lines closed by mistake while saving (they stay as history) | 0 of 6 | 1 of 7 |
+| Tokens through the tools to save 10 sessions | 15,168 | 25,874 |
 
-So v3 finds more and reads less. It does not yet match a brief written by hand in one call, does not handle unmarked changes better, and does not choose better what to save. The agents were Claude models only.
+So v3 finds more and reads less per task. Saving costs more: the server returns longer answers. It does not yet match a brief written by hand in one call, does not handle unmarked changes better, and does not choose better what to save. The agents were Claude models only.
 
 **Practice set.** On a fictional company's memory (Snoozly Ltd, 41 files), test split of 81 queries, tuned on the other 36. Full tables: [bench/results/latest.md](bench/results/latest.md). The test split had been looked at before v3 was built, so the v3 rows are not held out, and the `also` phrasings were written by someone who knew the memory ([docs/retrieval-v3.md](docs/retrieval-v3.md)).
 

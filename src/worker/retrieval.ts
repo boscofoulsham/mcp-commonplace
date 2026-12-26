@@ -32,7 +32,10 @@
 // are free. Embedding is batched 100 texts per AI call (the model's documented maximum). A file that fails or gets no
 // answer in time is recorded under "idx-failed:<path>" with a count and the head; after MAX_ATTEMPTS failures at one
 // head it is skipped, so the files after it still get indexed, and it is tried again once the repo changes. When
-// SAME_ERROR_FILES files in a row fail with the same error a service is down: the pass ends and counts nothing.
+// SAME_ERROR_FILES files in a row fail with the same error a service is probably down, and the pass ends. Files that
+// failed before go last, so neither an outage nor a few bad files keep the others out. The limit of this: an outage that
+// lasts through MAX_ATTEMPTS passes over the same file, which needs only a few minutes when just one or two files are
+// out of date, leaves it out until the next change to the repo. Keyword search still finds its lines.
 import { buildCorpus, fileCorpus } from "../core/retrieval/index.ts";
 import { inTime, TooSlow } from "../core/retrieval/timeout.ts";
 import type { MemoryStore, RetrievalDeps, RetrievalDoc, VectorIndex } from "../core/types.ts";
@@ -74,9 +77,6 @@ const SNAPSHOT_SUBREQUESTS = 1;
 /** Isolate-wide state: one reconcile at a time (`until` is when a running one has used up its time), and not more than one start a minute. */
 const state: { pass: object | undefined; until: number; lastStart: number } = { pass: undefined, until: 0, lastStart: 0 };
 
-/** The files a reconcile last stopped at. The next one takes them last, so that bad files cannot keep the others out. */
-let stoppedAt = new Set<string>();
-
 /** One queue per KV namespace, which in a deployed Worker is one. */
 const queues = new WeakMap<KvLike, IndexWork>();
 
@@ -89,7 +89,6 @@ function workOn(kv: KvLike): IndexWork {
 /** Test hook: forget the isolate state. */
 export function resetReconcileState(): void {
   Object.assign(state, { pass: undefined, until: 0, lastStart: 0 });
-  stoppedAt = new Set();
 }
 
 function message(e: unknown): string {
@@ -220,30 +219,15 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
       return r.pending > 0 ? "more" : "done";
     });
 
-  /** Failures in a row with the same error. Counted against the files only once it is clear that no service is down. */
-  let streak: { path: string; count: number; error: string }[] = [];
-  const sameError = (error: string): string => error.replace(/\d+/g, "#"); // request numbers and milliseconds differ
-  const recordStreak = async (): Promise<void> => {
-    const failed = streak;
-    streak = [];
-    for (const { path, count, error } of failed) {
-      try {
-        await kv.put(FAILED_PREFIX + path, JSON.stringify({ count, head: snapshot.head, error: error.slice(0, 200) }), {
-          metadata: { count, head: snapshot.head },
-          expirationTtl: FAILURE_TTL_SECONDS,
-        });
-      } catch (e) {
-        logFailure(`recording that ${path} failed`, e);
-      }
-    }
+  const attemptsOn = (path: string): number => {
+    const f = failures.get(path);
+    return f?.head === snapshot.head ? f.count : 0;
   };
-
-  const last = stoppedAt;
-  stoppedAt = new Set();
-  outOfDate.sort((a, b) => Number(last.has(a)) - Number(last.has(b)));
+  outOfDate.sort((a, b) => attemptsOn(a) - attemptsOn(b));
+  /** Failures in a row with the same error. */
+  let streak = { error: "", files: 0 };
   for (const path of outOfDate) {
-    const failure = failures.get(path);
-    const attempts = failure?.head === snapshot.head ? failure.count : 0;
+    const attempts = attemptsOn(path);
     if (attempts >= MAX_ATTEMPTS) {
       skippedPaths.push(path);
       continue;
@@ -253,8 +237,8 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
       while (step === "more") step = Date.now() > lastCall ? "stop" : await onePiece(path, byPath.get(path) ?? []);
       if (step === "done") {
         paths++;
-        await recordStreak();
-        if (failure) await kv.delete(FAILED_PREFIX + path);
+        streak = { error: "", files: 0 };
+        if (failures.has(path)) await kv.delete(FAILED_PREFIX + path);
       }
     } catch (e) {
       complete = false;
@@ -264,13 +248,18 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
       }
       const count = attempts + 1;
       logFailure(`indexing ${path} (attempt ${count} of ${MAX_ATTEMPTS})`, e);
-      const error = message(e);
-      if (streak[0] && sameError(streak[0].error) !== sameError(error)) await recordStreak();
-      streak.push({ path, count, error });
-      if (streak.length >= SAME_ERROR_FILES) {
-        console.error(`mcp-commonplace: ${SAME_ERROR_FILES} files in a row failed the same way, so a service seems to be down; stopping, no attempts are counted for them`);
-        stoppedAt = new Set(streak.map((f) => f.path));
-        streak = [];
+      try {
+        await kv.put(FAILED_PREFIX + path, JSON.stringify({ count, head: snapshot.head, error: message(e).slice(0, 200) }), {
+          metadata: { count, head: snapshot.head },
+          expirationTtl: FAILURE_TTL_SECONDS,
+        });
+      } catch (e2) {
+        logFailure(`recording that ${path} failed`, e2);
+      }
+      const error = message(e).replace(/\d+/g, "#"); // request numbers and milliseconds differ
+      streak = { error, files: streak.error === error ? streak.files + 1 : 1 };
+      if (streak.files >= SAME_ERROR_FILES) {
+        console.error(`mcp-commonplace: ${SAME_ERROR_FILES} files in a row failed the same way, so a service seems to be down; the next pass goes on with other files`);
         break;
       }
       if (e instanceof TooSlow && ++timeouts >= MAX_TIMEOUTS) break;
@@ -279,7 +268,6 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
     if (step !== "done") complete = false;
     if (step === "stop") break;
   }
-  await recordStreak();
   if (complete) {
     complete = await work.run(deps, meter, async (piece) => {
       if (work.writtenSince(since) || Date.now() > until - TIMING.piece) return false;

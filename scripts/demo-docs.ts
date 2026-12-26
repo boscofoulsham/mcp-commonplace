@@ -1,6 +1,6 @@
 // Saved documents and stored files, end to end with no account and no key: the in-memory store,
 // the in-memory blob store and the real /files/ HTTP handler stand in for GitHub, R2 and curl.
-// Run: node scripts/demo-docs.ts. Synthetic text only; the README's "Documents and files" output is from this.
+// Run: node scripts/demo-docs.ts. Synthetic text only.
 import { sha256Hex } from "../src/core/documents.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import type { ToolContext } from "../src/core/types.ts";

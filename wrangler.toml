@@ -33,7 +33,7 @@ MEMORY_BRANCH = "main"
 # COMMIT_AUTHOR_NAME = "mcp-commonplace"
 # COMMIT_AUTHOR_EMAIL = "<you>@users.noreply.github.com"
 # Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default: it was within
-# noise on the benchmark's dev split, where the decision was made (see the README).
+# noise on the benchmark's dev split, where the decision was made (see bench/results/latest.md).
 # RERANK = "on"
 # The nightly tidy (see [triggers]) folds repeated facts and lists similar ones. "off" turns it off.
 # TIDY = "off"

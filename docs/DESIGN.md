@@ -255,7 +255,7 @@ A deterministic "sleep-time" pass over a clone of the memory repo. No model writ
 
 ### 7.7 Honesty rules for numbers
 
-Every benchmark number in the README comes from `npm run bench` on the committed corpus, with the date, the embedder model and the commit. Other figures (CPU, quotas, model sizes) name their source. If hybrid loses somewhere, the README says so.
+Every practice set number in the README comes from `npm run bench` on the committed corpus, and every held-out number from `bench/v3/results/`, with the date, the embedder model and the commit. Other figures (CPU, quotas, model sizes) name their source. If hybrid loses somewhere, the README says so.
 
 ### 7.8 Workers limits
 

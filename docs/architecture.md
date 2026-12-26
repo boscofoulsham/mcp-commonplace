@@ -107,7 +107,7 @@ CPU itself, measured in Node on 26 December 2026 on that 78-file memory, main th
 | `src/core/` | Path rules, file format and line ids, temporal rules, v1 search (kept as the benchmark baseline), the retrieval engine (`retrieval/`), the brief (`brief/`, `brief-tool.ts`), session saving, undo and tidy (`session/`, `session-tools.ts`), live runs (`runs/`, `run-tools.ts`), consolidation (`consolidate/`), staleness, privacy filter, tool handlers (`tools.ts` for memory files, `doc-tools.ts` and `documents.ts` for saved documents, `file-tools.ts` and `files.ts` for stored files and their signed URLs, `tool-kit.ts` for what they share). No Workers or Node imports |
 | `src/store/` | `MemoryStore` implementations: GitHub (REST and one GraphQL snapshot), plus an in-memory and a filesystem store for tests and the CLI. `BlobStore` implementations for file bytes: R2 (`r2.ts`) and an in-memory fake (`blobs-memory.ts`). `index/`: embedders, vector indexes and incremental index sync |
 | `src/cli/` | `import`, `brief`, `stdio`, `reindex` and `consolidate` commands |
-| `bench/` | The benchmark: fictional corpus, gold labels, five suites, the markscheme suite |
+| `bench/` | The benchmark: fictional corpus, gold labels, six suites, the markscheme suite, and the held-out set (`v3/`) |
 
 Each MCP request builds its own `McpServer` and tool context from that request's token props, so nothing about one user or client can leak into another request. Only the GitHub store and its 30-second snapshot are reused across requests; they hold the storage token and no per-user state.
 
