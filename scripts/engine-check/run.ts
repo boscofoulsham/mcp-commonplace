@@ -10,6 +10,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { TOOLS } from "../../src/core/tools.ts";
 import { bigMemory } from "../../tests/big-memory.ts";
 import { fakeGitHub, type FakeGitHub } from "./github.ts";
@@ -300,6 +301,47 @@ async function plain(object: "off" | "missing"): Promise<{ edges: Record<string,
   }
 }
 
+/** The object ends while a write has reached GitHub and its answer has not. Every kind of client must be told, and soon. */
+async function endsMidCall(s: Server, token: string): Promise<void> {
+  const append = (name: string): { name: string; arguments: Record<string, unknown> } => ({ name: "memory_append", arguments: { path: `topics/stand-${name.toLowerCase()}.md`, lines: [`[stated] The ${name} stand is blue.`], description: "Made up" } });
+  const KILL_MS = 1000;
+  s.github.holdWrites = 6000;
+  /** What `ask` gave, how long after the object's end, and how many commits it made. */
+  const during = async <T>(ask: () => Promise<T>): Promise<{ got: T; after: number; commits: number }> => {
+    const before = s.github.commits.length;
+    const pending = ask();
+    await new Promise((r) => setTimeout(r, KILL_MS));
+    const killed = performance.now();
+    await s.object("abort");
+    const got = await pending;
+    return { got, after: Math.round(performance.now() - killed), commits: s.github.commits.length - before };
+  };
+  const read = (r: Response): Promise<{ status: number; type: string; body: string }> => r.text().then((body) => ({ status: r.status, type: r.headers.get("content-type") ?? "", body }), (e: unknown) => ({ status: r.status, type: "", body: `broken: ${String(e)}` }));
+  const message = "The memory server could not finish this request. Try again in a few seconds; check first whether a write went through.";
+  const error = (id: unknown): unknown => ({ jsonrpc: "2.0", id, error: { code: -32603, message } });
+  const events = (body: string): unknown[] => body.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)) as unknown);
+
+  const old = await during(() => s.post(token, { jsonrpc: "2.0", id: "call-1", method: "tools/call", params: append("Bergen") }).then(read));
+  check(`object ends mid-call, 2025 client: an error with its id (${old.after} ms later)`, old.got.status === 200 && JSON.stringify(events(old.got.body)) === JSON.stringify([error("call-1")]) && old.after < 3000 && old.commits === 1, old);
+
+  const batch = await during(() => s.post(token, [{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, { jsonrpc: "2.0", id: 2, method: "tools/call", params: append("Lund") }], { "MCP-Protocol-Version": "2025-03-26" }).then(read));
+  const answers = events(batch.got.body) as { id: unknown; result?: unknown; error?: unknown }[];
+  check(`object ends mid-call, two requests in one: the finished one keeps its answer (${batch.after} ms later)`, answers.length === 2 && answers.some((m) => m.id === 1 && m.result !== undefined) && answers.some((m) => m.id === 2 && m.error !== undefined) && batch.after < 3000, batch);
+
+  const meta = { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "check", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} } };
+  const now = await during(() => s.post(token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { ...append("Turku"), ...meta } }, { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "memory_append" }).then(read));
+  check(`object ends mid-call, 2026 client: 503 that says so (${now.after} ms later)`, now.got.status === 503 && now.got.body.includes(message) && now.after < 3000 && now.commits === 1, now);
+
+  for (const [label, mode] of [["2025", "legacy"], ["2026-07-28", { pin: "2026-07-28" }]] as const) {
+    const client = new Client({ name: "check", version: "1" }, { versionNegotiation: { mode } });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${s.base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+    const r = await during(() => client.callTool(append(`Oulu${label}`)).then((x) => JSON.stringify(x), (e: unknown) => `rejected: ${String(e)}`));
+    check(`object ends mid-call, official client speaking ${label}: the call fails with the reason (${r.after} ms later)`, r.got.startsWith("rejected") && r.got.includes(message) && r.after < 3000 && r.commits === 1, r);
+    await client.close();
+  }
+  s.github.holdWrites = 0;
+}
+
 async function withObject(without: { edges: Record<string, unknown>; reads: Record<string, string> }): Promise<void> {
   const s = await start("With the memory object", "on");
   try {
@@ -374,11 +416,7 @@ async function withObject(without: { edges: Record<string, unknown>; reads: Reco
     hush.abort();
     check("and answers after it", (await s.tool(a, "memory_brief", { task: "plan the week" })).ok);
 
-    const inFlight = Promise.all([1, 2, 3].map((i) => s.post(a, { jsonrpc: "2.0", id: i, method: "tools/call", params: { name: "memory_brief", arguments: { task: `restart ${i}` } } }).then((r) => r.status)));
-    await new Promise((r) => setTimeout(r, 30));
-    await s.object("abort");
-    const statuses = await inFlight;
-    check(`an object that ends mid-call gives answers or 503 (${statuses.join(", ")})`, statuses.every((x) => x === 200 || x === 503), statuses);
+    await endsMidCall(s, a);
     check("and the next call works", (await s.tool(b, "memory_search", { query: "duvet" })).ok);
   } finally {
     await s.stop();
