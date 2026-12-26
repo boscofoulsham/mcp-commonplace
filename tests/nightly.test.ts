@@ -40,8 +40,9 @@ describe("runTidy", () => {
     const t = await setup();
     const out = await runTidy({ store: t.store, now: NIGHT });
     if (out.status !== "done") throw new Error(out.why);
-    expect(out.plan.folded.map((f) => f.path).sort()).toEqual(["areas/snoozly.md", "topics/pricing.md"]);
-    expect(out.plan.decisions.map((d) => d.kind).sort()).toEqual(["same_key", "similar", "similar"]);
+    expect(out.plan.folded.map((f) => f.path).sort()).toEqual(["areas/snoozly.md"]);
+    // The same words in topics/pricing.md are only listed.
+    expect(out.plan.decisions.map((d) => d.kind).sort()).toEqual(["same_key", "similar", "similar", "similar"]);
     expect(t.store.commits).toHaveLength(1);
     const after = await t.all();
     const facts = Object.values(after).flatMap((c) => parseMemoryFile(c).facts);
@@ -63,7 +64,7 @@ describe("runTidy", () => {
     expect(t.store.commits).toHaveLength(1);
     const save = TOOLS.find((x) => x.name === "memory_save_session")!;
     const out = await save.handler(t.ctx, { facts: [{ text: "Snoozly has a web app.", tag: "stated" }] });
-    expect(out.data!.open_decisions).toHaveLength(3);
+    expect(out.data!.open_decisions).toHaveLength(4);
     expect(out.text).toContain("They are only candidates");
   });
 
@@ -134,7 +135,7 @@ describe("runTidy", () => {
     if (out.status !== "done") throw new Error(out.why);
     await t.undo(out.save_id!);
     expect(await t.all()).toEqual(SEED);
-    expect(JSON.parse((await t.store.get(KEEP_PATH))!.content)).toHaveLength(2);
+    expect(JSON.parse((await t.store.get(KEEP_PATH))!.content)).toHaveLength(1);
     const again = await runTidy({ store: t.store, now: new Date("2026-12-11T03:17:00Z") });
     expect(again.status).toBe("skipped");
     expect(await t.all()).toEqual(SEED);
@@ -175,7 +176,7 @@ describe("nightly", () => {
     const t = await setup();
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     expect((await nightly({}, t.store, NIGHT)).status).toBe("done");
-    expect(log.mock.calls.flat().join(" ")).toMatch(/nightly tidy sv_\S+: 2 folded, 3 to decide/);
+    expect(log.mock.calls.flat().join(" ")).toMatch(/nightly tidy sv_\S+: 1 folded, 4 to decide/);
     expect(log.mock.calls.flat().join(" ")).not.toContain("Snoozly");
   });
 

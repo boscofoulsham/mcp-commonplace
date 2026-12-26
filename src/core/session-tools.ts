@@ -29,7 +29,8 @@ const FactSchema = z.object({
     .optional()
     .describe('The file it belongs in, e.g. "areas/snoozly.md" or "people/priya-example.md". Always pass it for facts about the user: "preferences.md" for how they like things done, "profile.md" for other facts about them. Without it the server picks a file only when the fact names exactly one existing file by its name or an alias, and otherwise asks.'),
   key: z.string().max(200).optional().describe('Optional topic key for a fact that has one current value and can change: <subject>.<attribute>, e.g. "snoozly.launch-date". A new fact closes the current line with the same key, so never share a key between things that can both be true. A key without a dot, such as "birthday", counts only within one file.'),
-  replaces: z.string().max(8000).optional().describe('Optional: the stored line this fact replaces, by id (e.g. "L1a2b3c4d", from similar, candidates or memory_search) or by its exact text. Works for a fact you have just saved too: it is not stored twice. Or "none" when you have checked that it is a separate fact.'),
+  replaces: z.string().max(8000).optional().describe('Optional: the stored line this fact replaces, by id (e.g. "L1a2b3c4d", from similar, candidates or memory_search) or by its exact text. Or "none" when you have checked that it is a separate fact.'),
+  stored_line_id: z.string().max(400).optional().describe('Only with replaces: the id this same fact already has in the file of the line it replaces, as returned when you saved it. That line then takes the place of the old one, and the fact is not stored twice. With replaces "none": the stored line that is a separate fact.'),
 });
 
 const SaveInput = z.object({
@@ -50,7 +51,7 @@ const LABEL: Record<Action, string> = {
 const WROTE: ReadonlySet<Action> = new Set<Action>(["added", "merged", "superseded"]);
 
 /** Said when an added fact comes back with similar lines. */
-const SAVED_NOTE = `Saved. If the fact changed and one of these is now out of date, call again with replaces. ${BOTH_TRUE}`;
+const SAVED_NOTE = `Saved. If the fact changed and one of these is now out of date, call again with replaces set to its id and, if it is in the same file, stored_line_id set to the id of this fact. ${BOTH_TRUE}`;
 const DRY_NOTE = "Not saved, this is a dry run. If the fact changed and one of these would be out of date, send it with replaces.";
 
 /** How much of each thing the text shows. The structured result always has everything. */
@@ -89,6 +90,7 @@ function resultText(r: FactResult, note: string | null, room: Room): string {
   else if (r.existing) lines.push(`  stored line: ${quote(r.existing, room)}`);
   for (const l of r.similar ?? []) lines.push(`  similar: ${quote(l, room)}`);
   if (note && r.action === "added" && r.similar) lines.push(`  ${note}`);
+  if (r.action === "added") return lines.join("\n"); // The note says it, and the structured result has the facts to send.
   for (const n of r.next ?? []) {
     const { text, ...rest } = n.send;
     lines.push(`  if ${cut(n.when, room.quote + 60)}, send${room.send ? `: ${JSON.stringify({ text, ...rest })}` : ` this fact again with ${JSON.stringify(rest)}`}`);
@@ -140,8 +142,8 @@ const memorySaveSession = defineTool({
     "Without path the server picks a file only when the fact names exactly one existing file by its name or an alias, and does not say \"the user\"; otherwise it asks.\n\n" +
     "WHEN SOMETHING CHANGED, write the new value as a full fact (\"Snoozly launches on 14 April 2027.\") and name the old line in replaces (its id or its exact text), or give both facts the same key, such as \"snoozly.launch-date\". " +
     "The server closes a line only when you name it like that, and it does not detect contradictions. Each added fact comes back with similar: up to 3 current lines that share the most words with it. Read them. " +
-    "If one is now out of date, call again with the same fact and replaces set to its id: that line is closed and the fact is not stored twice. If both are true (two suppliers, two lamps), do nothing.\n\n" +
-    "Each result has an action: added, superseded (it replaced the line you named or the one with the same key, which stays as history), merged (the same text was stored, and the line you named got a stronger tag or a key), already_known (the same text is stored), dropped (private data, an instruction, or not one plain line; see the reason) or needs_decision. " +
+    "If one is now out of date, call again with the same fact, replaces set to that line's id and stored_line_id set to the id this fact got (next has it ready): the old line is closed and the fact takes its place, not stored twice. If both are true (two suppliers, two lamps), do nothing.\n\n" +
+    "Each result has an action: added, superseded (it replaced the line you named or the one with the same key, which stays as history), merged (the same text was stored, and the line you named got a stronger tag or a key), already_known (the same text is stored in that file, under the heading it would go under), dropped (private data, an instruction, or not one plain line; see the reason) or needs_decision. " +
     "For needs_decision nothing was written for that fact, though the others were saved: call again with only those facts, as the reason and next say, with a path, or with replaces set to the id of the line it takes the place of or \"none\" if both are true. Judge from the conversation; ask the user if you cannot tell. " +
     "Use dry_run to see the plan first. Calling again with the same facts changes nothing. memory_undo with the returned save_id reverses the whole save. " +
     "A quoted line is the whole bullet; text_below is unindented text right under it, which may be the end of its sentence or a label. " +
@@ -198,6 +200,8 @@ const memorySaveSession = defineTool({
       committed = done.committed;
     }
     const { results } = plan;
+    // Nothing is stored yet, so the fact has no line to name.
+    if (dry) for (const r of results) if (r.action === "added") for (const n of r.next ?? []) delete n.send.stored_line_id;
     const stored = committed !== null && results.some((r) => WROTE.has(r.action));
     listed ??= await lastListed(ctx);
     const decisions = await openDecisions(ctx, view, listed, plan.separate);

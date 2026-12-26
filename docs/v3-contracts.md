@@ -51,13 +51,14 @@ Search never hides, folds or moves a line because of its wording. A guess about 
 memory_search   results[].compare_with:   [{ age: newer | older, path, line, text, tag, from?, at?, line_id }]
                 results[].older_same_key: [{ path, line, text, tag, from?, at?, id, line_id, version }]
 memory_append   possible_updates: [{ index, new_line_id, line_id, path, line, current_text, at?, grade: "check",
-                                     supersede_with: { path, line_id, new_line } }]
+                                     supersede_with: { path, line_id, new_line, stored_line_id } }]
 ```
 
 - `compare_with`: both lines are results in their own ranked places and each names the other, newest first, 5 at most. One may replace the other, or both may be true.
 - `older_same_key`: the only fold. Two current lines of one file share a topic key, and the older is shown under the newer instead of as a result.
 - The same key in two files is ignored, unless it is dotted (`app.launch`). Then it is a `compare_with`.
-- `possible_updates`: the new line is saved in any case. The agent closes the old one with `supersede_with` only if the fact changed.
+- `possible_updates`: the new line is saved in any case. The agent closes the old one with `supersede_with` only if the fact changed. `stored_line_id` in it is the id of the line just saved.
+- `memory_supersede` writes the new line in the old line's place, dated today, and never moves or changes another line, also when one has the same words. Only when the caller names a stored line in `stored_line_id` does that line take the old one's place; the reply says that it was moved and from which heading. The id must be a current line of the same file with exactly the new text and tag, or the call is refused.
 - `similar` in `memory_save_session` (section D) is found in another way, so its lines can differ, but the advice is the same: close the old line if the fact changed, and do nothing if both are true. Either tool's way of closing works on a line the other one saved.
 
 ## C. Context brief
@@ -89,7 +90,7 @@ memory_append   possible_updates: [{ index, new_line_id, line_id, path, line, cu
 `memory_save_session { summary, facts, dry_run }`: the calling agent, in any app, passes the facts it thinks are durable. The server decides what happens to each one, writes everything in one commit and says what it did.
 
 ```text
-fact in:  { text, tag: stated | inferred | observed, path?, key?, replaces? }
+fact in:  { text, tag: stated | inferred | observed, path?, key?, replaces?, stored_line_id? }
 out:      { save_id, commit, results: [{ text, action, path, id, reason, existing?, similar?, candidates?, paths?, next? }], note?, undo, open_decisions? }
 similar:  [{ id, path, line, text, text_below?, date }], at most 3
 action:   added | merged | superseded | already_known | dropped | needs_decision
@@ -97,16 +98,17 @@ action:   added | merged | superseded | already_known | dropped | needs_decision
 
 **What the server may decide by itself** (narrowed by the lead on 26 December 2026, after a fourth review: rules made of word lists were asked to be complete, and never were. Do not add one. The calling agent is a language model and makes these judgements.)
 
+- **The same fact.** Identical text (after trivial normalisation: case, spacing, final full stop, curly quotes) is the same fact only in the same file, under the same nearest heading or unindented label, and under the same parent bullet if it is indented. Never across files, headings or labels, whatever names the sentence contains. This holds for `already_known`, for tidy folds and for `replaces`. (Decided by the lead on 26 December 2026, in place of a rule that looked for names in the sentence: "Email is the best way to reach her." is true of two people.)
 - **Closing a line.** Only when the caller names it in `replaces` (line id or exact text), or when the new fact carries the same `key` as exactly one current line in the same file, or, for a dotted key (`app.launch`), anywhere if no file is known. A plain key (`birthday`) means nothing in another file, as in section B. `[inferred]` never closes `[stated]` or `[observed]`. The server trusts the key: it does not compare subjects, units or negation.
-- **Which file.** The one in `path`; or, without `path`, the only existing file the fact names by its name or an alias. A project's folder name is a name of all its files, unless one of them has that name itself. Otherwise, and whenever a fact without `path` says "the user", it is `needs_decision` with file options. The server never guesses whom a sentence is about. The tool description tells the agent to pass `path` for facts about the user (`profile.md`, `preferences.md`).
-- **Similar lines.** The server never says that two lines contradict each other. Every added fact comes back with the closest current lines, at most 3, ranked by shared words (rarer words count more, and lines in the same file come first when equally close), and the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces. If both are true, do nothing."
-- **`replaces` after the fact.** It closes the named line and stores the fact in one call, also when the fact was stored a moment ago: then the stored line takes the old one's place and the fact is not stored twice. Undo covers it.
-- **`already_known`** only when the text is identical after trivial normalisation (case, spacing, final full stop, curly quotes). `merged` needs `replaces` too.
-- **`needs_decision`** only for what the code can state exactly: no file, a `replaces` or `key` that cannot be followed, or a text that is stored as history. The other facts of the call are saved, not held back.
+- **Which file.** The one in `path`; or, without `path`, the only existing file the fact names by its name or an alias. A project's folder name is a name of all its files, unless one of them has that name itself, or its one word is only the first word of a sentence ("Research suggests ..."). Otherwise, and whenever a fact without `path` says "the user", it is `needs_decision` with file options. The server never guesses whom a sentence is about. The tool description tells the agent to pass `path` for facts about the user (`profile.md`, `preferences.md`).
+- **Similar lines.** The server never says that two lines contradict each other. Every added fact comes back with the closest current lines, at most 3, ranked by shared words (rarer words count more, and lines in the same file come first when equally close), and the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces set to its id and, if it is in the same file, stored_line_id set to the id of this fact. If both are true, do nothing." `next` has that call ready for each similar line.
+- **`replaces` after the fact.** It closes the named line and stores the fact in one call, in the place of the old line. If the text is stored under the same heading already, that line is used. A line under another heading is used, and moved, only when the caller names it in `stored_line_id`. Otherwise the new line is written, and other lines with the same words are left alone. Undo covers it.
+- **`already_known`** only when the same fact, as defined above, stands where this one would go: in its file, under the heading a new line would get (or beside the line with its key). `merged` needs `replaces` too.
+- **`needs_decision`** only for what the code can state exactly: no file, a `replaces` or `key` that cannot be followed, or a text that is stored in the same file under another heading, or as history. The other facts of the call are saved, not held back.
 - **`dropped`** only for private data or an instruction (the existing filter), a text that is not one plain line, an empty one, or a bare reply from a fixed list of nine.
 - `replaces: "none"` always saves the fact, and records that it is separate from the lines shown as similar and from those the last tidy listed with it.
-- The nightly tidy folds only identical lines. It lists the most similar pairs as candidates, says that they are only that, and leaves out pairs recorded as separate.
+- The nightly tidy folds only identical lines in one place, as defined above. It lists the most similar pairs as candidates, says that they are only that, and leaves out pairs recorded as separate.
 - An identical second call changes nothing. Facts of one call never close each other.
-- Property to test: no line is ever closed unless it was named by id, by text or by key.
+- Property to test: no line is ever closed unless it was named by id, by text or by key. No operation changes or moves a line it was not given, a heading that had a current line and was given a new value still has one, and every change has the date of the day it is made.
 
 `memory_undo { save_id }` reverses one automatic change with a new commit, unless a later edit touched the same lines, in which case it says which. The nightly tidy uses the same write path and the same undo.

@@ -57,7 +57,7 @@ describe("memory_append possible_updates", () => {
         current_text: OLD,
         at: "2026-03-01",
         grade: "check",
-        supersede_with: { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` },
+        supersede_with: { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}`, stored_line_id: NEW_ID },
       },
     ]);
     expect(out.data?.notice).toBe(DATA_NOTICE);
@@ -140,55 +140,93 @@ describe("closing the old line after the append", () => {
     expect(after).toHaveLength(4);
   });
 
-  it("works days later too: the fact became true when it was written, not when it was linked", async () => {
+  it("works days later too, and the change is dated the day it is made", async () => {
     await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW} <!-- key:pillow.price -->`] });
     day = "2026-12-20";
-    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
+    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}`, stored_line_id: NEW_ID });
     const after = await facts();
     expect(after.filter((f) => f.text === NEW)).toHaveLength(1);
     // The saved line keeps its key, and the closed one joins it, so later writes to this key stay protected.
-    expect(after.find((f) => f.id === NEW_ID)).toMatchObject({ at: TODAY, from: TODAY, key: "pillow.price" });
-    expect(after.find((f) => f.id === OLD_ID)).toMatchObject({ until: TODAY, supersededBy: NEW_ID, key: "pillow.price" });
+    expect(after.find((f) => f.id === NEW_ID)).toMatchObject({ at: TODAY, from: day, key: "pillow.price" });
+    expect(after.find((f) => f.id === OLD_ID)).toMatchObject({ until: day, supersededBy: NEW_ID, key: "pillow.price" });
     const again = await call("memory_append", { path: "areas/shop.md", lines: ["[stated] The pillow costs 40 pounds. <!-- key:pillow.price -->"] });
     expect(again.data?.needs_supersede).toMatchObject([{ key: "pillow.price", current_line_id: NEW_ID }]);
   });
 
-  it("reuses a line that stands above the old one, and leaves other lines in place", async () => {
-    const above = `- [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n`;
-    await store.seed({ "areas/shop.md": SHOP.replace("- [stated] The pillow costs", `${above}- [stated] The pillow costs`) });
-    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
-    expect((await facts()).map((f) => f.text)).toEqual([OLD, NEW, "The pillow case costs 9 pounds.", "Returns are free for 30 days."]);
+  const HEAD = SHOP.slice(0, SHOP.indexOf("- [stated]"));
+  const GROK_ID = computeLineId(NEW, "2026-04-01");
+  const old = `- [stated] ${OLD} <!-- by:grok at:2026-03-01 -->\n`;
+  const next = `- [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n`;
+  const between = "- [stated] Returns are free for 30 days. <!-- by:grok at:2026-03-01 -->\n";
+  const change = (more: Record<string, unknown> = { stored_line_id: GROK_ID }) => call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}`, ...more });
+  const content = async () => (await store.get("areas/shop.md"))!.content;
+  const body = async () => (await content()).split("---\n")[2]!.trim().split("\n").map((l) => l.replace(/ <!--.*/, ""));
+  const bare = (s: string) => s.trimEnd().split("\n").map((l) => l.replace(/ <!--.*/, ""));
+
+  it("leaves a stored line where it is when it is under the same heading, or inside the old one", async () => {
+    for (const text of [next + between + old, old + between + next, `${old}  ${next}`]) {
+      await store.seed({ "areas/shop.md": HEAD + text });
+      const out = await change();
+      expect(out.text).toContain("took its place");
+      expect(out.data?.new_line).not.toHaveProperty("moved_from");
+      expect(await body()).toEqual(bare(text));
+      expect((await facts()).find((f) => f.id === GROK_ID)).toMatchObject({ supersedes: OLD_ID, from: TODAY, at: "2026-04-01" });
+    }
   });
 
-  it.each([["below", false], ["above", true]])("moves the saved line with its wrapped lines, past those of the old line, when it stands %s", async (_where, above) => {
-    const old = `- [stated] ${OLD} <!-- by:grok at:2026-03-01 -->\n  except for staff\n`;
-    const next = `- [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n  and for nurses\n`;
-    const between = "- [stated] Returns are free for 30 days. <!-- by:grok at:2026-03-01 -->\n";
-    const head = SHOP.slice(0, SHOP.indexOf("- [stated]"));
-    await store.seed({ "areas/shop.md": head + (above ? next + between + old : old + between + next) });
-    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
-    const body = (await store.get("areas/shop.md"))!.content.split("---\n")[2]!.trim().split("\n").map((l) => l.replace(/ <!--.*/, ""));
-    const moved = [`- [stated] ${OLD}`, "  except for staff", `- [stated] ${NEW}`, "  and for nurses"];
-    const other = "- [stated] Returns are free for 30 days.";
-    expect(body).toEqual(above ? [other, ...moved] : [...moved, other]);
+  it.each([["below", false], ["above", true]])("moves the stored line named by id with its wrapped lines, and says from where, when it stands %s", async (_where, above) => {
+    const [a, b] = [`## France\n${old}  except for staff\n`, `## Germany\n${between}${next}  and for nurses\n`];
+    await store.seed({ "areas/shop.md": HEAD + (above ? b + a : a + b) });
+    const out = await change();
+    expect(out.text).toContain(`${GROK_ID} was moved to its place; it stood under "Germany"`);
+    expect(out.data?.new_line).toMatchObject({ line_id: GROK_ID, moved_from: 'under "Germany"' });
+    const [france, germany] = [bare(`${a}${next}  and for nurses`), bare(`## Germany\n${between}`)];
+    expect(await body()).toEqual(above ? [...germany, ...france] : [...france, ...germany]);
   });
 
   it("keeps a moved line under the label of the old one, above an unindented label that follows", async () => {
-    const head = SHOP.slice(0, SHOP.indexOf("- [stated]"));
-    const other = "- [stated] Returns are free for 30 days.";
-    await store.seed({ "areas/shop.md": `${head}**York**\n- [stated] ${OLD} <!-- by:grok at:2026-03-01 -->\n**Leeds**\n${other} <!-- by:grok at:2026-03-01 -->\n- [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n` });
-    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
-    const body = (await store.get("areas/shop.md"))!.content.split("---\n")[2]!.trim().split("\n").map((l) => l.replace(/ <!--.*/, ""));
-    expect(body).toEqual(["**York**", `- [stated] ${OLD}`, `- [stated] ${NEW}`, "**Leeds**", other]);
+    await store.seed({ "areas/shop.md": `${HEAD}**York**\n${old}**Leeds**\n${between}${next}` });
+    await change();
+    expect(await body()).toEqual(bare(`**York**\n${old}${next}**Leeds**\n${between}`));
   });
 
-  it("closes a line in place when the saved one stands inside it", async () => {
-    const head = SHOP.slice(0, SHOP.indexOf("- [stated]"));
-    await store.seed({ "areas/shop.md": `${head}- [stated] ${OLD} <!-- by:grok at:2026-03-01 -->\n  - [stated] ${NEW} <!-- by:grok at:2026-04-01 -->\n` });
-    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
-    const after = await facts();
-    expect(after).toMatchObject([{ text: OLD }, { text: NEW, supersedes: OLD_ID }]);
-    expect(after[1]!.raw).toMatch(/^ {2}- /);
+  it("without the id writes the new line in the old line's place, dated today, and touches no other line", async () => {
+    await store.seed({ "areas/shop.md": `${HEAD}## Germany\n${old}${between}## France\n${next}` });
+    const out = await change({});
+    expect(out.text).toContain(`${GROK_ID} under "France"; that was left as it is`);
+    expect(await body()).toEqual(bare(`## Germany\n${old}${next}${between}## France\n${next}`));
+    expect(await content()).toContain(`## France\n${next}`);
+    const [was, now] = await facts();
+    expect(was).toMatchObject({ until: TODAY, supersededBy: now!.id });
+    expect(now).toMatchObject({ at: TODAY, from: TODAY, supersedes: OLD_ID, by: "claude-code" });
+  });
+
+  it("writes the same words under two headings on one day, each with an id of its own", async () => {
+    const two = "The pillow costs 31 pounds.";
+    await store.seed({ "areas/shop.md": `${HEAD}## Germany\n${old}## France\n- [stated] ${two} <!-- by:grok at:2026-03-01 -->\n` });
+    await change({});
+    await change({ line_id: computeLineId(two, "2026-03-01") });
+    const now = (await facts()).filter((f) => f.text === NEW);
+    expect(now.map((f) => [f.section, f.id])).toEqual([["Germany", NEW_ID], ["France", `${NEW_ID}-2`]]);
+    // Under one heading it is the same fact.
+    await store.seed({ "areas/shop.md": `${HEAD}${old}- [stated] ${NEW} <!-- by:grok at:${TODAY} -->\n` });
+    await expect(change({})).rejects.toMatchObject({ code: "INVALID_FORMAT", hint: expect.stringContaining(`stored_line_id ${NEW_ID}`) as string });
+  });
+
+  it("refuses an id that is not a current line of that file with exactly this text", async () => {
+    const closed = `- [stated] ${NEW} <!-- by:grok at:2026-04-02 until:2026-05-01 -->\n`;
+    const inferred = `- [inferred] ${NEW} <!-- by:grok at:2026-04-03 -->\n`;
+    await store.seed({ "areas/shop.md": HEAD + old + between + closed + inferred, "areas/other.md": HEAD + next });
+    const before = await content();
+    for (const [id, code, why] of [
+      [GROK_ID, "NOT_FOUND", "is no line of areas/shop.md"],
+      [OLD_ID, "INVALID_FORMAT", "is the line to close"],
+      [computeLineId("Returns are free for 30 days.", "2026-03-01"), "INVALID_FORMAT", "has another text"],
+      [computeLineId(NEW, "2026-04-02"), "INVALID_FORMAT", "is not a current line"],
+      [computeLineId(NEW, "2026-04-03"), "INVALID_FORMAT", "is tagged [inferred]"],
+      ["", "NOT_FOUND", "is no line of"],
+    ]) await expect(change({ stored_line_id: id }), why).rejects.toMatchObject({ code, message: expect.stringContaining(why!) as string });
+    expect(await content()).toBe(before);
   });
 
   describe("with two older values that piled up", () => {

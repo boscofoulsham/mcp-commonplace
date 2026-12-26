@@ -176,6 +176,8 @@ describe("secrets", () => {
     `The door code is ${v("55", "19")}.`,
     `The login secret is ${v("mist4", "harbour")}.`,
     `The access code for the office is ${v("C49", "71B")}.`,
+    `The door code for the office is ${v("48", "21#")}.`,
+    `The door code for customers' parcels is with Dana, and the alarm code is ${v("90", "3312")}.`,
   ])("refuses a password, passcode, PIN or login secret given with its value: %s", (text) => {
     const found = scanPrivacy(text, topic);
     expect(found.map((f) => f.category)).toEqual(["secret"]);
@@ -224,6 +226,12 @@ describe("secrets", () => {
     'The error says the password is "incorrect".',
     "The password field is 40 pixels high.",
     "Snoozly's password is 1200 characters at most.",
+    "The PIN for the pump connector is GPIO17.",
+    "Reset pin is GPIO4.",
+    "The reset pin of the board is PB12.",
+    "The access code for Tideglow customers is TIDE10.",
+    "The discount access code is WELCOME10.",
+    "WELCOME10 is the discount access code.",
   ])("does not refuse a sentence that only talks about them: %s", (text) => {
     expect(scanPrivacy(text, topic)).toEqual([]);
   });

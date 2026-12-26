@@ -1,10 +1,11 @@
 // The memory as one save sees it: every current and closed fact line, the names files go by, and the edits made so
 // far, so a later fact in the same call is compared with the earlier ones too.
+import { bodyStartLine, placeOf, type Place } from "../format.ts";
 import { isMemoryPath } from "../paths.ts";
 import { isDotted } from "../retrieval/updates.ts";
 import { isLiveAt } from "../temporal.ts";
 import type { FactLine, StoredFile } from "../types.ts";
-import { bulletAt, Draft, factsOf, headOf, plainText, type Bullet } from "./lines.ts";
+import { appendIndex, bulletAt, Draft, factsOf, headOf, plainText, type Bullet } from "./lines.ts";
 import { FileNames } from "./place.ts";
 import { SimilarLines } from "./similar.ts";
 
@@ -97,6 +98,26 @@ export class MemoryView {
       this.plain.set(line.fact, p);
     }
     return p;
+  }
+
+  /** Where the line stands now. Compared by id, and only within one file. */
+  placeOf(line: StoredLine): Place {
+    const rows = this.rows(line.path);
+    return placeOf(rows, line.fact.line - 1, this.first(line.path));
+  }
+
+  /** Where a new line would go. */
+  newPlace(path: string): Place {
+    const [rows, first] = [this.rows(path), this.first(path)];
+    return placeOf(rows, appendIndex(rows, first).at, first, 0);
+  }
+
+  private rows(path: string): string[] {
+    return (this.content(path) ?? "").replace(/\r\n/g, "\n").split("\n");
+  }
+
+  private first(path: string): number {
+    return bodyStartLine(this.content(path) ?? "") - 1;
   }
 
   linesIn(path: string): StoredLine[] {

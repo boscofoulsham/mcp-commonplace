@@ -5,8 +5,7 @@ import { scanPrivacy } from "../privacy.ts";
 import { isDotted } from "../retrieval/updates.ts";
 import { errorCode } from "../tool-kit.ts";
 import type { Actor, FileChange, MemoryStore } from "../types.ts";
-import { sameSection } from "./lines.ts";
-import { closeInto, lineKey, lineView, namesFile, otherProject, pairKey, type LineView } from "./plan.ts";
+import { closeInto, lineKey, lineView, otherProject, pairKey, type LineView } from "./plan.ts";
 import { commitChange, fileRecord, newSaveId, SAVE_SCHEMA_ID } from "./record.ts";
 import { MemoryView, rank, type StoredLine } from "./view.ts";
 
@@ -49,7 +48,7 @@ export interface TidyLogEntry {
 
 export const tidyLogPath = (now: Date): string => `evals/tidy/${now.toISOString().slice(0, 7)}.jsonl`;
 
-const BOTH_TRUE = 'If both are true, send one of them to memory_save_session with replaces "none", and this is not listed again.';
+const BOTH_TRUE = 'If both are true, send one of them to memory_save_session with its path, stored_line_id set to its id and replaces "none", and this is not listed again.';
 
 const lineKeyed = (l: StoredLine): { path: string; id: string } => ({ path: l.path, id: l.fact.id });
 
@@ -72,12 +71,6 @@ function prefer(a: StoredLine, b: StoredLine): number {
     (dateOf(a) > dateOf(b) ? -1 : dateOf(a) < dateOf(b) ? 1 : 0) ||
     (a.path < b.path ? -1 : a.path > b.path ? 1 : a.fact.line - b.fact.line)
   );
-}
-
-/** One fact in two places means the same only if the text names a file, or both sit under the same heading of one file. */
-function sameMeaningHere(a: StoredLine, b: StoredLine, view: MemoryView): boolean {
-  if (otherProject(a.path, b.path)) return false;
-  return (a.path === b.path && sameSection(a.fact, b.fact)) || namesFile(a.fact.text, view);
 }
 
 /** Lines with one key for one attribute: a plain key means that only within a file, as in MemoryView.withKey. */
@@ -108,7 +101,8 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
         if (gone.has(k) || !k.fact.tag || rank(k.fact.tag) < rank(old.fact.tag)) return false;
         if (old.fact.key && old.fact.key !== k.fact.key) return false;
         if (opts.keep?.has(pairKey(lineKeyed(old), lineKeyed(k)))) return false;
-        return sameMeaningHere(old, k, view);
+        // The same words under another heading or in another file can be about somebody or something else.
+        return old.path === k.path && view.placeOf(old).id === view.placeOf(k).id;
       });
       if (!keep || [old, keep].some((l) => scanPrivacy(l.fact.text, { path: l.path }).length > 0)) continue;
       if (plan.folded.length >= maxEdits) {

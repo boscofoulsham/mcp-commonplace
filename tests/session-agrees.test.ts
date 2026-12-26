@@ -143,7 +143,15 @@ describe("a topic key means the same everywhere", () => {
 
 describe("a project's folder name is a name of its files", () => {
   it("decides the file when the project has one", async () => {
-    expect((await save({ text: "Alpha supports tablets." })).results[0]).toMatchObject({ action: "added", path: ALPHA });
+    expect((await save({ text: "The app of Alpha supports tablets." })).results[0]).toMatchObject({ action: "added", path: ALPHA });
+  });
+
+  it("asks when the one word is only the first of a sentence, and offers the file", async () => {
+    await start({ ...SEED, "projects/research/overview.md": file("overview", "Interviews", fact("Lee Marsh books the interviews.")) });
+    for (const t of ["Research suggests side sleepers need firmer pillows.", "Pillows are on trend. Research suggests firmer ones."]) {
+      expect((await save({ text: t })).results[0]).toMatchObject({ action: "needs_decision", path: null, paths: expect.arrayContaining(["projects/research/overview.md"]) as string[] });
+    }
+    expect((await save({ text: "Lee Marsh leads Research." })).results[0]).toMatchObject({ action: "added", path: "projects/research/overview.md" });
   });
 
   it("asks which one when the project has more, and offers them", async () => {
@@ -185,11 +193,13 @@ describe("one pair of lines, one piece of advice", () => {
 
   it("following either advice ends in the same file, whichever tool saved the line", async () => {
     const ends: string[] = [];
-    for (const first of ["append", "save"]) for (const then of ["supersede", "replaces"]) {
+    for (const [first, then] of [["append", "supersede"], ["append", "replaces"], ["save", "replaces"]]) {
       await start(SEED);
-      const id = parseMemoryFile(SEED[SHOP]!).facts.find((f) => f.text === OLD)!.id;
-      await (first === "append" ? call("memory_append", { path: SHOP, lines: [`[stated] ${NEW}`] }) : save({ text: NEW, path: SHOP }));
-      await (then === "supersede" ? call("memory_supersede", { path: SHOP, line_id: id, new_line: `[stated] ${NEW}` }) : save({ text: NEW, path: SHOP, replaces: id }));
+      if (first === "append") {
+        const advice = ((await call("memory_append", { path: SHOP, lines: [`[stated] ${NEW}`] })).data as { possible_updates: Array<{ supersede_with: Record<string, string> }> }).possible_updates[0]!.supersede_with;
+        if (then === "supersede") await call("memory_supersede", advice);
+        else await save({ text: NEW, path: advice.path, replaces: advice.line_id, stored_line_id: advice.stored_line_id });
+      } else await save((await save({ text: NEW, path: SHOP })).results[0]!.next!.find((n) => n.send.path === SHOP && n.when.includes(parseMemoryFile(SEED[SHOP]!).facts[0]!.id))!.send);
       const facts = parseMemoryFile(await text(SHOP)).facts;
       const [was, now] = [facts.filter((f) => f.text === OLD), facts.filter((f) => f.text === NEW)];
       expect([was.length, now.length]).toEqual([1, 1]);
@@ -200,7 +210,7 @@ describe("one pair of lines, one piece of advice", () => {
     // Nothing is left to say about the pair, in search or for the tidy.
     expect((await call("memory_search", { query: "pillow costs" })).text).not.toContain("similar line");
     await runTidy({ store, now: new Date("2026-12-10T03:17:00Z") });
-    expect((await save({ text: NEW, path: SHOP })).results[0]!.action).toBe("already_known");
+    expect((await save({ text: NEW, path: SHOP })).results[0]).toMatchObject({ action: "needs_decision", reason: expect.stringContaining("at the top of the file") as string });
   });
 
   it("descriptions send one fact to memory_append and several to memory_save_session", () => {

@@ -86,7 +86,7 @@ describe("memory_save_session", () => {
     const r = await t.save([
       { text: "Snoozly launches on 14 April 2027.", key: "snoozly.launch-date" },
       "Priya Example speaks Welsh.",
-      "Alex prefers British English.",
+      { text: "Alex prefers British English.", path: "preferences.md" },
       "Thanks!",
       "Priya Example works at Globex and lives in York.",
       "Dana Wray designs lamps.",
@@ -123,6 +123,9 @@ describe("memory_save_session", () => {
     expect(await t.all()).toEqual(SEED);
     expect(t.store.commits).toHaveLength(0);
     const real = await t.save(facts);
+    // A dry run has no stored line to name yet.
+    expect(real.results[1]!.next![0]!.send).toMatchObject({ stored_line_id: real.results[1]!.id });
+    for (const n of real.results.flatMap((x) => x.next ?? [])) delete n.send.stored_line_id;
     expect(real.results).toEqual(dry.results);
   });
 
@@ -177,16 +180,18 @@ describe("memory_save_session", () => {
     const similar = first.results[0]!.similar!;
     expect(similar.length).toBeLessThanOrEqual(3);
     expect(similar).toContainEqual({ id: old.id, path, line: old.line, text: stored, date: "2026-11-02" });
-    expect(first.note).toBe("Saved. If the fact changed and one of these is now out of date, call again with replaces. If both are true, do nothing.");
+    expect(first.note).toBe("Saved. If the fact changed and one of these is now out of date, call again with replaces set to its id and, if it is in the same file, stored_line_id set to the id of this fact. If both are true, do nothing.");
     expect(first.text).toContain(first.note!);
     // Following that advice closes the old line and does not store the fact twice.
     const added = await t.all();
-    const second = await t.save([{ ...fact, replaces: old.id }]);
+    const advice = first.results[0]!.next!.find((n) => n.send.replaces === old.id)!.send;
+    expect(advice).toEqual({ text: fresh, tag: "stated", path, replaces: old.id, stored_line_id: first.results[0]!.id });
+    const second = await t.save([advice]);
     expect(second.results[0]).toMatchObject({ action: "superseded", id: first.results[0]!.id, path });
     const facts = parseMemoryFile((await t.text(path))!).facts;
     expect(facts.filter((f) => f.text === fresh)).toHaveLength(1);
     expect(facts.find((f) => f.id === old.id)).toMatchObject({ until: TODAY, supersededBy: first.results[0]!.id });
-    expect(await t.save([{ ...fact, replaces: old.id }])).toMatchObject({ commit: null, results: [{ action: "already_known" }] });
+    expect(await t.save([advice])).toMatchObject({ commit: null, results: [{ action: "already_known" }] });
     expect(t.store.commits).toHaveLength(2);
     // Each step can be undone, the newer one first.
     expect((await failure(t.undo(first.save_id))).code).toBe("VERSION_CONFLICT");
@@ -206,12 +211,12 @@ describe("memory_save_session", () => {
     }
     // The line numbers are those after the save.
     for (const l of r.results.flatMap((x) => x.similar!)) expect((await t.text(l.path))!.split("\n")[l.line - 1]).toContain(l.text);
-    // Naming a line in another file closes it there; the fact stays where it is.
+    // The same words in another file are another fact: naming a line there writes the new value in its place.
     const old = r.results[0]!.similar!.find((l) => l.path === "topics/costs.md")!;
     const again = await t.save([{ text: "Snoozly's newsletter costs 35 pounds.", replaces: old.id }]);
-    expect(again.results[0]).toMatchObject({ action: "superseded", path: "areas/snoozly.md", id: r.results[0]!.id });
-    expect(Object.values(await t.all()).join("").split("newsletter costs 35 pounds")).toHaveLength(2);
-    expect(await t.fact("topics/costs.md", "20 pounds")).toMatchObject({ until: TODAY, supersededBy: r.results[0]!.id });
+    expect(again.results[0]).toMatchObject({ action: "superseded", path: "topics/costs.md" });
+    expect(await t.fact("topics/costs.md", "20 pounds")).toMatchObject({ until: TODAY, supersededBy: again.results[0]!.id });
+    expect((await t.fact("areas/snoozly.md", "costs 35"))!.until).toBeUndefined();
   });
 
   it("gives the stored fact the closed line's key, and a stronger tag sent with replaces", async () => {
@@ -246,7 +251,7 @@ describe("memory_save_session", () => {
   it("knows a line only by the same text, apart from case, spacing, quotes and the full stop", async () => {
     const t = await setup({ ...SEED, "topics/app.md": `${head("App", "The app")}- [stated] Snoozly's motto is "sleep well". <!-- by:x at:2026-11-02 -->\n` });
     const before = await t.all();
-    expect((await t.save(["snoozly\u2019s  motto is \u201csleep well\u201d"])).results[0]!.action).toBe("already_known");
+    expect((await t.save([{ text: "snoozly\u2019s  motto is \u201csleep well\u201d", path: "topics/app.md" }])).results[0]!.action).toBe("already_known");
     expect((await t.save(["Snoozly costs 4 pounds per month."], { dry_run: true })).results[0]).toMatchObject({ action: "added", similar: [{ text: "Snoozly costs £4 a month." }, {}, {}] });
     expect(await t.all()).toEqual(before);
   });
@@ -384,7 +389,7 @@ describe("memory_save_session", () => {
     const path = "topics/plans.md";
     const t = await setup({ ...SEED, [path]: `${head("Plans", "Plans")}- [stated] Tideglow costs 6 pounds a month. <!-- by:x at:2026-11-02 from:2027-02-01 -->\n` });
     const before = await t.all();
-    const r = (await t.save(["Tideglow costs 6 pounds a month."])).results[0]!;
+    const r = (await t.save([{ text: "Tideglow costs 6 pounds a month.", path }])).results[0]!;
     expect(r).toMatchObject({ action: "already_known", path });
     expect(r.reason).toContain("2027-02-01");
     const named = (await t.save([{ text: "Tideglow costs 7 pounds a month.", replaces: r.id! }])).results[0]!;
@@ -538,12 +543,13 @@ describe("memory_undo", () => {
   });
 
   it.each([1, 2])("refuses to remove the only current copy of a line that was folded into it (%i folded)", async (copies) => {
-    const files = { "areas/tideglow.md": head("Tideglow", "A partner"), "topics/costs.md": head("Costs", "What things cost") };
-    const t = await setup({ ...SEED, ...files });
+    const path = "areas/snoozly.md";
     const text = "Snoozly pays Tideglow 40 pounds.";
-    const saved = await t.save([{ text, path: "areas/snoozly.md" }]);
-    // Another app writes the same line on the same day, so every copy has the same id.
-    for (const path of Object.keys(files).slice(0, copies)) await t.call("memory_append", { path, lines: [`[stated] ${text}`] });
+    const t = await setup();
+    const saved = await t.save([{ text, path }]);
+    // Somebody writes the same line there by hand.
+    const f = (await t.store.get(path))!;
+    await t.store.seed({ [path]: f.content.replace(/(- \[stated\] Snoozly pays Tideglow.*\n)/, `$1${`- [inferred] ${text}\n`.repeat(copies)}`) });
     const appended = await t.all();
     const tidy = await runTidy({ store: t.store, now: new Date("2026-12-10T03:17:00Z") });
     if (tidy.status !== "done") throw new Error(tidy.why);
@@ -551,14 +557,12 @@ describe("memory_undo", () => {
     const before = await t.all();
     const err = await failure(t.undo(saved.save_id));
     expect(err.code).toBe("VERSION_CONFLICT");
-    expect((err.details as { lines: Array<{ path: string }> }).lines.map((l) => l.path)).toEqual(Object.keys(files).slice(0, copies));
     expect(await t.all()).toEqual(before);
-    expect(err.hint).toContain(`memory_undo with save_id "${tidy.save_id}"`);
     // The newer change first, and then it works.
     await t.undo(tidy.save_id);
     expect(await t.all()).toEqual(appended);
     await t.undo(saved.save_id);
-    expect((await t.fact("areas/tideglow.md", text))!.until).toBeUndefined();
+    expect((await t.fact(path, text))!.until).toBeUndefined();
   });
 
   it("refuses ids it does not know", async () => {

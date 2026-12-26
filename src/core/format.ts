@@ -753,3 +753,51 @@ export function bodyStartLine(text: string): number {
 export function factKey(text: string): string {
   return text.trim().replace(/\s+/g, " ").toLowerCase();
 }
+
+/** Where a list item stands. Two items stand in the same place when their `id` is equal, for one state of the file. */
+export interface Place {
+  id: string;
+  /** The heading or label above it, in words; "" when there is none. */
+  label: string;
+}
+
+/**
+ * The place of a list item at `index` (or of one put there, with that indent): the nearest heading or unindented label
+ * above it, and the item it is indented under. The same words in two places can be about two things: "The launch is on
+ * 9 May 2027." under Germany and under France. `start` is the first line after the frontmatter.
+ */
+export function placeOf(lines: readonly string[], index: number, start = 0, indent = indentOf(lines[index]!)): Place {
+  let inFence = false;
+  let at = -1;
+  let above: Array<{ index: number; indent: number }> = [];
+  for (let i = start; i < index; i++) {
+    const line = lines[i]!;
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || !line.trim()) continue;
+    if (startsItem(line)) {
+      const own = indentOf(line);
+      above = above.filter((p) => own >= p.indent + 2);
+      above.push({ index: i, indent: own });
+    } else if (HEADING.test(line) || !INDENTED.test(line)) {
+      at = i;
+      above = [];
+    }
+  }
+  const parent = above.filter((p) => indent >= p.indent + 2).at(-1);
+  const label = at < 0 ? "" : (HEADING.exec(lines[at]!)?.[2] ?? lines[at]!.trim());
+  return { id: `${at}/${parent?.index ?? ""}`, label: label.slice(0, 100) };
+}
+
+/** The place in words: under "France", or at the top of the file. */
+export function placeText(p: Place): string {
+  return p.label ? `under "${p.label}"` : "at the top of the file";
+}
+
+/** Every line but those with these ids still has its id and text. */
+export function othersKept(before: readonly FactLine[], after: readonly FactLine[], ids: readonly string[]): boolean {
+  const now = new Map(after.map((f) => [f.id, f.raw]));
+  return before.every((f) => ids.includes(f.id) || now.get(f.id) === f.raw);
+}

@@ -183,7 +183,7 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 | `memory_write` | Create a file, or overwrite one when given its current `version` |
 | `memory_append` | Add fact lines to a file (creates it if missing); no version needed. v2: a line whose `key:` already has a current value is held back with a hint to use `memory_supersede`. v3: `possible_updates` names older lines of the file that the new one may replace |
 | `memory_str_replace` | Replace one exact, unique occurrence of text; needs `version` |
-| `memory_supersede` | v2: record that a fact changed. One commit closes the old line (`until`, `superseded_by`) and adds the new one after it (`supersedes`); nothing is deleted |
+| `memory_supersede` | v2: record that a fact changed. One commit closes the old line (`until`, `superseded_by`) and adds the new one after it (`supersedes`); nothing is deleted. v3: `stored_line_id` names a line that already has the new text, such as one just appended, to use instead of a second copy |
 | `memory_delete` | Delete a file; needs `version` |
 | `log_handback` | Append a `markscheme.handback/v1` record at the end of a task |
 | `log_outcome` | Append a `markscheme.outcome/v1` record when the result of earlier work is known |

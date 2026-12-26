@@ -103,12 +103,14 @@ export function closedLine(fact: FactLine, until: string, by: string, key?: stri
 }
 
 /** The line with some of its tag or metadata changed; its id, indent and every other field stay. */
-export function rewriteFact(fact: FactLine, change: { tag?: FactLine["tag"]; key?: string; until?: string; superseded_by?: string }): string {
+export function rewriteFact(fact: FactLine, change: { tag?: FactLine["tag"]; key?: string; from?: string; until?: string; supersedes?: string; superseded_by?: string }): string {
   const explicit = parseFactLine(fact.raw, 1)?.id;
   // A repeated line gets "-2" from its position; write it down, so other lines can point at it whatever moves.
   const id = fact.id !== computeLineId(fact.text, fact.at) || (explicit !== undefined && explicit !== fact.id) ? fact.id : undefined;
   const key = change.key ?? fact.key;
+  const from = change.from ?? fact.from;
   const until = change.until ?? fact.until;
+  const supersedes = change.supersedes ?? fact.supersedes;
   const by = change.superseded_by ?? fact.supersededBy;
   return (
     (/^\s*/.exec(fact.raw)?.[0] ?? "") +
@@ -117,12 +119,28 @@ export function rewriteFact(fact: FactLine, change: { tag?: FactLine["tag"]; key
       at: fact.at ?? "",
       ...(id ? { id } : {}),
       ...(key ? { key } : {}),
-      ...(fact.from ? { from: fact.from } : {}),
+      ...(from ? { from } : {}),
       ...(until ? { until } : {}),
-      ...(fact.supersedes ? { supersedes: fact.supersedes } : {}),
+      ...(supersedes ? { supersedes } : {}),
       ...(by ? { superseded_by: by } : {}),
     })
   );
+}
+
+/** Where a new line goes: the index after the last line of the main content, and that of the "## History" section or the end. */
+export function appendIndex(rows: readonly string[], first: number): { at: number; end: number } {
+  let end = rows.length;
+  let fence = false;
+  for (let i = first; i < rows.length; i++) {
+    if (FENCE.test(rows[i]!)) fence = !fence;
+    else if (!fence && /^\s{0,3}#{1,6}\s+history\s*#*\s*$/i.test(rows[i]!)) {
+      end = i;
+      break;
+    }
+  }
+  let at = end;
+  while (at > first && rows[at - 1]!.trim() === "") at--;
+  return { at, end };
 }
 
 /** A memory file being edited, line by line. */
@@ -133,6 +151,8 @@ export class Draft {
   private rows: Row[];
   private parsed: FactLine[] | undefined;
   private readonly crlf: boolean;
+  /** Some rows are lines that were removed, so row numbers are not line numbers. */
+  private gaps = false;
   /** The last line had no line ending, so in a CRLF file it gets one once another line follows. */
   private open: Row | undefined;
 
@@ -163,7 +183,9 @@ export class Draft {
   checkpoint(): () => void {
     const rows = this.rows.map((r) => ({ ...r }));
     const open = this.open && this.rows.indexOf(this.open);
+    const gaps = this.gaps;
     return () => {
+      this.gaps = gaps;
       this.rows = rows;
       if (open !== undefined) this.open = rows[open];
       this.parsed = undefined;
@@ -174,14 +196,40 @@ export class Draft {
     return this.crlf ? `${raw}\r` : raw;
   }
 
+  /** The index in `rows` of a line of the file as it is now. */
+  private at(line: number): number {
+    if (!this.gaps) return line - 1;
+    let left = line;
+    return this.rows.findIndex((r) => r.raw !== null && --left === 0);
+  }
+
+  /**
+   * Moves `count` lines from line `from` to after line `after`, which is not one of them, with new text. The record then
+   * has them as removed there and added here, so an undo puts them back.
+   */
+  move(from: number, count: number, after: number, raws: string[]): void {
+    const block = Array.from({ length: count }, (_, i) => this.rows[this.at(from + i)]!);
+    const anchor = this.rows[this.at(after)]!;
+    for (const r of block) {
+      if (r.was === null) this.rows.splice(this.rows.indexOf(r), 1);
+      else {
+        r.raw = null;
+        this.gaps = true;
+      }
+    }
+    this.rows.splice(this.rows.indexOf(anchor) + 1, 0, ...raws.map((raw) => ({ raw: this.put(raw), was: null })));
+    this.endings();
+    this.parsed = undefined;
+  }
+
   replace(line: number, raw: string): void {
-    const row = this.rows[line - 1]!;
+    const row = this.rows[this.at(line)]!;
     row.raw = row.raw?.endsWith("\r") ? `${raw}\r` : raw;
     this.parsed = undefined;
   }
 
   insertAfter(line: number, raw: string): void {
-    this.rows.splice(line, 0, { raw: this.put(raw), was: null });
+    this.rows.splice(line === 0 ? 0 : this.at(line) + 1, 0, { raw: this.put(raw), was: null });
     this.endings();
     this.parsed = undefined;
   }
@@ -200,29 +248,16 @@ export class Draft {
 
   /** Marks a line this change depends on, so undoing it is refused once that line has changed. */
   relyOn(line: number): void {
-    this.rows[line - 1]!.relies = true;
+    this.rows[this.at(line)]!.relies = true;
   }
 
   /** Adds a line at the end of the main content, before a "## History" section if there is one. Returns its line number. */
   append(raw: string): number {
-    const first = bodyStartLine(this.content) - 1;
-    let end = this.rows.length;
-    let fence = false;
-    for (let i = first; i < this.rows.length; i++) {
-      const text = this.rows[i]!.raw ?? "";
-      if (FENCE.test(text)) fence = !fence;
-      else if (!fence && /^\s{0,3}#{1,6}\s+history\s*#*\s*$/i.test(text)) {
-        end = i;
-        break;
-      }
-    }
-    let at = end;
-    while (at > first && (this.rows[at - 1]!.raw ?? "").trim() === "") at--;
+    const rows = this.content.split("\n");
+    const { at, end } = appendIndex(rows, bodyStartLine(this.content) - 1);
     this.insertAfter(at, raw);
     // Keep a heading apart from the list, and the file ending in a newline.
-    if (at === this.rows.length - 1 || (end < this.rows.length && at === end)) this.rows.splice(at + 1, 0, { raw: this.put(""), was: null });
-    this.endings();
-    this.parsed = undefined;
+    if (at === rows.length || (end < rows.length && at === end)) this.insertAfter(at + 1, "");
     return at + 1;
   }
 
@@ -305,6 +340,7 @@ export class Draft {
     }
     if (missing.length > 0) return missing;
     const placed = new Map<Row, Row>();
+    this.gaps = true; // Taking an added line out leaves its row, for the record.
     for (const c of work) {
       const row = found.get(c);
       if (row) {
@@ -328,16 +364,11 @@ export class Draft {
       } else {
         this.parsed = undefined;
         const line = this.append(c.old ?? "");
-        this.rows[line - 1] = back; // As stored, without a second line ending.
+        this.rows[this.at(line)] = back; // As stored, without a second line ending.
       }
     }
     if (!exact) this.endings();
     this.parsed = undefined;
     return [];
   }
-}
-
-/** The section heading a fact sits under matters when the line does not name its subject. */
-export function sameSection(a: FactLine, b: FactLine): boolean {
-  return (a.section ?? "").trim().toLowerCase() === (b.section ?? "").trim().toLowerCase();
 }

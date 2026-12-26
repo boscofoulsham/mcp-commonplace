@@ -193,6 +193,8 @@ function looksLikeStatedSecret(value: string, quote: string, rest: string): bool
   if (value.length < 4 || isPlaceholder(value) || R.NOT_A_SECRET.test(value)) return false;
   // A PIN or a passcode in digits, but not "1200 users".
   if (/^\d+$/.test(value)) return value.length <= 12 && !R.COUNTED.test(rest);
+  // A door or alarm code with the key that ends it: "4821#".
+  if (/^\*?\d{4,12}[#*]$/.test(value)) return true;
   // Dates, versions, addresses, links, handles and names of variables.
   if (/^[\d.,:/-]+$/.test(value) || /^\w+:\/\//.test(value) || /^[@#]/.test(value) || /@[\w-]+\.\w/.test(value)) return false;
   if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(value)) return false;
@@ -211,25 +213,28 @@ function looksLikeAdjacentSecret(noun: string, value: string, rest: string): boo
 
 function scanStatedSecrets(line: string, lineNo: number, out: Collector): void {
   if (!R.SECRET_HINT.test(line)) return;
-  const found = (noun: string, raw: string, quote: string, end: number, check: (value: string, rest: string) => boolean): boolean => {
+  const found = (noun: string, raw: string, quote: string, end: number, check: (value: string, rest: string) => boolean, about: string): boolean => {
     const value = raw.replace(/[.)\]}>!?:*]+$/, "");
     // India's postal codes are called PIN codes and have six digits.
     if (/^pin codes?$/i.test(noun) && /^[1-8]\d{5}$/.test(value)) return false;
+    if (/^pins?\b/i.test(noun) && !R.PIN_VALUE.test(value)) return false;
+    if (/\bcodes?$/i.test(noun) && R.PUBLIC_CODE.test(about)) return false;
     if (!check(value, line.slice(end - raw.length + value.length, end + 40))) return false;
     out.add("secret", "stated-secret", lineNo, `${noun.toLowerCase()} [redacted]`);
     return true;
   };
+  const upTo = (m: RegExpMatchArray, more = 0): string => line.slice(Math.max(0, m.index! - 30), m.index! + m[0].length + more);
   for (const re of [R.STATED_SECRET, R.CHANGED_SECRET]) {
     for (const m of matchesOf(re, line)) {
       const quote = m[2] ?? "";
-      if (found(m[1]!, m[3]!, quote, m.index + m[0].length, (v, rest) => looksLikeStatedSecret(v, quote, rest))) return;
+      if (found(m[1]!, m[3]!, quote, m.index + m[0].length, (v, rest) => looksLikeStatedSecret(v, quote, rest), upTo(m))) return;
     }
   }
   for (const m of matchesOf(R.ADJACENT_SECRET, line)) {
-    if (found(m[1]!, m[3]!, "", m.index + m[0].length, (v, rest) => looksLikeAdjacentSecret(m[1]!, v, rest))) return;
+    if (found(m[1]!, m[3]!, "", m.index + m[0].length, (v, rest) => looksLikeAdjacentSecret(m[1]!, v, rest), upTo(m))) return;
   }
   for (const m of matchesOf(R.SECRET_IS, line)) {
-    if (found(m[2]!, m[1]!, "", m.index + m[1]!.length, (v) => looksLikeStatedSecret(v, "", ""))) return;
+    if (found(m[2]!, m[1]!, "", m.index + m[1]!.length, (v) => looksLikeStatedSecret(v, "", ""), upTo(m, 40))) return;
   }
 }
 

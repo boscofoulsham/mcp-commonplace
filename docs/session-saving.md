@@ -4,20 +4,20 @@ Two tools and one scheduled job keep the memory current without anyone filing fa
 
 - `memory_save_session` takes the facts an agent picked out of a conversation and puts each one where it belongs.
 - `memory_undo` reverses one save, one tidy or one earlier undo.
-- The nightly tidy folds identical lines and lists the most similar ones as candidates.
+- The nightly tidy folds identical lines that stand in one place and lists the most similar ones as candidates.
 
 The server never calls a model, and it does not judge what a sentence means: not whom it is about, not whether it contradicts another. The agent does, because it has read the conversation and is a language model. The server does what can be done exactly: it finds identical text, names and keys, ranks stored lines by shared words, writes, and undoes. The code is in `src/core/session/`.
 
 ## Saving a session
 
-Input: `{ summary, facts: [{ text, tag, path?, key?, replaces? }], dry_run? }`, 1 to 50 facts. Each fact comes back with an `action` and a `reason`:
+Input: `{ summary, facts: [{ text, tag, path?, key?, replaces?, stored_line_id? }], dry_run? }`, 1 to 50 facts. Each fact comes back with an `action` and a `reason`:
 
 | Action | Meaning |
 | --- | --- |
 | `added` | New, and written. `similar` has the closest current lines. |
 | `superseded` | The fact is stored, and the line it replaces is closed and stays as history. Only for a line the caller named, or one with the same `key`. |
 | `merged` | The same text was stored, and the line, named in `replaces`, got a stronger tag or a key. |
-| `already_known` | The same text is stored, also when it has a start date still to come (the reason gives it). Nothing written. |
+| `already_known` | The same text is stored in that place, also when it has a start date still to come (the reason gives it). Nothing written. |
 | `dropped` | Not kept: private data, an instruction, or not one plain line. |
 | `needs_decision` | Nothing written for this fact. `paths` has the files it may go in or `candidates` the lines the question is about, and `next` the facts to choose from for the next call. |
 
@@ -25,17 +25,28 @@ The other facts of the call are saved, not held back. Everything a call writes i
 
 ### Similar lines
 
-Every added fact comes back with `similar`: `[{ id, path, line, text, text_below?, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces. If both are true, do nothing." (`note` in the structured result). The other facts of the same call are left out.
+Every added fact comes back with `similar`: `[{ id, path, line, text, text_below?, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces set to its id and, if it is in the same file, stored_line_id set to the id of this fact. If both are true, do nothing." (`note` in the structured result). `next` has one call ready to send for each line. The other facts of the same call are left out.
 
 This is a ranking, not a finding. A line scores for each word it shares with the fact, more for a rarer word and less for a number, and long lines score lower. A line in the fact's own file scores 1.25 times as much. The lines may have nothing to do with the fact, and the server does not say that they do.
 
-To replace one, send the same fact again with `replaces` set to its id (`<path>#<id>` if the id is in two files) or its exact text. The named line is closed, and the fact, which is stored by now, takes its place: it is not stored twice, and it gets the old line's key, and the stronger tag if this call sends one. A fact that is not stored yet is written next to the line it replaces, in that line's file, whatever `path` says. `memory_undo` reverses either.
+To replace one, send the same fact again with `replaces` set to its id (`<path>#<id>` if the id is in two files) or its exact text. The named line is closed, and the fact is written next to it, in that line's file, whatever `path` says. It gets the old line's key.
+
+If the fact is stored in that file by now, it must not end up there twice:
+
+- Under the same heading as the old line, the stored line is used, and takes the stronger tag if this call sends one.
+- Anywhere else in the file it is used only if `stored_line_id` names it. It then moves to the place of the old line, with everything indented below it, and the reason says from which heading. The calls in `next` have the id.
+- Without `stored_line_id` a new line is written, and the reason names the other one, which is left as it is.
+- A line that already took the place of another stays there, and the new value is written here as well.
+
+If `stored_line_id` is not a current line of that file with exactly this text, the server asks and changes nothing. A line in another file is never used: naming a line there writes the new value in that file too.
+
+The change has the date of the day it is made: the old line ends and the new one starts today. `memory_undo` reverses either.
 
 ### Next to `memory_append`
 
 `memory_append` is for one fact now, `memory_save_session` for the end of a session or several things at once. The server's instructions say so to every client, so no client hook is needed.
 
-Both save the new line and then name older lines like it: `possible_updates` there, `similar` here. They look in different ways. `possible_updates` checks one file for lines that seem to hold another value of the same fact, and often names none. `similar` ranks the whole memory by shared words, and nearly always names some. So one can show a line that the other does not. The advice is the same: if the fact changed, close the old line; if both are true, do nothing. Either way of closing it (`memory_supersede`, or this tool with `replaces`) works on a line saved by the other, and the fact is not stored twice.
+Both save the new line and then name older lines like it: `possible_updates` there, `similar` here. They look in different ways. `possible_updates` checks one file for lines that seem to hold another value of the same fact, and often names none. `similar` ranks the whole memory by shared words, and nearly always names some. So one can show a line that the other does not. The advice is the same: if the fact changed, close the old line; if both are true, do nothing. Either way of closing it (`memory_supersede`, or this tool with `replaces`) works on a line saved by the other. Both take the saved line's id as `stored_line_id`, so that the fact is not stored twice; `supersede_with` and `next` have it filled in.
 
 They differ for a `key` that already has a current value in the file. `memory_append` does not write the line and names the one to supersede. `memory_save_session` replaces it.
 
@@ -55,20 +66,22 @@ An `[inferred]` fact never closes a `[stated]` or `[observed]` line, even with `
 - It cannot tell the file (below), or `path` is not a valid one.
 - `replaces` names no line, a closed one, more than one, another fact of the same call, or one that a mere `[inferred]` fact may not close.
 - The key is on several current lines, on a line in another file (a key with a dot only), on a line with a stronger tag, an end date, no tag or a safety flag, or on another fact of the same call.
-- The same text is stored as history, closed and perhaps replaced: it may come from an old source.
+- The same text is stored in that file under another heading. It may be the same fact or one about something else.
+- `stored_line_id` does not name a current line of the file with this text.
+- The same text is stored as history in that file, closed and perhaps replaced: it may come from an old source.
 - The file is full, or the line cannot be closed without losing something in it.
 
 To settle it, call again with one of the facts in `next`, or with `replaces` or `path` as the reason says. `replaces: "none"` means it is a separate fact and all of them are true. It is saved, and the server notes in `evals/tidy/keep.json` that it is separate from the lines shown as similar and from those the last tidy listed with it, so the tidy does not list those pairs again.
 
 ### What counts as stored already
 
-The same text, apart from case, spacing, the final full stop and curly quotes. Symbols and small words count: "C++" is not "C#", and "has a manager" is not "is a manager". With `path`, the same text in another file counts only if it names a file's subject: "The rent is 500 pounds." can be true of two places. A repeat with a stronger tag or a new key changes the stored line only if `replaces` names it; the reason says so.
+The same text, apart from case, spacing, the final full stop and curly quotes. Symbols and small words count: "C++" is not "C#", and "has a manager" is not "is a manager". And it has to stand in the same place: in the same file, under the same nearest heading or unindented label, and under the same parent bullet if it is indented. Two headings with the same words are two places. For a new fact that place is where it would be written, or beside the line that has its key. The same words anywhere else can be about something else, whatever names they contain: "Email is the best way to reach her." in two people's files, or "The launch is on 9 May 2027." under Germany and under France. So a fact that is stored in another file is added. A repeat with a stronger tag or a new key changes the stored line only if `replaces` names it; the reason says so.
 
 ### Which file
 
 Pass `path` whenever you know it, and always for facts about the user: `preferences.md` for how they like things done, `profile.md` for the rest.
 
-Without `path` the server picks a file only when the fact names exactly one existing file, by the `name` or an alias in its frontmatter. The folder name of a project is also a name of its files, as in search: "Alpha" is the file `projects/alpha/overview.md` if the project has no other file. If it has more, the server asks which one, unless one of them has that name itself. It asks when the fact names two files or none, and whenever it says "the user" (or starts with "User"), which can be the person or a product's user. It then offers the files the fact names, the files of the closest lines, and `profile.md` and `preferences.md` if the fact says "the user" or names no file; at most 5.
+Without `path` the server picks a file only when the fact names exactly one existing file, by the `name` or an alias in its frontmatter. The folder name of a project is also a name of its files, as in search: "Alpha" is the file `projects/alpha/overview.md` if the project has no other file. If it has more, the server asks which one, unless one of them has that name itself. It also asks when that one word is only the first word of a sentence, which has a capital anyway: "Research suggests ..." need not be about `projects/research/`. It asks when the fact names two files or none, and whenever it says "the user" (or starts with "User"), which can be the person or a product's user. It then offers the files the fact names, the files of the closest lines, and `profile.md` and `preferences.md` if the fact says "the user" or names no file; at most 5.
 
 How a name is found: the longest one wins where two overlap. A one-word name needs a capital, or its spelling in the file, so "the launch" is not the file "Launch". A person's one-word name next to another capitalised word is asked about, because "Priya Marsh" need not be the Priya of `people/priya-example.md`. "Profile", "User", "The user", "Me" and "I" never count as names, nor do the name and aliases of `preferences.md`.
 
@@ -112,8 +125,8 @@ If the text result would be over the limit, quoted lines are shortened first, th
 
 `[triggers]` in `wrangler.toml` runs it at 03:17 UTC. It works on the whole memory.
 
-- **Folds** lines with the same text, by the rule above. It keeps the one with the stronger tag, then with a key, then the newer. The other stays in its file, closed and pointing at the kept line. Lines that name no file's subject are folded only under the same heading of one file, and lines of two different projects never. At most 20 a night.
-- **Lists** current lines that share a key (one without a dot only within one file), and then the most similar pairs of lines, the most alike first, at most 20 in all and each line in at most 3 pairs. These are only candidates, and the log says so: the tidy cannot tell an update from two true facts, and it settles nothing. The next `memory_save_session` returns up to five as `open_decisions`, also in a new month, until the first tidy that writes to that month's log. If both are true, sending one of them with `replaces: "none"` takes the group off the list. That is a commit with no `save_id`, because no line changed.
+- **Folds** lines with the same text, by the rule above. It keeps the one with the stronger tag, then with a key, then the newer. The other stays in its file, closed and pointing at the kept line. The same text under another heading or in another file is only listed. At most 20 a night.
+- **Lists** current lines that share a key (one without a dot only within one file), and then the most similar pairs of lines, the most alike first, at most 20 in all and each line in at most 3 pairs. These are only candidates, and the log says so: the tidy cannot tell an update from two true facts, and it settles nothing. The next `memory_save_session` returns up to five as `open_decisions`, also in a new month, until the first tidy that writes to that month's log. If both are true, sending one of them with its `path`, `replaces: "none"` and its id in `stored_line_id` takes the group off the list. That is a commit with no `save_id`, because no line changed.
 
 Pairs are scored by shared words as above, from 0 (none) to 1 (the same words), and listed from 0.45. Not listed: two lines with different keys, lines of two different projects, and pairs recorded as separate. Words that are in more than 150 lines are skipped, to stay fast.
 
@@ -121,7 +134,7 @@ Each run that finds something is one commit and one line in `evals/tidy/<yyyy-mm
 
 It skips the night when anything was committed in the last 30 minutes, when its own commit is still the newest, when there is nothing to do, or when something is written while it runs. To turn it off, set `TIDY = "off"` under `[vars]`.
 
-Two folded copies with the same text and date in different files have the same line id, so there `superseded_by` equals the line's own id. It means the copy in the other file, never the line itself, and undo checks that such a copy is still there. The tidy log names both files.
+Tidies before 26 December 2026 also folded across files. Two such copies with the same date have the same line id, so there `superseded_by` equals the line's own id. It means the copy in the other file, never the line itself, and undo checks that such a copy is still there.
 
 ## Cost on Cloudflare
 

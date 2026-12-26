@@ -124,7 +124,7 @@ const possibleUpdate = z.looseObject({
   current_text: z.string(),
   at: z.string().optional(),
   grade: z.literal("check"),
-  supersede_with: z.looseObject({ path: z.string(), line_id: z.string(), new_line: z.string() }),
+  supersede_with: z.looseObject({ path: z.string(), line_id: z.string(), new_line: z.string(), stored_line_id: z.string() }),
 });
 
 const evalLogResult = {
@@ -249,7 +249,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     path: z.string(),
     version: z.string(),
     superseded: z.looseObject({ line_id: z.string(), text: z.string(), until: isoDate }),
-    new_line: z.looseObject({ line_id: z.string(), text: z.string(), key: z.string().optional() }),
+    new_line: z.looseObject({ line_id: z.string(), text: z.string(), key: z.string().optional(), moved_from: z.string().optional() }),
   }),
   memory_str_replace: z.looseObject({
     path: z.string(),

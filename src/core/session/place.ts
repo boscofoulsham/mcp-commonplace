@@ -7,6 +7,8 @@ interface Name {
   /** Lowercase, for searching. */
   text: string;
   written: string;
+  /** The folder of a project, not a name somebody gave the file. */
+  folder?: true;
 }
 
 /** Names that stand for the user's own files whatever they hold, so finding the word in a fact says nothing. */
@@ -32,7 +34,7 @@ export class FileNames {
       const folder = /^projects\/([^/]+)\//.exec(h.path)?.[1];
       const text = folder && spaced(folder);
       if (!text || taken.has(`projects/${folder}/${text}`)) return [];
-      return [{ path: h.path, written: text, text }];
+      return [{ path: h.path, written: text, text, folder: true }];
     });
     this.names = [...own, ...folders]
       .filter((n) => n.text !== "" && !NOT_NAMES.has(n.text))
@@ -43,6 +45,7 @@ export class FileNames {
    * The files a text names. The longest name wins where two overlap. A one-word name counts only when it is written
    * with a capital or just as in the file, because "launch" is mostly a word and not the file "Launch". A person's
    * one-word name next to another capitalised word is `unsure`: "Sam Patel" need not be the Sam of people/sam-example.md.
+   * So is a project's one-word folder name at the start of a sentence.
    */
   in(fact: string): { sure: string[]; unsure: string[] } {
     const text = spaced(fact);
@@ -61,7 +64,9 @@ export class FileNames {
         taken.push([at, end, n.text]);
         const person = n.path === "profile.md" || /(?:^|\/)people\//.test(n.path);
         const fullName = oneWord && person && (/^ \p{Lu}/u.test(text.slice(end)) || /\P{L}\p{Lu}\p{L}* $/u.test(text.slice(0, at)));
-        (fullName ? unsure : sure).add(n.path);
+        // "Research suggests ..." has its capital because it starts the sentence, so it need not be projects/research/.
+        const starts = oneWord && n.folder && /(?:^|[.!?:]\s)["'(]?$/.test(text.slice(0, at));
+        (fullName || starts ? unsure : sure).add(n.path);
       }
     }
     return { sure: [...sure], unsure: [...unsure].filter((p) => !sure.has(p)) };
@@ -76,6 +81,6 @@ export function placeFact(text: string, names: FileNames): Placement {
   if (THE_USER.test(text.trim())) return { path: null, why: '"the user" can be the person or a product\'s user', options: [...USER_FILES, ...named] };
   if (sure.length === 1 && unsure.length === 0) return { path: sure[0]! };
   if (named.length > 1) return { path: null, why: "it names more than one file", options: named };
-  if (named.length === 1) return { path: null, why: `the name in it may be someone other than ${named[0]} is about`, options: named };
+  if (named.length === 1) return { path: null, why: `the name in it may not be the one ${named[0]} is about`, options: named };
   return { path: null, why: "it names no file by its name or an alias", options: [] };
 }
