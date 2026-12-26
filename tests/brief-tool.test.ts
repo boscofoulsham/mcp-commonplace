@@ -116,7 +116,7 @@ describe("token budget", () => {
     for (const task of ["Draft this month's investor update.", "Plan the v2 release", "x", "Snoozly"]) {
       const r = await run(corpusFiles, { task, max_tokens }, { runs: runsOf(20) });
       expect(r.tokens).toBeLessThanOrEqual(max_tokens);
-      for (const i of allItems(r)) if (!i.contact_not_shown) expect(facts.has(i.text), i.text).toBe(true);
+      for (const i of allItems(r)) expect(facts.has(i.text), i.text).toBe(true);
     }
   });
 
@@ -167,9 +167,9 @@ describe("what a model receives", () => {
   it("keeps the lists for a program that asks, in the same brief", async () => {
     const light = await tool(corpusFiles, { task: "Plan the v2 release" });
     const full = await tool(corpusFiles, { task: "Plan the v2 release", data: true });
-    expect(light.data).toMatchObject({ sections: [], open_runs: [], lessons: [], check_first: [], to_read: [], left_out: [], notes: [], data: expect.stringContaining("empty") as string });
+    expect(light.data).toMatchObject({ sections: [], open_runs: [], lessons: [], check_first: [], to_read: [], left_out: [], notes: [], lists_included: false });
     expect(full.text).toBe(light.text);
-    expect(full.data).toMatchObject({ tokens: light.data.tokens, data_tokens: expect.any(Number) as number });
+    expect(full.data).toMatchObject({ tokens: light.data.tokens, lists_included: true, data_tokens: expect.any(Number) as number });
     expect((full.data.sections as unknown[]).length).toBeGreaterThan(2);
     expect((full.data.left_out as unknown[]).length).toBeGreaterThan(0);
   });
@@ -296,7 +296,7 @@ describe("a guess about age never hides, moves or judges a line", () => {
     expect(r.check_first).toEqual([]);
     expect(r.brief).not.toMatch(/passed|written as a plan|planned for/);
     expect(r.brief.match(/2026-12-09/g)).toHaveLength(1);
-    expect(r.brief).toContain("Today is 2026-12-09.");
+    expect(r.brief).toContain("Today is Wednesday 2026-12-09.");
   });
 
   it("calls a line that did not fit exactly that", async () => {

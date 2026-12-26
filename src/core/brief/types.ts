@@ -3,7 +3,7 @@ import type { Run } from "../runs/types.ts";
 import type { Provenance } from "../types.ts";
 
 export interface BriefItem {
-  /** The whole fact: never cut. Only a phone number or email address may be replaced (see contact_not_shown). */
+  /** The whole fact as it was written: never cut. */
   text: string;
   path: string;
   line: number;
@@ -22,10 +22,6 @@ export interface BriefItem {
   until?: string;
   /** What replaces it, from which day. Not true yet. */
   planned?: { text: string; from: string; path: string; line: number; id: string; wrapped_text_may_belong_to?: string }[];
-  /** YYYY-MM-DD, the last day in the line: it was ahead when the line was recorded, and is now behind today, like every other day in it. */
-  date_passed?: string;
-  /** A phone number or email address in the line was replaced by a note, because the task is not about reaching anyone. */
-  contact_not_shown?: true;
   /** "path:line" of the replaced line right above, when an older version may have split this wrapped text from it. */
   wrapped_text_may_belong_to?: string;
   /** "path:line" of the closed line this text stands directly under without an indent. It may be the end of that line. */

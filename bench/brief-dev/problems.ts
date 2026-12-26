@@ -1,6 +1,6 @@
 // Cases for the content of a brief, each built to reproduce one problem seen on a real memory: the user's rules
 // losing out, old log lines shown as current, plans whose day has passed, very long lines, small budgets, the
-// answer carrying its content twice, and contact details nobody asked for. Everything here is invented.
+// answer carrying its content twice, and contact lines that take the place of lines the task needs. Everything here is invented.
 // node bench/brief-dev/run.ts --problems
 import { TOOLS } from "../../src/core/tools.ts";
 import type { ToolContext } from "../../src/core/types.ts";
@@ -36,11 +36,11 @@ export interface Case {
 export const PROBLEMS: Record<Case["problem"], string> = {
   1: "the user's own rules lose out",
   2: "old log lines instead of the newest",
-  3: "a plan whose date has passed looks current",
+  3: "nothing to compare the dates in a line with",
   4: "very long lines take the budget",
   5: "a small budget returns no rule and no fact",
   6: "the content is sent twice, and tokens counts one copy",
-  7: "contact details the task does not need",
+  7: "contact lines before what the task needs, or text that is altered",
 };
 
 // ---------------------------------------------------------------------------
@@ -73,7 +73,6 @@ function named(text: string, path: string, line: number): boolean {
 }
 
 const shows = (...parts: string[]): Check => ({ what: `shows ${parts.map((p) => `"${p}"`).join(", ")}`, ok: (a) => parts.every((p) => lineWith(a.text, p) !== undefined) });
-const hides = (part: string): Check => ({ what: `does not show "${part}"`, ok: (a) => !a.text.includes(part) && !a.json.includes(part) });
 const count = (text: string, path: string): number => shownPart(text).split("\n").filter((l) => l.startsWith("- ") && l.includes(`[${path}:`)).length;
 const showsFrom = (path: string, n: number): Check => ({ what: `shows ${n} or more lines of ${path}`, ok: (a) => count(a.text, path) >= n });
 const before = (first: string, second: string): Check => ({
@@ -83,8 +82,29 @@ const before = (first: string, second: string): Check => ({
     return t.includes(first) && (!t.includes(second) || t.indexOf(first) < t.indexOf(second));
   },
 });
-const labelled = (part: string): Check => ({ what: `says the date has passed: "${part}"`, ok: (a) => /date passed/.test(lineWith(a.text, part) ?? "") });
-const notLabelled = (part: string): Check => ({ what: `shows without a mark: "${part}"`, ok: (a) => !/date passed/.test(lineWith(a.text, part) ?? "date passed") });
+/** The brief judges no date. It gives the reader what is needed to: today with its weekday, a word of warning, and when the line was recorded. */
+const comparable = (files: Record<string, string>, ...parts: string[]): Check[] => [
+  { what: "says which day it is, once, and that a line may name a day that is over", ok: (a) => a.text.split("Today is Saturday 2026-12-26").length === 2 && /already past/.test(a.text.split("\n## ")[0]!) },
+  ...parts.map((part) => ({
+    what: `shows with the day it was recorded, and no verdict: "${part}"`,
+    ok: (a: Answer) => {
+      const recorded = / at:(\S+)/.exec(Object.values(files).flatMap((f) => f.split("\n")).find((l) => l.includes(part)) ?? "")?.[1];
+      const line = lineWith(a.text, part) ?? "";
+      return recorded !== undefined && line.includes(`stated ${recorded}`) && !/passed/.test(line);
+    },
+  })),
+];
+/** Every line of a file is shown as it was written. */
+const unaltered = (files: Record<string, string>): Check => ({
+  what: "alters no text",
+  ok: (a) =>
+    shownPart(a.text).split("\n").every((l) => {
+      const m = /^- (.*) \[([\w/.-]+\.md):(\d+)[^\]]*\]$/.exec(l);
+      return !m || files[m[2]!]!.split("\n")[Number(m[3]) - 1]!.includes(m[1]!);
+    }),
+});
+const noLatest: Check = { what: "puts no log above the other facts", ok: (a) => !a.text.includes("## Latest in") };
+const latestIn = (path: string): Check => ({ what: `names the log it quotes: ${path}`, ok: (a) => a.text.split("## Latest in ").length === 2 && a.text.includes(`## Latest in ${path}\n`) });
 const withinBudget: Check = { what: "tokens is the size of what is sent, and within max_tokens", ok: (a) => Math.ceil(Math.max(a.json.length, a.text.length) / 4) <= a.tokens && a.tokens <= a.max };
 /** Every bullet of the file is shown, or named under Left out. */
 const accounts = (files: Record<string, string>, path: string): Check => ({
@@ -282,6 +302,20 @@ const NADIA: Record<string, string> = {
 // The cases
 // ---------------------------------------------------------------------------
 
+/** Numbers and addresses that are no contact details, or are the very thing a form asks for. */
+const APPLY: Record<string, string> = {
+  ...TESSA,
+  "areas/grant.md": file("Studio grant", "The grant application", [said("The grant application for the studio asks for a phone number, an email address and the company number."), said("Company number 07123456, registered in Ludlow.")]),
+  "topics/pattern-library.md": file("Pattern library", "Code for the glaze patterns", [said("The build of the pattern library needs kilnpack@4.171.0; newer versions break it."), said("Clone the pattern library from git@code.example:pots/patterns.git."), said("Publish with ssh deploy@build.pots.example, then check the page.")]),
+};
+/** Two logs that share words with each other, and with tasks that are about neither. */
+const steps = (what: string, day: number): string[] => Array.from({ length: 9 }, (_, i) => saw(`2026-12-${String(day + i).padStart(2, "0")} 09:00 ${what} step ${i + 1} is done.`, `2026-12-${String(day + i).padStart(2, "0")}`));
+const TWO_LOGS: Record<string, string> = {
+  ...TESSA,
+  "areas/kiln-build.md": file("Kiln build", "Log of the new kiln", steps("Kiln", 1)),
+  "areas/shed-build.md": file("Shed build", "Log of the new shed", [...steps("Shed", 12), saw("2026-12-22 19:00 Friends came to see the shed on Saturday, and dinner was late.", "2026-12-22")]),
+};
+
 const APPROVAL = "without Tessa's approval";
 const FIX = "fix it yourself";
 const DEPLOY = "deploy without asking";
@@ -315,6 +349,7 @@ const longLast = (files: Record<string, string>, path: string): Check => ({
 });
 
 const oneCopy = (part: string): Check[] => [
+  { what: "says that the empty lists were not sent", ok: (a) => a.json.includes('"lists_included":false') },
   { what: `the structured form holds "${part}" once`, ok: (a) => a.json.split(part).length === 2 },
   { what: `the text form holds "${part}" once`, ok: (a) => a.text.split(part).length === 2 },
   withinBudget,
@@ -331,16 +366,20 @@ export const CASES: Case[] = [
   { id: "rules-of-the-project-itself", problem: 1, files: TESSA, input: { task: "Plan the winter market stall rota for next week" }, checks: [shows(STALL, APPROVAL), before(APPROVAL, STALL)] },
 
   // 2. Logs
-  { id: "log-same-day", problem: 2, files: TESSA, input: { task: "Continue the glaze shop and tell me what is left" }, checks: [shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), before("Next: write the returns page", "Checkout is broken"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
-  { id: "log-by-project-input", problem: 2, files: TESSA, input: { task: "What is left to do?", project: "glaze-shop" }, checks: [shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
+  { id: "log-same-day", problem: 2, files: TESSA, input: { task: "Continue the glaze shop and tell me what is left" }, checks: [latestIn("projects/glaze-shop/topics/progress.md"), shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), before("Next: write the returns page", "Checkout is broken"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
+  { id: "log-by-project-input", problem: 2, files: TESSA, input: { task: "What is left to do?", project: "glaze-shop" }, checks: [latestIn("projects/glaze-shop/topics/progress.md"), shows("The new shop is live", "Unfinished: 5 products", "Next: write the returns page"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
   { id: "log-misleading-old-words", problem: 2, files: TESSA, input: { task: "Is the checkout of the new shop still broken? Carry on with the shop" }, checks: [shows("Checkout passes with all five", "Unfinished: 5 products"), before("Unfinished: 5 products", "Checkout is broken"), accounts(TESSA, "projects/glaze-shop/topics/progress.md")] },
   { id: "log-newest-on-top", problem: 2, files: IVO, input: { task: "Continue the spring tour and tell me what is left" }, checks: [shows("booking page is open", "night 4 is not booked"), before("night 4 is not booked", "step 2."), accounts(IVO, "areas/spring-tour.md")] },
   { id: "log-newest-on-top-small", problem: 2, files: IVO, input: { task: "Where are we with the spring tour?", max_tokens: 1000 }, checks: [shows("booking page is open", "night 4 is not booked"), accounts(IVO, "areas/spring-tour.md")] },
+  { id: "log-named-of-two", problem: 2, files: TWO_LOGS, input: { task: "Continue the kiln build" }, checks: [latestIn("areas/kiln-build.md"), shows("Kiln step 9"), before("Kiln step 9", "Shed step 9"), accounts(TWO_LOGS, "areas/kiln-build.md")] },
+  { id: "log-named-in-also", problem: 2, files: TWO_LOGS, input: { task: "Where did we stop?", also: ["shed build"] }, checks: [latestIn("areas/shed-build.md"), before("dinner was late", "Shed step 9")] },
+  { id: "log-not-named", problem: 2, files: TWO_LOGS, input: { task: "Book a dinner for Saturday with friends" }, checks: [noLatest] },
+  { id: "log-not-named-second-user", problem: 2, files: IVO, input: { task: "Compare hotel prices for night 4 and the van" }, checks: [noLatest] },
 
-  // 3. Passed dates
-  { id: "dates-plan-my-week", problem: 3, files: TESSA, input: { task: "Plan my week", also: ["calendar, workshops and dates in the studio"], max_tokens: 4000 }, checks: [labelled("12 September 2026"), labelled("open evening planned"), labelled("repaint the kiln room"), labelled("14 to 16 December"), notLabelled("Stocktake on 29 December")] },
-  { id: "dates-only-when-certain", problem: 3, files: TESSA, input: { task: "What is in the calendar?", max_tokens: 4000 }, checks: [notLabelled("Kiln service on 11 December"), notLabelled("Yoga every Tuesday"), notLabelled("Dentist some time"), notLabelled("opened by the mayor")] },
-  { id: "dates-plans-for-the-weeks", problem: 3, files: IVO, input: { task: "Which plans do I have for the weeks ahead?", max_tokens: 4000 }, checks: [labelled("bike fair in Cologne"), labelled("agree the room prices"), labelled("renew the insurance"), labelled("open until 20 December"), notLabelled("Mirja's parents"), notLabelled("second van"), notLabelled("Tyres were changed")] },
+  // 3. Dates
+  { id: "dates-plan-my-week", problem: 3, files: TESSA, input: { task: "Plan my week", also: ["calendar, workshops and dates in the studio"], max_tokens: 4000 }, checks: comparable(TESSA, "12 September 2026", "open evening planned", "repaint the kiln room", "14 to 16 December", "Stocktake on 29 December") },
+  { id: "dates-default-budget", problem: 3, files: TESSA, input: { task: "What is in the calendar?" }, checks: comparable(TESSA, "Kiln service on 11 December", "Yoga every Tuesday", "opened by the mayor") },
+  { id: "dates-plans-for-the-weeks", problem: 3, files: IVO, input: { task: "Which plans do I have for the weeks ahead?", max_tokens: 4000 }, checks: comparable(IVO, "bike fair in Cologne", "agree the room prices", "renew the insurance", "open until 20 December", "Mirja's parents") },
 
   // 4. Long lines
   { id: "long-rules", problem: 4, files: TESSA, input: { task: "Compare the new clay price list and make a spreadsheet" }, checks: [longLast(TESSA, "preferences.md"), showsFrom("preferences.md", 14), namesLine(TESSA, "preferences.md", "Whenever a supplier sends")] },
@@ -361,22 +400,23 @@ export const CASES: Case[] = [
   { id: "size-large", problem: 6, files: IVO, input: { task: "Continue the spring tour", max_tokens: 4000 }, checks: oneCopy("night 4 is not booked") },
   { id: "size-long-task", problem: 6, files: TESSA, input: { task: `Order clay from Otto. ${WANDER}. `.repeat(30), max_tokens: 1000 }, checks: [withinBudget] },
 
-  // 7. Contact details
-  { id: "contact-plan-week", problem: 7, files: TESSA, input: { task: "Plan the glaze course at the studio with Tessa Marlowe" }, checks: [hides("900417"), hides("tessa@marlowepots"), hides("496 0142"), namesLine(TESSA, "profile.md", "Reach her on")] },
-  { id: "contact-in-a-useful-line", problem: 7, files: TESSA, input: { task: "The studio boiler leaks. What do we know about it?" }, checks: [shows("who knows the old boiler"), hides("496 0142")] },
-  { id: "contact-clay-stock", problem: 7, files: TESSA, input: { task: "How much porcelain does Otto Krell sell us?" }, checks: [hides("900832"), hides("otto@krellclay"), namesLine(TESSA, "people/otto-krell.md", "Otto's mobile")] },
-  { id: "contact-hotel-price", problem: 7, files: IVO, input: { task: "Work out the price of the Monschau hotel for ten people" }, checks: [hides("0112233"), hides("lars@"), shows("12% off"), namesLine(IVO, "people/lars-penning.md", "can be reached")] },
-  { id: "contact-needed-phone", problem: 7, files: TESSA, input: { task: "Phone the plumber about the studio boiler" }, checks: [shows("01584 496 0142")] },
-  { id: "contact-needed-email", problem: 7, files: IVO, input: { task: "Email Lars about the rooms" }, checks: [shows("lars@hotel-penning.example")] },
+  // 7. Contact lines
+  { id: "contact-plan-week", problem: 7, files: TESSA, input: { task: "Plan the glaze course at the studio with Tessa Marlowe" }, checks: [before("Glaze course with Ines", "Reach her on"), before("runs Marlowe Pots", "Reach her on"), namesLine(TESSA, "profile.md", "Reach her on"), unaltered(TESSA)] },
+  { id: "contact-in-a-useful-line", problem: 7, files: TESSA, input: { task: "The studio boiler leaks. What do we know about it?" }, checks: [shows("01584 496 0142"), unaltered(TESSA)] },
+  { id: "contact-clay-stock", problem: 7, files: TESSA, input: { task: "How much porcelain does Otto Krell sell us?" }, checks: [before("clay and the porcelain", "Otto's mobile"), namesLine(TESSA, "people/otto-krell.md", "Otto's mobile"), unaltered(TESSA)] },
+  { id: "contact-hotel-price", problem: 7, files: IVO, input: { task: "Work out the price of the Monschau hotel for ten people" }, checks: [shows("12% off"), before("hotel in Monschau where", "can be reached"), namesLine(IVO, "people/lars-penning.md", "can be reached"), unaltered(IVO)] },
+  { id: "contact-needed-phone", problem: 7, files: TESSA, input: { task: "Phone the plumber about the studio boiler" }, checks: [shows("01584 496 0142"), unaltered(TESSA)] },
+  { id: "contact-needed-without-a-word-for-it", problem: 7, files: APPLY, input: { task: "Fill in the grant application for the studio" }, checks: [shows("+44 7700 900417 or tessa@marlowepots.example", "Company number 07123456"), unaltered(APPLY)] },
+  { id: "contact-lookalikes", problem: 7, files: APPLY, input: { task: "Fix the build of the pattern library and publish it" }, checks: [shows("git@code.example:pots/patterns.git", "kilnpack@4.171.0", "deploy@build.pots.example"), unaltered(APPLY)] },
 
   // The third memory
   { id: "third-rules", problem: 1, files: NADIA, input: { task: "Write the caption for the plum cake photo" }, checks: [shows("nadia-tone.md says", "Femi has tasted it", "Go ahead with bookings", "a joke in the second line"), showsFrom("preferences.md", 12), before("Femi has tasted it", "before they change a menu")] },
   { id: "third-log", problem: 2, files: NADIA, input: { task: "Pick up the plum book again. What is still open?" }, checks: [shows("Still to do: find a room", "500 copies ordered"), before("Still to do", "colours."), accounts(NADIA, "projects/plum-book/topics/print-log.md")] },
-  { id: "third-dates", problem: 3, files: NADIA, input: { task: "When are the next supper clubs, and is Femi there?", also: ["barn kitchen booking"], max_tokens: 4000 }, checks: [labelled("at the mill on 5 December"), labelled("Femi is away"), labelled("Book the barn kitchen"), notLabelled("23 January 2027"), notLabelled("sister Lola")] },
+  { id: "third-dates", problem: 3, files: NADIA, input: { task: "When are the next supper clubs, and is Femi there?", also: ["barn kitchen booking"], max_tokens: 4000 }, checks: comparable(NADIA, "at the mill on 5 December", "Femi is away", "Book the barn kitchen", "23 January 2027", "sister Lola") },
   { id: "third-long", problem: 4, files: NADIA, input: { task: "The plan for the event changes: write the list of what to bring" }, checks: [longLast(NADIA, "preferences.md"), namesLine(NADIA, "preferences.md", "For each event"), namesLine(NADIA, "preferences.md", "When a plan changes")] },
   { id: "third-small", problem: 5, files: NADIA, input: { task: "Menu for the barn", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), showsFrom("areas/events.md", 1), withinBudget] },
   { id: "third-size", problem: 6, files: NADIA, input: { task: "Pick up the plum book again. What is still open?" }, checks: oneCopy("Still to do: find a room") },
-  { id: "third-contact", problem: 7, files: NADIA, input: { task: "Can Femi Adler cook on 23 January?" }, checks: [hides("900745"), hides("femi@adler"), hides("900611"), namesLine(NADIA, "people/femi-adler.md", "Femi: ")] },
+  { id: "third-contact", problem: 7, files: NADIA, input: { task: "Can Femi Adler cook on 23 January?" }, checks: [before("cooks at the supper clubs", "Femi: "), shows("23 January 2027"), namesLine(NADIA, "people/femi-adler.md", "Femi: "), unaltered(NADIA)] },
 ];
 
 // ---------------------------------------------------------------------------

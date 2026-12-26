@@ -103,6 +103,8 @@ const evalLogResult = {
   record: z.looseObject({}),
 };
 
+const NOT_SENT = "[] means not sent when lists_included is false.";
+
 const briefItem = z.looseObject({
   text: z.string(),
   path: z.string(),
@@ -114,8 +116,6 @@ const briefItem = z.looseObject({
   stale: z.boolean(),
   section: z.string().optional(),
   until: isoDate.optional(),
-  date_passed: isoDate.optional(),
-  contact_not_shown: z.literal(true).optional(),
   planned: z.array(z.looseObject({ text: z.string(), from: isoDate, path: z.string(), line: lineNumber, id: z.string(), wrapped_text_may_belong_to: z.string().optional() })).optional(),
   wrapped_text_may_belong_to: z.string().optional(),
   may_belong_to_closed_line: z.string().optional(),
@@ -160,15 +160,15 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     task: z.string(),
     brief: z.string(),
     tokens: count,
-    data: z.string().optional(),
+    lists_included: z.boolean().optional().describe("Whether the lists below were sent. When false, each of them is [] because it was not sent, which does not mean that there is nothing: read brief, or ask with data: true."),
     data_tokens: count.optional(),
-    sections: z.array(z.looseObject({ title: z.string(), items: z.array(briefItem) })),
-    open_runs: z.array(z.looseObject({ id: z.string(), title: z.string(), status: z.string() })),
-    lessons: z.array(briefItem),
-    check_first: z.array(z.looseObject({ about: z.string(), kind: z.string(), why: z.string(), items: z.array(briefItem).min(1) })),
-    to_read: z.array(z.looseObject({ kind: z.enum(["document", "file"]), title: z.string(), description: z.string(), path: z.string(), line: lineNumber.optional() })),
-    left_out: z.array(z.looseObject({ path: z.string(), why: z.string(), lines: z.array(lineNumber).optional() })),
-    notes: z.array(z.string()),
+    sections: z.array(z.looseObject({ title: z.string(), items: z.array(briefItem) })).describe(NOT_SENT),
+    open_runs: z.array(z.looseObject({ id: z.string(), title: z.string(), status: z.string() })).describe(NOT_SENT),
+    lessons: z.array(briefItem).describe(NOT_SENT),
+    check_first: z.array(z.looseObject({ about: z.string(), kind: z.string(), why: z.string(), items: z.array(briefItem).min(1) })).describe(NOT_SENT),
+    to_read: z.array(z.looseObject({ kind: z.enum(["document", "file"]), title: z.string(), description: z.string(), path: z.string(), line: lineNumber.optional() })).describe(NOT_SENT),
+    left_out: z.array(z.looseObject({ path: z.string(), why: z.string(), lines: z.array(lineNumber).optional() })).describe(NOT_SENT),
+    notes: z.array(z.string()).describe(NOT_SENT),
   }),
   memory_list: z.looseObject({
     notice,

@@ -48,17 +48,16 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 `memory_brief { task, max_tokens }` returns what an agent needs to start the task. Optional extra inputs: `also` (other phrasings of the task from the calling agent), `repo`, `project`, `data`.
 
 ```text
-{ task, brief, tokens, data, data_tokens?, sections: [{ title, items: [{ text, path, line, id, at, tag, why }] }],
+{ task, brief, tokens, lists_included, data_tokens?, sections: [{ title, items: [{ text, path, line, id, at, tag, why }] }],
   open_runs: Run[], lessons: Item[], check_first: [...],
   to_read: [{ kind, title, description, path, line? }], left_out: [{ path, why }] }
 ```
 
 - `brief` is the whole answer as readable text, with a source (`path:line`) on every fact, and starts with the data notice. The text block of the result is the same text. An agent that reads only the text block, or only `structuredContent`, gets everything.
-- The lists (`sections`, `open_runs`, `lessons`, `check_first`, `to_read`, `left_out`, `notes`) say the same again as data. They are always present and always valid, but **empty unless the caller passes `data: true`**, which is for programs. `data` is a sentence that says which of the two it is. With `data: true`, `data_tokens` is the size of the lists, which `max_tokens` does not cover.
+- The lists (`sections`, `open_runs`, `lessons`, `check_first`, `to_read`, `left_out`, `notes`) say the same again as data. They are always present and always valid, but **empty unless the caller passes `data: true`**, which is for programs. `lists_included` is `false` when they were not sent: `[]` then means "not sent", not "nothing". With `data: true` it is `true`, and `data_tokens` is the size of the lists, which `max_tokens` does not cover.
 - `task` is the start of the task, 160 characters at most.
 - `tokens` is the size of the default `structuredContent` as JSON (characters / 4, rounded up), so it is the larger of the two forms, and never exceeds `max_tokens` (default 2,000; 300 to 12,000). An app that shows its model both forms uses about twice that.
-- An item carries `date_passed: "YYYY-MM-DD"` when every date in it was ahead on the day it was recorded and is before today. It is the last of those dates. The text says "date passed 2026-12-18".
-- An item carries `contact_not_shown: true` when a phone number or email address in it was replaced by "(phone number not shown)" or "(email address not shown)", because the task is not about reaching anyone.
+- The text of a line is never altered.
 - `check_first` holds two or more current values recorded under one dotted `key:` in one file.
 - An item carries `section`, the headings above it, when there are any ("Hull Textiles > Terms"). The text shows them too.
 - The same words in another file or under another heading are another fact, and are shown again.
@@ -69,7 +68,7 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 - An item may carry `may_be_replaced_by: "path:line"`, a guess (see below).
 - Works with no `RUNS_DB` (empty `open_runs`) and with no vector index (lexical only).
 
-**Guesses about age are hints, never verdicts** (added by the lead on 26 December 2026, after three reviews: wording rules keep misreading ordinary lines). The brief does not guess from wording that a plan is over or was carried out. It gives today's date once, and marks a line "date passed" only by arithmetic, when every date in it is certain, was ahead when the line was recorded and is now over; the line keeps its place, and the calling agent judges what that means. A line that looks replaced stays in its normal section, whole, with at most the mark "may be replaced by <path:line>"; nothing states as fact that it is out of date. Standing rules are always current and get no such mark. Only explicit marks (closed, `until:`, superseded, or the same dotted `key:` in one file) may demote a line. A line cut for space is described as not fitting, never as old.
+**Guesses about age are hints, never verdicts** (added by the lead on 26 December 2026, after three reviews: wording rules keep misreading ordinary lines). The brief does not guess from a date in a line that a plan is over. It gives today's date and weekday once, says that lines may name days already past, and shows when each line was recorded; the calling agent compares. A line that looks replaced stays in its normal section, whole, with at most the mark "may be replaced by <path:line>"; nothing states as fact that it is out of date. Standing rules are always current and get no such mark. Only explicit marks (closed, `until:`, superseded, or the same dotted `key:` in one file) may demote a line. A line cut for space is described as not fitting, never as old.
 
 ## D. Session saving
 

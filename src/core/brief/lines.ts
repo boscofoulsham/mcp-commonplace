@@ -10,7 +10,7 @@ import { factLineMeta, parseMemoryFile } from "../format.ts";
 import { slugOf } from "../paths.ts";
 import { isFactStale } from "../staleness.ts";
 import { isLiveAt, isoDay } from "../temporal.ts";
-import { leadTime } from "./dates.ts";
+import { leadTime } from "./log-time.ts";
 import { numberedFact, readSource, type CodeBlock, type SourceNotes, type Tail } from "./source.ts";
 import { looksLikeInjection } from "./untrusted.ts";
 import { namePhrase, type NamePhrase } from "./words.ts";

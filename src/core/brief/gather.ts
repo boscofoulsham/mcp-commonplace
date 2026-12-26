@@ -6,7 +6,7 @@ import { entryKind } from "../paths.ts";
 import type { Embedder, RetrievalDeps, RetrievalDoc, Snapshot } from "../types.ts";
 import { phraseOf, searchMemory } from "../retrieval/index.ts";
 import { documentsToRead } from "./documents.ts";
-import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex, type LogLine } from "./lines.ts";
+import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex } from "./lines.ts";
 import { haystack, isAgentRule, isRule, namedIn, namePhrase, properNameIn, taskQueries, UNSPACED, type NameHaystack, type TaskQuery } from "./words.ts";
 import type { BriefRequest, ToRead } from "./types.ts";
 
@@ -32,7 +32,7 @@ export interface Gathered {
   files: { file: FileInfo; fit: number }[];
   /** Whether the guidance in this file is for this task: outside any project, or in one the task is about. */
   applies: (path: string) => boolean;
-  /** Lines of the logs this task is about, newest first. */
+  /** Lines of the log that the task, also, repo or project names, newest first. Empty when they name none. */
   latest: RetrievalDoc[];
   /** Saved documents and stored files that match, best first. */
   toRead: ToRead[];
@@ -75,8 +75,6 @@ const SEARCH_DEPTH = 100;
 const HOP_FROM = 25;
 const HOP_FILES = 4;
 const HOP_LINES = 3;
-/** A project counts as named by the task from this name match on. */
-const NAMED = 0.5;
 /** A preference that matches the task this well, and names a memory file, brings in that file's best lines. */
 const POINTER_MATCH = 0.2;
 const POINTER_LINES = 4;
@@ -238,6 +236,11 @@ function addMentions(task: NameHaystack, index: LineIndex, match: Map<RetrievalD
   }
 }
 
+/** The files that hold a project's name and aliases. */
+function speaksForProject(path: string): boolean {
+  return /^projects\/[^/]+\/(?:profile|index|overview)\.md$/.test(path);
+}
+
 /** The project the caller means: exactly its folder, name or alias, or the one whose name is part of what was given. */
 function findProject(index: LineIndex, given: string): { path: string | null; note?: string } {
   const names = new Map<string, string[]>();
@@ -246,7 +249,7 @@ function findProject(index: LineIndex, given: string): { path: string | null; no
     if (!p) continue;
     const own = names.get(p) ?? [p.split("/")[1]!];
     // Only these files speak for the project. projects/harbour/areas/website.md does not make it "website".
-    if (/^projects\/[^/]+\/(?:profile|index|overview)\.md$/.test(f.path)) own.push(f.doc.fileName, ...f.doc.aliases);
+    if (speaksForProject(f.path)) own.push(f.doc.fileName, ...f.doc.aliases);
     names.set(p, own);
   }
   const wanted = phraseOf(given);
@@ -432,13 +435,18 @@ export async function gather(
       .forEach(({ d, v }) => offer(d, "fact", v, `about ${name}, named in a fact above`));
   }
 
-  // The logs among the best files, else those of the project the task names. Where things stand is in their last lines.
-  const inNamed = (path: string): boolean => about.has(projectOf(path)) && (projects.get(projectOf(path) ?? "") ?? 0) >= NAMED;
-  const logsOf = (of: (path: string) => boolean): LogLine[] => fits.filter(({ file }) => of(file.path)).flatMap(({ file }) => file.log() ?? []);
-  const best = logsOf((path) => main.has(path));
-  const logs = best.length > 0 ? best : logsOf(inNamed);
-  // The sort is stable, so lines of one file keep their order.
-  const latest = [...logs].sort((a, b) => (a.when === b.when ? 0 : a.when > b.when ? -1 : 1)).map((l) => l.doc);
+  // Where things stand is in the last lines of a log. Whose log it is must be said, by its name or by that of its
+  // project: a log that only shares words with the task ("dinner on Saturday") is a file like any other.
+  const saidProjects = new Set<string>(project ? [project] : []);
+  for (const { path } of index.files.values()) {
+    const p = projectOf(path);
+    const slug = p && namePhrase(p.split("/")[1]!.replace(/[-_]+/g, " "));
+    if (slug && (namedIn(inTask, slug) || namedIn(inAlso, slug))) saidProjects.add(p);
+  }
+  for (const [file, hit] of nameHit) if (hit > 0 && speaksForProject(file.path)) saidProjects.add(projectOf(file.path)!);
+  const byName = fits.find(({ file }) => (nameHit.get(file) ?? 0) > 0 && file.log());
+  const byProject = fits.find(({ file }) => saidProjects.has(projectOf(file.path) ?? "") && file.log());
+  const latest = ((byName ?? byProject)?.file.log() ?? []).map((l) => l.doc);
   // Every current line of these is shown or named, so none may be too weak to mention.
   for (const d of latest) offer(d, "fact", FLOOR, "in the log of this work");
 

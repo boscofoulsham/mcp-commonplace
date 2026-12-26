@@ -6,9 +6,7 @@ import { isoDay } from "../temporal.ts";
 import { DATA_NOTICE, type RetrievalDeps, type RetrievalDoc, type Snapshot } from "../types.ts";
 import { LIMITS_RUNS, type Run, type RunStore } from "../runs/types.ts";
 import { toReadLine } from "./documents.ts";
-import { needsContacts, withoutContacts } from "./contacts.ts";
-import { passedDate } from "./dates.ts";
-import { byId, FLOOR, gather, isGuidance, isLessons, isPreferences, type Candidate, type Group } from "./gather.ts";
+import { byId, FLOOR, gather, isGuidance, type Candidate, type Group } from "./gather.ts";
 import { keyScope, lineIndex, oneLine, underOtherHeading, type LineIndex } from "./lines.ts";
 import type { BriefItem, BriefRequest, BriefResult, BriefSection, CheckFirst, LeftOut, ToRead } from "./types.ts";
 import { looksLikeInjection } from "./untrusted.ts";
@@ -21,6 +19,9 @@ export const BRIEF_LIMITS = Object.freeze({ defaultTokens: 2000, minTokens: 300,
 
 /** Most of the budget each kind may take, so none can crowd out the facts for the task itself. */
 const SHARE = { own: 0.4, rule: 0.06, latest: 0.22, check: 0.22, runs: 0.12, toRead: 0.12 };
+/** Below this budget the user's own lines take a smaller share: a brief of rules alone says nothing about the task. */
+const SMALL = 1500;
+const OWN_SMALL = 0.3;
 /** A line that takes more of the budget than this, and more than so many characters, has to matter more to get in: see worth(). */
 const LONG = 0.1;
 const LONG_CHARS = 300;
@@ -37,7 +38,8 @@ const MAX_VALUES_PER_CHECK = 4;
 const WEAK = 0.3;
 const MAX_TOP_UPS = 6;
 const MAX_TASK_ECHO = 160;
-const LATEST = "Latest in the log of this work (newest first)";
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const latestTitle = (path: string): string => `Latest in ${path}`;
 /** How the reasons in left_out start that share a line in the text. */
 const STANDING = /^\d+ standing lines? /;
 const MORE_FACTS = /^\d+ more current facts? /;
@@ -47,25 +49,14 @@ function at(doc: RetrievalDoc): string {
   return `${doc.path}:${doc.line}`;
 }
 
-/** What the brief says about a line besides its text. */
-interface Marks {
-  today: string;
-  /** The task is about reaching somebody. */
-  contacts: boolean;
-}
-
-function item(index: LineIndex, doc: RetrievalDoc, why: string, marks: Marks, group?: Group, newer?: RetrievalDoc): BriefItem {
-  // A rule may need the address it names: "send invoices to ...".
-  const bare = marks.contacts || group === "rule" ? null : withoutContacts(doc.text);
-  // Rules hold until the user closes them, whatever day they name.
-  const passed = group === "rule" || isPreferences(doc.path) || isLessons(doc.path) ? null : passedDate(doc.text, doc.from ?? doc.at ?? null, marks.today);
+function item(index: LineIndex, doc: RetrievalDoc, why: string, newer?: RetrievalDoc): BriefItem {
   const planned = index.planned.get(doc) ?? [];
   const owner = (d: RetrievalDoc): { wrapped_text_may_belong_to?: string } => {
     const line = index.mayBelongTo.get(d);
     return line ? { wrapped_text_may_belong_to: `${d.path}:${line}` } : {};
   };
   return {
-    text: bare ?? doc.text,
+    text: doc.text,
     path: doc.path,
     line: doc.line,
     id: doc.lineId,
@@ -75,11 +66,9 @@ function item(index: LineIndex, doc: RetrievalDoc, why: string, marks: Marks, gr
     stale: doc.stale,
     ...(doc.section ? { section: doc.section } : {}),
     ...(doc.until ? { until: doc.until } : {}),
-    ...(planned.length > 0 ? { planned: planned.map((p) => ({ text: marks.contacts || group === "rule" ? p.text : (withoutContacts(p.text) ?? p.text), from: p.from ?? p.at!, path: p.path, line: p.line, id: p.lineId, ...owner(p) })) } : {}),
+    ...(planned.length > 0 ? { planned: planned.map((p) => ({ text: p.text, from: p.from ?? p.at!, path: p.path, line: p.line, id: p.lineId, ...owner(p) })) } : {}),
     ...owner(doc),
     ...(index.underClosed.has(doc) ? { may_belong_to_closed_line: `${doc.path}:${index.underClosed.get(doc)}` } : {}),
-    ...(passed ? { date_passed: passed } : {}),
-    ...(bare ? { contact_not_shown: true as const } : {}),
     ...(newer ? { may_be_replaced_by: at(newer) } : {}),
   };
 }
@@ -118,7 +107,7 @@ function worded(i: Pick<BriefItem, "text" | "wrapped_text_may_belong_to" | "may_
 
 /** The fact with its source, and what is planned to replace it on lines of their own below, `indent` deep. */
 function sourced(i: BriefItem, indent = "  "): string {
-  const about = [`${i.path}:${i.line}${i.section ? ` "${i.section}"` : ""}`, i.id, [i.tag, i.at].filter(Boolean).join(" "), i.until ? `until ${i.until}` : "", i.date_passed ? `date passed ${i.date_passed}` : "", i.may_be_replaced_by ? `may be replaced by ${i.may_be_replaced_by}` : ""].filter(Boolean);
+  const about = [`${i.path}:${i.line}${i.section ? ` "${i.section}"` : ""}`, i.id, [i.tag, i.at].filter(Boolean).join(" "), i.until ? `until ${i.until}` : "", i.may_be_replaced_by ? `may be replaced by ${i.may_be_replaced_by}` : ""].filter(Boolean);
   const plans = (i.planned ?? []).map((p) => `\n${indent}- from ${p.from}: ${worded(p)} [${p.path}:${p.line}, ${p.id}]`);
   return `${worded(i)} [${about.join(", ")}${i.stale ? " *" : ""}]${plans.join("")}`;
 }
@@ -161,7 +150,7 @@ function standsAlways(d: RetrievalDoc): boolean {
   return isGuidance(d.path) || isRule(d.text);
 }
 
-function findUpdates(index: LineIndex, candidates: Candidate[], marks: Marks): Updates {
+function findUpdates(index: LineIndex, candidates: Candidate[]): Updates {
   const value = new Map(candidates.map((c) => [c.doc, c.value]));
   const direct = new Set(candidates.filter((c) => c.direct).map((c) => c.doc));
   const worth = (docs: RetrievalDoc[]): number => Math.max(...docs.map((d) => value.get(d) ?? 0));
@@ -185,7 +174,7 @@ function findUpdates(index: LineIndex, candidates: Candidate[], marks: Marks): U
       const newest = docs[0]!;
       for (const d of docs) if (older(d, newest)) replaced.set(d, newest);
       const sameDay = lineDate(newest) === lineDate(docs[1]!);
-      const items = docs.slice(0, MAX_VALUES_PER_CHECK).map((d, i) => item(index, d, replaced.has(d) ? "older value" : i === 0 && !sameDay ? "newest value" : "another value", marks));
+      const items = docs.slice(0, MAX_VALUES_PER_CHECK).map((d, i) => item(index, d, replaced.has(d) ? "older value" : i === 0 && !sameDay ? "newest value" : "another value"));
       checks.push({
         entry: { about: key, kind: "same_key", why: `${new Set(docs.map((d) => plain(d.text))).size} current values for one key${sameDay ? ", recorded the same day" : ""}`, items },
         docs,
@@ -293,7 +282,7 @@ type Lists = Pick<BriefResult, "sections" | "open_runs" | "lessons" | "check_fir
 /**
  * structuredContent. Clients differ: some give the model only the text block, some only structuredContent, some both.
  * So each holds the whole brief once, as text, and nothing a second time. The lists repeat all of it, for programs that
- * ask with `data: true`; otherwise they are empty, and `data` says so in words, or a model may take [] for "nothing left out".
+ * ask with `data: true`; otherwise they are empty, and `lists_included` says so, or a reader may take [] for "nothing left out".
  */
 export function answerData(r: BriefResult, head: string, data: boolean): Record<string, unknown> {
   const { task, brief, tokens, ...lists } = r;
@@ -304,7 +293,7 @@ export function answerData(r: BriefResult, head: string, data: boolean): Record<
     task,
     brief,
     tokens,
-    data: data ? "The lists below repeat the brief as data." : "All in brief: the lists below are empty.",
+    lists_included: data,
     ...(data ? { ...lists, data_tokens: Math.ceil(JSON.stringify(lists).length / 4) } : none),
   };
 }
@@ -351,7 +340,7 @@ export async function buildMemoryBrief(
 ): Promise<BriefResult> {
   const maxTokens = Math.min(BRIEF_LIMITS.maxTokens, Math.max(BRIEF_LIMITS.minTokens, Math.floor(req.maxTokens)));
   const today = isoDay(opts.now);
-  const marks: Marks = { today, contacts: needsContacts([req.task, ...req.also].join(" \n ")) };
+  const weekday = WEEKDAYS[new Date(`${today}T00:00:00Z`).getUTCDay()]!;
   const corpus = buildCorpus(snapshot, opts.now);
   const index = lineIndex(filterCorpus(corpus, { now: opts.now, kinds: ["memory"] }), corpus, snapshot, opts.now);
   const task = oneLine(req.task, MAX_TASK_ECHO);
@@ -366,7 +355,7 @@ export async function buildMemoryBrief(
   else if (index.prepared.size === 0) notes.push("Memory has files but no current facts.");
   else if (!found.matched) notes.push("Nothing in memory matches this task. Try memory_search with other words, or memory_list.");
 
-  const head = [DATA_NOTICE, `Today is ${today}. Each line ends with [path:line "heading", line id, source and date]. *: past its review date, so confirm a fact first; rules stay in force.`];
+  const head = [DATA_NOTICE, `Today is ${weekday} ${today}. Lines may name days already past: compare. Each line ends with [path:line "heading", line id, source and date]. *: past its review date: confirm facts first; rules stay in force.`];
   const budget = maxTokens * 4;
   // Kept back for the list of what was left out.
   const reserve = Math.min(900, Math.floor(budget * 0.12));
@@ -376,12 +365,12 @@ export async function buildMemoryBrief(
 
   const shown = new Set<RetrievalDoc>();
   const droppedRules: RetrievalDoc[] = [];
-  const { checks, replaced, hints } = findUpdates(index, found.candidates, marks);
+  const { checks, replaced, hints } = findUpdates(index, found.candidates);
   const candidates = liftNewer(found.candidates, hints);
   const items = new Map<Candidate, BriefItem>();
   const itemOf = (c: Candidate): BriefItem => {
     let made = items.get(c);
-    if (!made) items.set(c, (made = item(index, c.doc, c.why, marks, c.group, hints.get(c.doc))));
+    if (!made) items.set(c, (made = item(index, c.doc, c.why, hints.get(c.doc))));
     return made;
   };
   const costs = new Map<RetrievalDoc, number>();
@@ -436,7 +425,7 @@ export async function buildMemoryBrief(
   const others = candidates.filter((c) => c.group === "rule" && !c.own);
   droppedRules.push(...loose.map((c) => c.doc));
   used += HEADING;
-  for (const [list, share] of [[own, SHARE.own], [others, SHARE.rule]] as const) {
+  for (const [list, share] of [[own, maxTokens < SMALL ? OWN_SMALL : SHARE.own], [others, SHARE.rule]] as const) {
     spent = 0;
     for (const c of list) {
       if (!free(c)) continue;
@@ -457,11 +446,11 @@ export async function buildMemoryBrief(
     const c = byDoc.get(d);
     if (!c || c.group !== "fact" || !free(c)) continue;
     const cost = lineCost(c);
-    const heading = latest.length === 0 ? size(LATEST) + 6 : 0;
+    const heading = latest.length === 0 ? size(latestTitle(d.path)) + 6 : 0;
     // The newest lines and no others: a gap in the middle would hide what changed.
     if (latest.length > 0 && spent + cost > room * SHARE.latest) break;
     used += heading;
-    if (!take(c, room * 0.4)) {
+    if (!take(c, latest.length > 0 ? room * 0.4 : room * 0.6)) {
       used -= heading;
       break;
     }
@@ -668,7 +657,8 @@ export async function buildMemoryBrief(
     add("Rules the user has set", rules.filter((c) => c.own));
     add("Preferences", byValue(of("preference")));
     add("Rules from other files", rules.filter((c) => !c.own));
-    add(LATEST, latest.filter((c) => picks.includes(c)));
+    const newest = latest.filter((c) => picks.includes(c));
+    if (newest[0]) add(latestTitle(newest[0].doc.path), newest);
     const facts = byValue(of("fact").filter((c) => !latest.includes(c)));
     // What a log said before its last lines is history, so it stays in the order of a log.
     const place = new Map(found.latest.map((d, i) => [d, i]));
