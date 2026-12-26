@@ -58,7 +58,7 @@ describe("the newest line of a log that fits the task", () => {
         }
       }
     }
-  });
+  }, 30_000); // 36 briefs a case: about 2 s for 2,000 lines, more on a busy machine
 
   const many = Object.fromEntries(["kiln", "canoe", "roof", "fence", "piano", "cellar"].map((w) => [`areas/${w}.md`, file(w, log(w, 12))]));
 
