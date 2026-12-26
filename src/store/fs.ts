@@ -10,7 +10,8 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
-import { MemoryError, type CommitInfo, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
+import { assertDocumentChanges } from "../core/paths.ts";
+import { MemoryError, type CommitInfo, type FileChange, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
 import { gitBlobSha } from "./memory.ts";
 
@@ -31,7 +32,7 @@ export class FsStore implements MemoryStore {
     this.gitCommit = opts.gitCommit ?? false;
   }
 
-  async snapshot(opts: { includeEvals?: boolean } = {}): Promise<Snapshot> {
+  async snapshot(opts: { includeEvals?: boolean; fresh?: boolean } = {}): Promise<Snapshot> {
     const files: StoredFile[] = [];
     await this.walk(this.root, "", opts.includeEvals === true, files);
     files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -84,6 +85,54 @@ export class FsStore implements MemoryStore {
       }
       await unlink(abs);
       await this.commit("delete", path, info);
+    });
+  }
+
+  /**
+   * Applies every change, then one commit (with gitCommit), if the directory's head is still expectedHead. When a
+   * write fails part-way the files already changed are put back; only a crash can leave the directory mixed.
+   */
+  commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
+    return this.exclusive(async () => {
+      assertDocumentChanges(changes.map((c) => c.path));
+      const head = (await this.snapshot()).head;
+      if (head !== expectedHead) {
+        throw new MemoryError("VERSION_CONFLICT", "The memory directory changed since it was read", { details: { current: head } });
+      }
+      // Resolve every path before touching any file, so a bad path stops the whole commit.
+      const targets = await Promise.all(changes.map(async (c) => ({ c, abs: await this.resolveSafe(c.path) })));
+      const out: StoredFile[] = [];
+      const before: Array<{ abs: string; content: string | null }> = [];
+      try {
+        for (const { c, abs } of targets) {
+          before.push({ abs, content: await readIfFile(abs, c.path) });
+          if (c.content === null) {
+            await rm(abs, { force: true });
+            continue;
+          }
+          await this.mkdirSafe(c.path);
+          await atomicWrite(abs, c.content);
+          out.push({ path: c.path, content: c.content, version: await gitBlobSha(c.content) });
+        }
+      } catch (err) {
+        for (const { abs, content } of before.reverse()) {
+          await (content === null ? rm(abs, { force: true }) : atomicWrite(abs, content)).catch(() => undefined);
+        }
+        throw err;
+      }
+      if (this.gitCommit) {
+        const paths = changes.map((c) => c.path);
+        try {
+          await git(this.root, ["add", "--all", "--", ...paths]);
+          await git(this.root, ["commit", "--quiet", "-m", commitMessage("put", subject, info), "--", ...paths]);
+        } catch (err) {
+          const detail = err instanceof Error ? err.message.split("\n")[0] : String(err);
+          throw new MemoryError("UPSTREAM_ERROR", `The changes under ${subject} were saved but git commit failed: ${detail}`, {
+            hint: "Check that the memory directory is a git repository with user.name and user.email set.",
+          });
+        }
+      }
+      return out;
     });
   }
 

@@ -10,9 +10,11 @@ Claude on a personal account, Claude on a work account, Claude Code and Grok eac
 
 **What v2 adds:** search that finds facts phrased differently from the question, facts that know when they stopped being true, a tidy-up pass that proposes fixes as a pull request, and a benchmark that measures each step against v1. Built by Bosco Foulsham, December 2026.
 
+**Documents and files:** agents can also save long text (a Google Doc export, PDF text, a call transcript) and actual files (PDFs, images, .docx) where every other agent, on any account, can read them back. No more prep docs stranded behind a link only one account can open. See [Documents and files](#documents-and-files).
+
 ## v2 against v1, measured
 
-On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries, 474 fact lines plus one per file, written blind to the search code), 117 queries an agent would really send, split by a hash of their id into 36 dev and 81 held-out test queries; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md); `npm run bench` reproduces them. The benchmark badge is the share of 21 checks met: 13 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
+On a fictional company's memory (Snoozly Ltd: 41 files, 515 searchable entries, 474 fact lines plus one per file, written blind to the search code), 117 queries an agent would really send, split by a hash of their id into 36 dev and 81 held-out test queries; everything was tuned on dev only. Full tables, per query type, are in [bench/results/latest.md](bench/results/latest.md) (suites 1 to 4; it predates suite 5, whose numbers are in [bench/README.md](bench/README.md#suite-5-documents)); `npm run bench` reproduces them. The benchmark badge is the share of 27 checks met: 19 regression floors (a miss fails CI) and 8 targets set a step above today's numbers (a miss is reported, never hidden), so it reads below 100% until the weak spots below are fixed. No target is met yet.
 
 | Search (test split, 81 queries) | recall@5 | MRR | nDCG@10 |
 |---|---|---|---|
@@ -90,13 +92,14 @@ Memory-Tool: memory_supersede
 
 ## Try v2 in five minutes, no account and no key
 
-Node 22.18 or later. The first run downloads two models into `.cache/`: the embedding model (34 MB) and the reranker (296 MB), so allow a few minutes on a slow connection. `consolidate --dense` keeps its own copy of the embedding model in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), a second 34 MB download.
+Node 22.18 or later. `scripts/demo-docs.ts` needs no model. The first benchmark run downloads two models into `.cache/`: the embedding model (34 MB) and the reranker (296 MB), so allow a few minutes on a slow connection. `consolidate --dense` keeps its own copy of the embedding model in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), a second 34 MB download.
 
 ```sh
 git clone https://github.com/boscofoulsham/mcp-commonplace
 cd mcp-commonplace
 npm ci
-npm run bench               # all four suites; rewrites bench/results/latest.md and latest.json (both tracked)
+node scripts/demo-docs.ts   # documents and files, with in-memory stand-ins for GitHub and R2 (no download)
+npm run bench               # all five suites (downloads the models); rewrites bench/results/latest.md and latest.json (both tracked)
 node scripts/demo.ts        # the transcript above
 node src/cli/main.ts consolidate --dir bench/corpus --dense   # the tidy-up report, as a dry run
 ```
@@ -138,9 +141,14 @@ flowchart LR
   VEC[("Vectorize<br/>rebuildable cache<br/>(optional)")]
   MCP -.-> AI
   MCP -.-> VEC
+  R2[("R2 bucket<br/>file bytes<br/>(optional)")]
+  FR["/files/<br/>signed URLs"]
+  MCP -.-> R2
+  FR -.-> R2
+  SH["Agent shell<br/>(curl)"] -.->|"PUT / GET"| FR
 ```
 
-Clients speak OAuth 2.1 with PKCE to the Worker, which is its own authorisation server. GitHub OAuth is used only to learn who you are, once per sign-in. Memory stays in Git: KV holds hashed tokens, grants and registered clients. Hybrid search is optional and needs three more bindings (Workers AI, a Vectorize index and a second KV namespace for index manifests); without them the Worker serves lexical search, makes the same GitHub calls as v1 apart from one extra read before a `memory_write` overwrite, and needs no new bindings. What hybrid search sends to Cloudflare is spelled out in [SECURITY.md](SECURITY.md#v2-hybrid-search-and-consolidation).
+Clients speak OAuth 2.1 with PKCE to the Worker, which is its own authorisation server. GitHub OAuth is used only to learn who you are, once per sign-in. Memory stays in Git: KV holds hashed tokens, grants and registered clients. Hybrid search is optional and needs three more bindings (Workers AI, a Vectorize index and a second KV namespace for index manifests); without them the Worker serves lexical search, makes the same GitHub calls as v1 apart from one extra read before a `memory_write` overwrite, and needs no new bindings. What hybrid search sends to Cloudflare is spelled out in [SECURITY.md](SECURITY.md#v2-hybrid-search-and-consolidation). Stored files are optional too: an R2 bucket holds the bytes, Git holds their metadata, and the bytes travel over short-lived signed URLs rather than through tool calls ([docs/architecture.md](docs/architecture.md)).
 
 ## How v2 search works
 
@@ -163,9 +171,9 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 
 | Tool | Purpose |
 |---|---|
-| `memory_list` | List files with name, description, version, updated date and line count; filter by prefix or `stale_only` |
+| `memory_list` | List files with name, description, version, updated date and line count; filter by prefix, `type` or `stale_only`. Documents and stored files are listed with their own `type` |
 | `memory_read` | Read a file with line numbers, frontmatter and version; paginated. v2: line ids and temporal metadata per fact, `as_of` marks lines that were not current on a date |
-| `memory_search` | Ranked lines across all files with path, line, line id and version. v2: hybrid or lexical `mode`, `as_of` for what was true on a date, `include_history` for replaced lines, per-channel ranks in `structuredContent` |
+| `memory_search` | Ranked lines across all files, saved documents and stored files' extracted text (at most 3 hits from any one document or file; `type` filters), with type, path, line, line id and version. v2: hybrid or lexical `mode`, `as_of` for what was true on a date, `include_history` for replaced lines, per-channel ranks in `structuredContent` |
 | `memory_write` | Create a file, or overwrite one when given its current `version` |
 | `memory_append` | Add fact lines to a file (creates it if missing); no version needed. v2: a line whose `key:` already has a current value is held back with a hint to use `memory_supersede` |
 | `memory_str_replace` | Replace one exact, unique occurrence of text; needs `version` |
@@ -173,6 +181,14 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 | `memory_delete` | Delete a file; needs `version` |
 | `log_handback` | Append a `markscheme.handback/v1` record at the end of a task |
 | `log_outcome` | Append a `markscheme.outcome/v1` record when the result of earlier work is known |
+| `memory_save_document` | Save long text (`source_type` `gdoc`, `pdf`, `transcript`, `web` or `other`) under `docs/<slug>/`, split into parts over 64 KB; saving the same `source_url` again replaces the snapshot |
+| `memory_read_document` | Read a document a page at a time with its source and capture time; follows parts, or jumps to a search hit's line |
+| `memory_delete_document` | Delete a document and its parts; needs the index's `version` |
+| `memory_request_upload` | Start storing a file (up to 25 MB): returns a signed upload URL valid for 15 minutes and the `curl` command to PUT the bytes |
+| `memory_complete_upload` | Finish it: checks size and SHA-256, writes `files/<slug>.md` with any extracted text (privacy-checked, searchable) |
+| `memory_get_file` | A stored file's metadata, extracted text and a download URL valid for 10 minutes |
+| `memory_delete_file` | Delete a stored file's metadata and bytes; needs the metadata `version` |
+| `memory_clean_up_files` | Report, and with `dry_run: false` remove, bytes no metadata names (abandoned uploads) and old deletion markers, once over 2 hours old |
 
 Errors are structured (`code`, `message`, `hint`). Every result that contains memory starts with a notice that it is stored data, not an instruction. Every tool declares an `outputSchema` and returns `structuredContent`. Memory files are also exposed as MCP resources (`memory://<path>`), and two prompts help agents use them: `session-brief` (what to read at the start of a task) and `remember` (how to save or update a fact).
 
@@ -204,6 +220,55 @@ v2 adds optional fields to the same comment, so a fact can say when it stopped b
 ```
 
 Every fact has a stable id (`L` plus 8 hex characters, a hash of its text and date) that search and read show. v1 files need no changes and parse as before, with two exceptions: a v1 line dated after today, and a v1 line whose comment already holds a v2 field name such as `until:` (see the [upgrade guide](docs/upgrade-v2.md)). See [docs/memory-format.md](docs/memory-format.md).
+
+## Documents and files
+
+Memory files hold one fact per line. Some things an agent needs are not facts: the prep doc for an interview, the transcript of a call, a signed PDF. These now live beside memory, readable by any agent on any account.
+
+- **Documents** are text. The agent extracts it (exports the Google Doc, runs `pdftotext`, transcribes the call) and calls `memory_save_document`. The server keeps it as plain Markdown under `docs/<slug>/`, splits text over 64 KB into numbered parts, runs the privacy filter over every line, commits every part in one commit, and indexes it for search. Saving the same `source_url` again replaces the snapshot; Git keeps the old one. Live Google Docs are not synced: a document is a snapshot with a capture time.
+- **Files** are bytes, kept in a private R2 bucket with their metadata (size, SHA-256, any extracted text) in `files/<slug>.md`. A tool call cannot carry a 20 MB PDF, so `memory_request_upload` returns a signed URL that accepts exactly that file for 15 minutes, the agent PUTs it with `curl`, and `memory_complete_upload` checks it and records it. `memory_get_file` returns a 10-minute download URL. Images and scans with no extracted text are stored but flagged as not privacy-scanned, because the server cannot read them.
+- **Search stays about facts.** A transcript has hundreds of passages on the same topics as your facts, so `memory_search` returns at most 3 hits from any one document or file, and `type` narrows a search to memory, documents or files. Benchmark suite 5 measures this: with lexical search and three long documents added, fact recall@5 keeps 97% of its value (0.642 against 0.660 on the test split), 12 questions about the documents all find them, and 12 topic questions that a memory file answers find that file 0.833 of the time with the cap and 0.500 without it. With hybrid search (measured in CI), fact recall@5 does not drop (0.667 alone, 0.722 with the documents), topic questions find their file every time with the cap (0.500 without), and 10 of the 12 document questions find their document ([bench/README.md](bench/README.md#suite-5-documents)).
+
+Real output of [`node scripts/demo-docs.ts`](scripts/demo-docs.ts), which runs the tools against in-memory stand-ins for GitHub and R2 (versions and signed tokens left out):
+
+```text
+> memory_save_document {"title":"Thornley round 2 prep","description":"Prep notes for the Thornley round 2 interview","source_url":"https://docs.google.com/document/d/abc123/edit","source_type":"gdoc","text":"<84 characters>"}
+Saved docs/thornley-round-2-prep/index.md: "Thornley round 2 prep", 84 bytes in one file.
+
+> memory_save_document {"title":"Pilot call","description":"Pilot call transcript","source_url":"urn:call:pilot-2026-12-12","source_type":"transcript","text":"<370888 characters>"}
+Saved docs/pilot-call/index.md: "Pilot call", 370888 bytes in 6 parts.
+
+> memory_search {"query":"procurement sign off"}
+2 results for "procurement sign off":
+1. (document) docs/pilot-call/part-004.md:1034 …onboarding and churn in the pilot. Speaker B: turn 4199 about onboarding and churn in the pilot. Speaker A: the procurement team signs off anything over 10k. Speaker B: turn 4201 about onboarding and churn in the pilot. Speaker A: turn…
+2. (document) docs/thornley-round-2-prep/index.md:17 Ask about the procurement workflow. Bring the pricing teardown.
+
+> memory_request_upload {"filename":"Board deck.pdf","mime_type":"application/pdf","size":29,"sha256":"09b0bce6861792a6aeedd291eb35db151d2aee735a8c8e74c2499a24446db240"}
+Upload URL ready for files/board-deck.md (expires 2026-12-13T10:15:00.000Z).
+1. Upload the bytes:
+curl --fail-with-body -X PUT -H 'Content-Type: application/pdf' --data-binary @'<path to Board deck.pdf>' 'https://mcp-commonplace.example.workers.dev/files/upload/<token>'
+2. Then call memory_complete_upload with this upload_id and a description (and extracted_text if you have it):
+<upload_id>
+
+$ curl -X PUT ... (HTTP 201)
+
+> memory_complete_upload {"upload_id":"<upload_id>","description":"Board deck for the December meeting","extracted_text":"Board deck. Revenue grew in the pilot."}
+Stored Board deck.pdf (29 bytes, application/pdf) as files/board-deck.md.
+The privacy filter checked the extracted text only, not the file's bytes.
+
+> memory_list {}
+3 files:
+- docs/pilot-call/index.md | document: Pilot call | transcript | captured 2026-12-13T10:00:00.000Z | 6 parts
+  Pilot call transcript
+- docs/thornley-round-2-prep/index.md | document: Thornley round 2 prep | gdoc | captured 2026-12-13T10:00:00.000Z | one file
+  Prep notes for the Thornley round 2 interview
+- files/board-deck.md | file: Board deck.pdf | application/pdf | 29 bytes
+  Board deck for the December meeting
+```
+
+What has and has not been run: every tool is tested in Node against in-memory and fake stores. `node scripts/files-check/run.ts` also runs the `/files/` routes and the R2 adapter inside workerd with Cloudflare's local R2 simulation, checksum refusal included. Cloudflare's hosted R2 has not been tried.
+
+Formats and rules: [docs/memory-format.md](docs/memory-format.md#documents). Turning on file storage takes an R2 bucket and one secret: [docs/setup.md](docs/setup.md#13-optional-file-storage-r2).
 
 ## Quick start (about 15 minutes)
 
@@ -299,6 +364,7 @@ Each connection signs in separately and gets a label on the consent page (`claud
 - Tokens hashed in KV, props encrypted, 8-hour access tokens; the GitHub OAuth token is never stored.
 - A fine-grained storage token limited to one repo, held as a Worker secret.
 - A privacy filter on every write that refuses secrets, card numbers, bank and government ids, and personal health records. It is pattern based (regexes, checksums and word lists), so it is a safety net, not a guarantee.
+- Saved documents go through the same privacy filter, line by line. Stored files' bytes sit in a private R2 bucket reached only through upload and download URLs that are signed, short-lived, scoped to one file and re-checked against the allowlist on every use; downloads are always attachments. The server cannot scan inside images or binary files, and says so ([SECURITY.md](SECURITY.md#documents-and-stored-files)).
 - Memory is labelled as data on read and common injection markers are refused on write. Prompt injection through memory is reduced, not solved; [SECURITY.md](SECURITY.md) says what remains.
 
 ## Limits
@@ -309,6 +375,8 @@ Each connection signs in separately and gets a label on the consent page (`claud
 | KV free plan | 100,000 reads and 1,000 writes a day; a sign-in costs about 6 writes and a token refresh about 2 (estimates) |
 | Tool results | Capped here at 45,000 characters and paginated. That keeps results inline in Claude Code, which moves text over 50,000 characters to a file; claude.ai accepts about 150,000 |
 | File size | 64 KB per memory file, 2,000 characters per line |
+| Documents | 1,000,000 bytes of text each (about 16 parts of up to 64 KB), saved in one commit. CPU in Node on 13 December 2026 (median of 5 saves of a transcript, in-memory store): 28 ms to save 64 KB, 72 ms for 256 KB, 205 ms for 1 MB, and 10, 38 and 120 ms for the first search after each. All are over the free plan's 10 ms, so on the free plan large saves and the first search after them can be cut off (a cut-off save writes nothing, because it is one commit); the paid plan's limit is 30 seconds. Documents are in the GitHub snapshot that list and search fetch, so many large documents make that request bigger |
+| Stored files | 25 MB each; upload URLs last 15 minutes, download URLs 10; the extracted text kept in metadata is capped at about 60 KB |
 | GitHub API | 5,000 requests an hour per token; a write is about 2 calls, a search 1 |
 | CPU per request | Measured on Workers on 10 December 2026 with the 41-file benchmark corpus ([bench/results/workers-cpu.json](bench/results/workers-cpu.json)), median per request: cached lexical search 4.1 ms, hybrid search 5.2 ms, `memory_append` with indexing 3.6 ms, the first lexical search after a write (or on a new UTC day) 47 ms, a 61 KB `memory_write` 21 ms, a reconcile pass 25 ms; the slowest request in the cached lexical and hybrid search phases (119 and 84 ms) was the first in a fresh isolate, which builds the search index. Ordinary searches and appends measured under the free plan's 10 ms in this test, which left out OAuth, MCP framing and the GitHub fetch, so real requests cost more (the p90s of hybrid search and append, 7.2 and 7.5 ms, are already close). The first search after each write, large writes and index-filling passes measured well over 10 ms, and more so on larger repos. Cloudflare tolerates an occasional overrun but ends a Worker that keeps going over with Error 1102, so on the free plan the first search after a write can fail and index-filling passes may be cut off before hybrid search is ready; the paid plan's default limit is 30 seconds. `node scripts/cpu-search.ts` gives a local estimate in Node |
 | Hybrid search (optional) | Workers AI free allowance is 10,000 neurons a day; Vectorize free tier stores 5 million dimensions, about 13,000 lines at 384 dimensions (both checked 9 Dec 2026, see [docs/research-v2.md](docs/research-v2.md)) |
@@ -382,7 +450,7 @@ More: [docs/architecture.md](docs/architecture.md) and the full design note, [do
 npm ci
 npm run check        # typecheck, lint and tests (the first run downloads both models, about 330 MB)
 npm run build:check  # bundles the Worker without a Cloudflare account
-npm run bench        # the four benchmark suites; see bench/README.md
+npm run bench        # the five benchmark suites; see bench/README.md
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Licence: [MIT](LICENSE).

@@ -16,6 +16,9 @@
 // - v2 hybrid search: the retrieval dependencies are built per request from the optional AI and
 //   VECTORIZE bindings (undefined without them, so search stays lexical), and only after the
 //   allowlist and scope checks, so a refused request never touches Workers AI or Vectorize.
+// - File storage (optional, R2): /files/upload/<token> and /files/download/<token> are served
+//   here, before the OAuth provider, because the agent that uses them has a signed URL, not an
+//   OAuth token (src/worker/files.ts). Tools get file deps bound to the caller's GitHub id.
 import { insufficientScope, OAuthProvider, type OAuthResourceAuth } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import type { ToolContext } from "../core/types.ts";
@@ -29,6 +32,7 @@ import { loadConfig, NOT_CONFIGURED_MESSAGE, type WorkerConfig } from "./config.
 import { errorResponse } from "./consent-page.ts";
 import { isApiPath, runsApi } from "./runs-api.ts";
 import { VERSION } from "./version.ts";
+import { FILES_PREFIX, fileDepsFromEnv, fileRouteDepsFromEnv, handleFileRequest } from "./files.ts";
 
 function jsonError(status: number, error: string, message: string): Response {
   return Response.json({ error, message }, { status, headers: { "Cache-Control": "no-store" } });
@@ -83,12 +87,15 @@ export const apiHandler = {
 
     const store = storeFor(cfg);
     const retrieval = retrievalDepsFromEnv(env, store, ctx);
+    const { files, problem: filesProblem } = fileDepsFromEnv(env, cfg.resource, props.githubId);
     const toolContext: ToolContext = {
       store,
       actor: { client: props.client, user: props.login, userId: Number(props.githubId) },
       now: () => new Date(),
       ...(retrieval ? { retrieval } : {}),
       ...(env.RUNS_DB ? { runs: new D1RunStore(env.RUNS_DB) } : {}),
+      ...(files ? { files } : {}),
+      ...(filesProblem ? { filesProblem } : {}),
     };
     const host = new URL(cfg.resource).hostname;
     const handler = createMcpHandler(() => buildServer(() => toolContext, { version: VERSION }), {
@@ -146,6 +153,11 @@ export default {
       return url.pathname === "/mcp" || url.pathname.startsWith("/mcp/") || isApiPath(url.pathname)
         ? jsonError(500, "server_not_configured", NOT_CONFIGURED_MESSAGE)
         : errorResponse(NOT_CONFIGURED_MESSAGE, 500);
+    }
+    if (new URL(request.url).pathname.startsWith(FILES_PREFIX)) {
+      const routes = fileRouteDepsFromEnv(env, result.config.allowedGithubIds);
+      if (!routes) return jsonError(404, "not_found", "File storage is not set up on this server.");
+      return handleFileRequest(request, routes);
     }
     let instance: OAuthProvider<Env>;
     try {

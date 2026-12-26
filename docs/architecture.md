@@ -26,6 +26,30 @@ sequenceDiagram
   W-->>C: tool result
 ```
 
+Stored files add two routes outside `/mcp`, for the agent's shell rather than its MCP client:
+
+```mermaid
+sequenceDiagram
+  participant A as Agent (MCP client)
+  participant SH as Agent's shell (curl)
+  participant W as Worker
+  participant R as R2 bucket
+  participant S as GitHub API
+  A->>W: memory_request_upload (name, type, size, SHA-256)
+  W-->>A: signed upload URL (15 min, one key, bound to the caller's GitHub id)
+  SH->>W: PUT /files/upload/<token> (bytes)
+  Note over W: verify signature, expiry, allowlist, type, exact size, SHA-256; refuse a used or deleted key
+  W->>R: put (R2 checks the SHA-256)
+  A->>W: memory_complete_upload (upload_id, description, extracted text)
+  W->>R: head (size, checksum)
+  W->>S: commit files/<slug>.md
+  A->>W: memory_get_file
+  W-->>A: signed download URL (10 min)
+  SH->>W: GET /files/download/<token>
+  W->>R: get
+  W-->>SH: bytes, as an attachment
+```
+
 ## Components
 
 | Component | Role |
@@ -33,12 +57,13 @@ sequenceDiagram
 | `src/worker/index.ts` | Entry point. `OAuthProvider` serves discovery, registration, token and `/mcp` routes; config is validated first and a misconfigured Worker answers with a clear 500 |
 | `src/worker/auth.ts`, `consent-page.ts` | Default handler: landing page, consent, GitHub sign-in, the allowlist gate |
 | `src/worker/config.ts`, `allowlist.ts` | Parse and validate vars and secrets; allowlist and redirect host checks. Pure, tested in plain Node |
+| `src/worker/files.ts` | File storage over HTTP: `PUT /files/upload/<token>` and `GET /files/download/<token>`, served before the OAuth provider, and the file tool dependencies built from the `FILES` binding and `FILE_URL_SECRET` |
 | `src/worker/retrieval.ts` | v2: builds the optional hybrid-search dependencies (Workers AI, Vectorize) from the bindings, and the self-filling index; absent bindings mean lexical search |
 | `src/mcp/` | Registers the tools (with output schemas), the `memory://` resources and the two prompts on an `McpServer` (MCP SDK v2); serves 2025-era and 2026-07-28 clients |
-| `src/core/` | Path rules, file format and line ids, temporal rules, v1 search (kept as the benchmark baseline), the v2 retrieval engine (`retrieval/`), consolidation (`consolidate/`), staleness, privacy filter, tool handlers. No Workers or Node imports |
-| `src/store/` | `MemoryStore` implementations: GitHub (REST and one GraphQL snapshot), plus an in-memory and a filesystem store for tests and the CLI. `index/`: embedders, vector indexes and incremental index sync |
+| `src/core/` | Path rules, file format and line ids, temporal rules, v1 search (kept as the benchmark baseline), the v2 retrieval engine (`retrieval/`), consolidation (`consolidate/`), staleness, privacy filter, tool handlers (`tools.ts` for memory files, `doc-tools.ts` and `documents.ts` for saved documents, `file-tools.ts` and `files.ts` for stored files and their signed URLs, `tool-kit.ts` for what they share). No Workers or Node imports |
+| `src/store/` | `MemoryStore` implementations: GitHub (REST and one GraphQL snapshot), plus an in-memory and a filesystem store for tests and the CLI. `BlobStore` implementations for file bytes: R2 (`r2.ts`) and an in-memory fake (`blobs-memory.ts`). `index/`: embedders, vector indexes and incremental index sync |
 | `src/cli/` | `import`, `brief`, `stdio`, `reindex` and `consolidate` commands |
-| `bench/` | The benchmark: fictional corpus, gold labels, four suites, the markscheme suite |
+| `bench/` | The benchmark: fictional corpus, gold labels, five suites, the markscheme suite |
 
 Each MCP request builds its own `McpServer` and tool context from that request's token props, so nothing about one user or client can leak into another request. Only the GitHub store and its 30-second snapshot are reused across requests; they hold the storage token and no per-user state.
 
@@ -47,11 +72,13 @@ Each MCP request builds its own `McpServer` and tool context from that request's
 - GitHub is the only store for memory. Reads use the Contents API; the whole-tree snapshot used by list, search and the brief is one GraphQL request, so cost does not grow with file count (the free plan allows 50 subrequests per invocation).
 - The snapshot is cached in the isolate for 30 seconds and dropped after any write.
 - Writes are one commit each, with `Memory-Client`, `Memory-User` and `Memory-Tool` trailers. Optionally set `COMMIT_AUTHOR_NAME` and `COMMIT_AUTHOR_EMAIL`.
+- Saved documents are Markdown in the same repo (`docs/<slug>/`), so they are read, searched, versioned and reverted like memory files. A document over 64 KB is several files, and a save writes them all in one commit with GitHub's GraphQL `createCommitOnBranch`, which applies only if the branch still points at the commit the server read: one request, all or nothing. That mutation takes no author, so these commits are authored by the storage token's owner and `COMMIT_AUTHOR_NAME`/`COMMIT_AUTHOR_EMAIL` do not apply; the `Memory-*` trailers are in the message as usual ([memory-format.md](memory-format.md#documents)).
+- File bytes are in R2 when the optional `FILES` bucket is bound; Git holds only `files/<slug>.md` (size, SHA-256, R2 key, extracted text). Git history keeps old metadata but not old bytes: deleting a stored file deletes its bytes for good.
 - KV holds OAuth state (registered clients, grants and hashed tokens, with props encrypted by the library) and, only when hybrid search is on, small index manifests (`idx:<path>`, `retrieval:head`) that hold vector ids and hashes, never memory text. It must be bound as `OAUTH_KV`.
 
 ## Configuration
 
-Vars (in `wrangler.toml`): `MCP_RESOURCE`, `ALLOWED_GITHUB_IDS`, `ALLOWED_REDIRECT_HOSTS`, `MEMORY_REPO`, `MEMORY_BRANCH`, `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL`. Secrets (via `wrangler secret put`): `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`. Any value still containing `<` or `>` is treated as a placeholder and stops the Worker serving.
+Vars (in `wrangler.toml`): `MCP_RESOURCE`, `ALLOWED_GITHUB_IDS`, `ALLOWED_REDIRECT_HOSTS`, `MEMORY_REPO`, `MEMORY_BRANCH`, `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL`. Secrets (via `wrangler secret put`): `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MEMORY_GITHUB_TOKEN`, and `FILE_URL_SECRET` only with file storage. Optional bindings: `AI`, `VECTORIZE` and `INDEX_KV` for hybrid search; `FILES` (R2) for stored files. Any value still containing `<` or `>` is treated as a placeholder and stops the Worker serving.
 
 ## Token lifetimes
 
@@ -63,6 +90,8 @@ Access tokens last 8 hours and refresh tokens 30 days. The allowlist is re-check
 - **Own authorisation server.** GitHub OAuth apps lack discovery and dynamic registration, which MCP clients expect. The Worker is the authorisation server and GitHub is only the identity provider.
 - **Library consent helpers.** `workers-oauth-provider` 1.4.0 ships helpers that bind consent and upstream state to the browser and keep the request in server-side storage. Cloudflare's own demo still hand-rolls this, so we use the library.
 - **No client identity documents.** CIMD is off; clients register dynamically. The redirect host allowlist, not the client's claimed identity, is what stops codes reaching a stranger.
+- **Documents need tool calls only; file bytes need an HTTP client.** Everything about a document works from any MCP client, and a text too long for one call is saved in pieces (`append_to_version`). Uploading bytes needs something that can hash a file and send a PUT, and there is deliberately no base64 tool for clients that cannot: a model would have to write out every byte, and one wrong character corrupts the file. [clients.md](clients.md#documents-and-files) lists what each kind of client can do.
+- **Signed URLs for bytes.** A tool call is the wrong pipe for a 20 MB PDF, and an agent's shell has no OAuth token. So the tools hand out short-lived URLs signed with HMAC-SHA256 over their claims (operation, one storage key, size, type, SHA-256, expiry, GitHub id), and the Worker checks them, plus the allowlist, on every use. R2 presigned S3 URLs were the alternative; they would need separate R2 API credentials and could not re-check the allowlist.
 - **Tool result sizes.** Results are capped at 45,000 characters and paginated, so they stay inline in Claude Code (which moves text over 50,000 characters to a file) and well below claude.ai's roughly 150,000-character limit.
 
 ## Modes

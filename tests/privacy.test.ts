@@ -547,3 +547,16 @@ describe("performance", () => {
     });
   }
 });
+
+describe("long hostile lines", () => {
+  // Before the span cap these took 2 to 10 seconds each on a 1 MB line; the limit here leaves room for a slow machine.
+  it("stays fast when one line holds thousands of findings", () => {
+    const fill = (s: string): string => s.repeat(Math.floor(1_000_000 / s.length));
+    for (const text of [fill("token: "), fill(["sort code", "12-34-56", "12345678 "].join(" ")), fill(`GB82${"WEST"}12345698765432 `)]) {
+      const start = process.cpuUsage();
+      expect(scanPrivacy(text, { path: "docs/a/index.md" }).length).toBeGreaterThan(0);
+      const used = process.cpuUsage(start);
+      expect((used.user + used.system) / 1000).toBeLessThan(1500);
+    }
+  });
+});

@@ -69,6 +69,22 @@ node src/cli/main.ts brief --dir ../memory --max-chars 1500 --copy   # --copy us
 
 Tags, metadata comments and wikilinks are stripped, and lines with contact details are left out unless you add `--include-contact`. The brief is a snapshot; regenerate it when your memory changes.
 
+## Documents and files
+
+What a client can do depends on whether its agent can run a command, not on which app it is.
+
+| | Agent with a shell (Claude Code, Codex) | Chat app in a browser, no shell (ChatGPT, Gemini, Claude without code execution) |
+|---|---|---|
+| Save, append to, read, search, list and delete documents | Yes | Yes, all of it |
+| Save a document too long for one call | Yes, in pieces | Yes, in pieces |
+| List and search stored files, read their extracted text and description | Yes | Yes |
+| Download a stored file | Yes, with the `curl` command | The agent cannot fetch it; it gives you a link, valid for 10 minutes, that downloads in your browser |
+| See inside a stored image or a scan with no extracted text | After downloading it | No |
+| Upload a file's bytes | Yes | **No.** It can save the text it can read from the file as a document, and should say the file itself was not stored |
+| Delete a stored file, clean up storage | Yes | Yes |
+
+An agent whose shell is cut off from the network, or allowed only listed hosts, is in the second column until `<worker host>` is allowed. Stdio mode has documents but no file storage: the file tools answer `NOT_CONFIGURED`. This table follows from how the tools work; it has not been tried in the ChatGPT or Gemini apps.
+
 ## Local stdio mode for Claude Code
 
 Runs the same tools in a local process against the same GitHub repo. It needs the storage token on your machine, so prefer the remote connector unless you specifically want a local process.

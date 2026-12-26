@@ -30,6 +30,12 @@ const notice = z.string().min(1);
 const channelScore = z.looseObject({ rank: lineNumber, score: z.number() });
 
 const fileEntry = z.looseObject({
+  /**
+   * "memory" for fact files; "document" and "file" entries carry their own fields too (title, source_url, mime_type...).
+   * They also fill the memory-file fields (facts 0, aliases [], stale false) so every entry has the same core shape and
+   * older clients that read only those fields keep working.
+   */
+  type: z.enum(["memory", "document", "file"]),
   path: z.string(),
   name: z.string(),
   description: z.string(),
@@ -63,6 +69,9 @@ const readFact = z.looseObject({
 });
 
 const searchResult = z.looseObject({
+  type: z.enum(["memory", "document", "file"]),
+  /** For a hit in a document part: the document's index.md. */
+  document: z.string().optional(),
   path: z.string(),
   line: lineNumber,
   text: z.string(),
@@ -92,6 +101,37 @@ const evalLogResult = {
   path: z.string(),
   version: z.string(),
   record: z.looseObject({}),
+};
+
+const documentMeta = {
+  path: z.string(),
+  slug: z.string(),
+  project: z.string().optional(),
+  version: z.string(),
+  title: z.string(),
+  description: z.string(),
+  source_url: z.string(),
+  source_type: z.string(),
+  captured_at: z.string(),
+  parts: count,
+  bytes: count,
+  sha256: z.string(),
+};
+
+const storedFileMeta = {
+  path: z.string(),
+  slug: z.string(),
+  project: z.string().optional(),
+  version: z.string(),
+  title: z.string(),
+  description: z.string(),
+  filename: z.string(),
+  mime_type: z.string(),
+  size: count,
+  sha256: z.string(),
+  source: z.string().optional(),
+  captured_at: z.string(),
+  privacy_scan: z.enum(["extracted_text", "none"]),
 };
 
 export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
@@ -155,6 +195,70 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   memory_delete: z.looseObject({
     path: z.string(),
     deleted: z.literal(true),
+  }),
+  memory_save_document: z.looseObject({
+    ...documentMeta,
+    replaced: z.boolean(),
+    unchanged: z.boolean(),
+    appended: z.literal(true).optional(),
+    previous_captured_at: z.string().optional(),
+    cleanup_failed: z.array(z.string()).optional(),
+  }),
+  memory_read_document: z.looseObject({
+    notice,
+    ...documentMeta,
+    part: lineNumber,
+    offset: count,
+    end: count,
+    part_chars: count,
+    content: z.string(),
+    next: z.looseObject({ part: lineNumber, offset: count, join: z.enum(["", "\n"]) }).optional(),
+  }),
+  memory_delete_document: z.looseObject({
+    path: z.string(),
+    deleted: z.literal(true),
+    parts_deleted: count,
+  }),
+  memory_request_upload: z.looseObject({
+    path: z.string(),
+    slug: z.string(),
+    upload_id: z.string(),
+    upload_url: z.string(),
+    method: z.literal("PUT"),
+    headers: z.record(z.string(), z.string()),
+    expires_at: z.string(),
+    max_bytes: count,
+    curl: z.string(),
+  }),
+  memory_complete_upload: z.looseObject({
+    ...storedFileMeta,
+    already_completed: z.boolean().optional(),
+    privacy_note: z.string().optional(),
+  }),
+  memory_get_file: z.looseObject({
+    notice,
+    ...storedFileMeta,
+    download_url: z.string(),
+    expires_at: z.string(),
+    curl: z.string(),
+    privacy_note: z.string(),
+    extracted_text: z.string(),
+    extracted_text_truncated: z.boolean(),
+    next_offset: count.optional(),
+  }),
+  memory_delete_file: z.looseObject({
+    path: z.string(),
+    deleted: z.literal(true),
+    bytes_deleted: z.boolean(),
+    key: z.string().optional(),
+  }),
+  memory_clean_up_files: z.looseObject({
+    dry_run: z.boolean(),
+    orphans: z.array(z.string()),
+    orphan_bytes: count,
+    markers: count,
+    more: z.boolean(),
+    cursor: z.string().optional(),
   }),
   log_handback: z.looseObject(evalLogResult),
   log_outcome: z.looseObject({ ...evalLogResult, handback_id: z.string() }),

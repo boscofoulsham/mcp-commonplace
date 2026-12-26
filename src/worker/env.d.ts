@@ -41,8 +41,15 @@ declare global {
       RUNS_DB?: D1Database;
       /** Comma-separated https origins that may read /api/* from a browser; default none. */
       DASHBOARD_ORIGINS?: string;
+      /**
+       * Optional file storage: the R2 bucket that holds stored files' bytes (docs/setup.md, "File storage").
+       * Without it, or without FILE_URL_SECRET, the file tools answer NOT_CONFIGURED.
+       */
+      FILES?: R2Bucket;
 
       // secrets
+      /** HMAC key (at least 32 characters) for signed upload and download URLs. Only needed with FILES. */
+      FILE_URL_SECRET?: string;
       GITHUB_CLIENT_ID: string;
       GITHUB_CLIENT_SECRET: string;
       /** Fine-grained token scoped to the memory repo (Contents read/write, Metadata read). */

@@ -33,9 +33,10 @@ async function withEvents(ctx: ToolContext, id: string): Promise<{ run: Run; eve
 describe("run tool definitions", () => {
   it("are listed after the memory tools, so the existing order does not change", () => {
     expect(RUN_TOOLS.map((t) => t.name)).toEqual(["run_start", "run_update", "run_finish", "run_list"]);
-    expect(TOOLS.slice(-4)).toEqual(RUN_TOOLS);
+    const first = TOOLS.findIndex((t) => t.name === "run_start");
+    expect(TOOLS.slice(first, first + 4)).toEqual(RUN_TOOLS);
     expect(TOOLS[0]!.name).toBe("memory_list");
-    expect(TOOLS.at(-5)!.name).toBe("log_outcome");
+    expect(TOOLS[first - 1]!.name).toBe("log_outcome");
   });
 });
 

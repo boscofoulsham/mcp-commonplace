@@ -24,6 +24,8 @@ While working:
 - To fix wording or other existing text, read the file first and pass its version to memory_str_replace or memory_write. On VERSION_CONFLICT, read again and retry.
 - Do not log passing chatter or one-off task details.
 
+Documents and files: never leave a document only as a link other accounts cannot open. Save its text with memory_save_document (you extract it: export the Google Doc, run pdftotext, transcribe the call), and read it back with memory_read_document. For binary files (PDFs, images, .docx), memory_request_upload gives a signed URL to PUT the bytes with curl, then memory_complete_upload records it; memory_get_file gives a download URL. No shell? Documents still work in full: save a text too long for one call in pieces with append_to_version. You cannot upload a file's bytes, but you can read its extracted text and give the person its download link. Pass extracted text where you can: it is privacy-checked and searchable.
+
 At the end of a task, call log_handback with what you did, the claims you made, the tests you ran and the files you changed. Be accurate: handbacks are scored later against real outcomes.
 
 memory_search returns facts current today, and memory_read marks lines that are not. For "what was true on" questions, pass as_of (YYYY-MM-DD) to memory_search or memory_read; include_history=true shows superseded facts too.

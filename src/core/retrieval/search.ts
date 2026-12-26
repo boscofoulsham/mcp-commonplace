@@ -2,10 +2,11 @@
 //   corpus -> prefix and temporal filter -> lexical and dense channels -> RRF -> optional rerank
 //   -> ranking features -> limit.
 // Optional parts degrade to lexical search with a plain-English reason; they never throw.
-import { LIMITS, type ChannelName, type RetrievalDeps, type RetrievalQuery, type ScoredDoc, type Snapshot } from "../types.ts";
+import { parseDocumentPath, parseFileMetaPath } from "../paths.ts";
+import { LIMITS, type ChannelName, type RetrievalDoc, type RetrievalDeps, type RetrievalQuery, type ScoredDoc, type Snapshot } from "../types.ts";
 import { Bm25Retriever, type Bm25Options } from "./bm25.ts";
 import { buildCorpus, compareDocs, passageText } from "./corpus.ts";
-import { DenseRetriever } from "./dense.ts";
+import { DENSE_FETCH_CAP, DenseRetriever } from "./dense.ts";
 import { applyRankingFeatures, type RankingConfig } from "./features.ts";
 import { filterCorpus } from "./filter.ts";
 import { HYBRID_WEIGHTS, rrf, RRF_K, type ChannelList, type ChannelWeights } from "./fusion.ts";
@@ -35,6 +36,29 @@ export interface SearchMemoryOptions {
   /** Tuning hooks for the benchmark's dev split; production uses the defaults. */
   ranking?: RankingConfig;
   bm25?: Omit<Bm25Options, "minRelativeScore">;
+  /**
+   * Most results from any one saved document or stored file (default: no cap). memory_search sets it so one long
+   * transcript, which is hundreds of passages on the same topic, cannot push every memory fact out of the results.
+   * Memory files are never capped.
+   */
+  maxPerEntry?: number;
+}
+
+/** The document or stored file a doc belongs to, for maxPerEntry; undefined for memory files. */
+function entryOf(path: string): string | undefined {
+  return parseDocumentPath(path)?.dir ?? parseFileMetaPath(path)?.path;
+}
+
+/** Drops items past `cap` per document or file, keeping order. Memory files are never capped. */
+export function capItems<T extends { doc: RetrievalDoc }>(items: T[], cap: number): T[] {
+  const seen = new Map<string, number>();
+  return items.filter((r) => {
+    const entry = entryOf(r.doc.path);
+    if (entry === undefined) return true;
+    const n = (seen.get(entry) ?? 0) + 1;
+    seen.set(entry, n);
+    return n <= cap;
+  });
 }
 
 export const DEFAULT_CANDIDATE_K = 50;
@@ -76,8 +100,9 @@ export async function searchMemory(
 
   const corpus = filterCorpus(buildCorpus(snapshot, query.now), query);
   const limit = clampLimit(query.limit);
+  const cap = opts.maxPerEntry;
   const done = (results: ScoredDoc[], channels: ChannelName[]): SearchOutcome => ({
-    results,
+    results: (cap !== undefined && cap > 0 ? capItems(results, cap) : results).slice(0, limit),
     mode,
     channels,
     ...(reasons.length > 0 ? { degraded: reasons.join(" ") } : {}),
@@ -85,12 +110,18 @@ export async function searchMemory(
   if (query.text.trim().length === 0 || corpus.length === 0) return done([], []);
 
   const candidateK = Math.max(opts.candidateK ?? DEFAULT_CANDIDATE_K, limit);
+  // With a per-entry cap, each channel's candidates are capped too, before they are cut to candidateK: otherwise
+  // one long transcript fills every candidate slot and a fact never reaches fusion. The lexical channel scores
+  // the whole corpus anyway, so it is asked for every match; dense is bounded by its own fetch cap.
+  const capped = (items: { doc: RetrievalDoc; score: number }[]): { doc: RetrievalDoc; score: number }[] =>
+    cap !== undefined && cap > 0 ? capItems(items, cap).slice(0, candidateK) : items;
+  const fetchK = cap !== undefined && cap > 0 ? corpus.length : candidateK;
   const lists: ChannelList[] = [];
 
   if (mode !== "lexical" && embedder && vectorIndex) {
     try {
       const dense = new DenseRetriever(embedder, vectorIndex, query.prefix ? { pathPrefix: query.prefix } : {});
-      lists.push({ name: "dense", items: await dense.retrieve(query.text, corpus, candidateK) });
+      lists.push({ name: "dense", items: capped(await dense.retrieve(query.text, corpus, Math.min(fetchK, DENSE_FETCH_CAP))) });
     } catch {
       reasons.push(DENSE_FAILED);
       mode = "lexical";
@@ -106,7 +137,7 @@ export async function searchMemory(
     // BM25's own 0.3 floor left recall@5 at 0.583 (MRR 0.538 to 0.546, nDCG@10 0.570 to 0.583, under one
     // query's worth) and a 0.5 floor lost a query (recall@5 0.556). Within noise, so no change.
     const lexical = new Bm25Retriever({ ...opts.bm25, minRelativeScore: lists.length === 0 ? undefined : 0 });
-    lists.unshift({ name: "lexical", items: lexical.search(query.text, corpus, candidateK) });
+    lists.unshift({ name: "lexical", items: capped(lexical.search(query.text, corpus, fetchK)) });
   }
 
   let results = rrf(lists, opts.rrfK ?? RRF_K, opts.weights ?? HYBRID_WEIGHTS);
@@ -123,7 +154,7 @@ export async function searchMemory(
   }
 
   results = applyRankingFeatures(results, { now: query.now, ...(query.asOf ? { asOf: query.asOf } : {}), ...(opts.ranking ? { ranking: opts.ranking } : {}) });
-  return done(results.slice(0, limit), channels);
+  return done(results, channels);
 }
 
 function clampLimit(limit: number): number {

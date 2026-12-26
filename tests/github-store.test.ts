@@ -515,8 +515,8 @@ describe("GitHubStore.snapshot", () => {
     expect(snoozly.version).toBe(await gitBlobSha(UNICODE));
   });
 
-  it("nests the query deep enough for four-segment paths", () => {
-    expect(SNAPSHOT_QUERY.match(/\.\.\. on Tree/g)).toHaveLength(4);
+  it("nests the query deep enough for five-segment paths (project document parts)", () => {
+    expect(SNAPSHOT_QUERY.match(/\.\.\. on Tree/g)).toHaveLength(5);
   });
 
   it("includes evals only when asked, cached separately", async () => {
@@ -552,6 +552,17 @@ describe("GitHubStore.snapshot", () => {
     advance(1);
     await store.snapshot();
     expect(fake.requests.filter((r) => r.url.endsWith("/graphql"))).toHaveLength(4);
+  });
+
+  it("reads again when a fresh snapshot is asked for, and caches that one", async () => {
+    const fake = await seeded();
+    const { store } = makeStore(fake, { cacheTtlMs: 30_000 });
+    await store.snapshot();
+    // Another isolate writes: this store's cache does not know.
+    await makeStore(fake).store.put("topics/new.md", "- [stated] new\n", null, info);
+    expect((await store.snapshot()).files.map((f) => f.path)).not.toContain("topics/new.md");
+    expect((await store.snapshot({ fresh: true })).files.map((f) => f.path)).toContain("topics/new.md");
+    expect((await store.snapshot()).files.map((f) => f.path)).toContain("topics/new.md");
   });
 
   it("does not cache a snapshot that was in flight during a write", async () => {

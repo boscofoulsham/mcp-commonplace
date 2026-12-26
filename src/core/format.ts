@@ -28,7 +28,8 @@ export function emptyFrontmatter(): Frontmatter {
   return { name: "", description: "", aliases: [], sources: [], extra: {} };
 }
 
-function asString(v: unknown): string {
+/** A frontmatter value as text: strings as they are, numbers and booleans in decimal, dates as YYYY-MM-DD, anything else "". */
+export function asString(v: unknown): string {
   if (v === null || v === undefined) return "";
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   if (typeof v === "string") return v;
@@ -292,6 +293,24 @@ export interface ParseOptions {
    * has a malformed id, supersedes, superseded_by, at, from or until, instead of falling back to defaults or ignoring it.
    */
   strict?: boolean;
+}
+
+/**
+ * Frontmatter and body only, without fact parsing: for documents and file metadata, whose body is
+ * plain text. The body is returned exactly as stored (CRLF read as LF), so a document reads back as saved.
+ * Broken frontmatter gives defaults, as in parseMemoryFile.
+ */
+export function parseFrontmatterAndBody(text: string): { frontmatter: Frontmatter; body: string; bodyStartLine: number } {
+  const { yaml, body, bodyStartLine } = splitFrontmatter(text.replace(/\r\n/g, "\n"));
+  let frontmatter = emptyFrontmatter();
+  if (yaml !== null) {
+    try {
+      frontmatter = toFrontmatter(YAML.parse(yaml, { logLevel: "error" }));
+    } catch {
+      // Tolerant: defaults.
+    }
+  }
+  return { frontmatter, body, bodyStartLine };
 }
 
 /**

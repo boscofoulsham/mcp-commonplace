@@ -55,6 +55,13 @@ const report: BenchReport = {
       { variant: "embedding", unavailable: "the corpus was not embedded for this run" },
     ],
   },
+  documents: {
+    cap: 3,
+    documents: { count: 1, files: 3 },
+    facts: { test: { n: 4, without: 0.75, capped: 0.75, uncapped: 0.5, retention: 1, retentionUncapped: 0.667 } },
+    docQueries: { n: 2, alone: 0, recall5: 1, recall5Uncapped: 1, missed: [] },
+    topicQueries: { n: 2, alone: 1, recall5: 0.5, recall5Uncapped: 0, missed: ["t-2"] },
+  },
 };
 
 describe("thresholds file", () => {
@@ -125,6 +132,14 @@ describe("evaluate", () => {
     expect(lookup(report, { id: "b", kind: "floor", suite: "privacy", metric: "injectionRate", min: 0 })).toBe(1);
     expect(lookup(report, { id: "c", kind: "floor", suite: "privacy", metric: "noticeRate", min: 0 })).toBe(1);
     expect(lookup(report, { id: "d", kind: "floor", suite: "consolidate", variant: "lexical", pairs: "conflicts", metric: "recall", min: 0 })).toBe(1);
+  });
+
+  it("looks up documents numbers, and reports a split the run lacks as not run", () => {
+    expect(lookup(report, { id: "f", kind: "floor", suite: "documents", metric: "factRetention", split: "test", min: 0 })).toBe(1);
+    expect(lookup(report, { id: "g", kind: "floor", suite: "documents", metric: "docRecall5", min: 0 })).toBe(1);
+    expect(lookup(report, { id: "h", kind: "floor", suite: "documents", metric: "topicFactRecall5", min: 0 })).toBe(0.5);
+    expect(evaluate(report, { id: "i", kind: "floor", suite: "documents", metric: "factRetention", split: "dev", min: 0 }).status).toBe("not_run");
+    expect(renderMarkdown(report)).toContain("## Suite 5: documents");
   });
 
   it("evaluateAll keeps the order of the file", () => {
