@@ -1,0 +1,161 @@
+// How a new fact relates to a stored line. The table is the dev set for the matching rules; all names are invented.
+// The one result that must never be wrong is "update" (it closes a line without asking), so most rows are near misses.
+import { describe, expect, it } from "vitest";
+import { compareStatements, keyedUpdate } from "../src/core/session/compare.ts";
+import { compareValues, readStatement, type Entity } from "../src/core/session/statement.ts";
+
+const entities = new Map<string, Entity[]>([
+  ["snoozly", [{ id: "@areas/snoozly", words: ["snoozly"] }]],
+  ["priya", [{ id: "@people/priya-example", words: ["priya", "example"] }, { id: "@people/priya-example", words: ["priya"], loose: true }]],
+]);
+const read = (t: string) => readStatement(t, entities);
+const rel = (fresh: string, stored: string) => compareStatements(read(fresh), read(stored)).kind;
+
+// [new fact, stored line]
+const UPDATE: Array<[string, string]> = [
+  ["Snoozly launches on 14 April 2027.", "Snoozly launches on 3 March 2027."],
+  ["Snoozly now costs 5 pounds a month.", "Snoozly costs £4 a month."],
+  ["Snoozly costs £6 per month.", "Snoozly costs 5 pounds a month."],
+  ["Snoozly's launch moved from 3 March 2027 to 14 April 2027.", "Snoozly launches on 3 March 2027."],
+  ["Snoozly has 55 beta testers.", "Snoozly has 40 beta testers."],
+  ["The support inbox closes at 6pm.", "The support inbox closes at 5pm."],
+  ["Snoozly's churn is 4%.", "Snoozly's churn is 5 percent."],
+];
+
+const SAME: Array<[string, string]> = [
+  ["Snoozly launches on 3 March 2027", "Snoozly launches on 3rd March 2027."],
+  ["Snoozly currently costs 4 pounds per month.", "Snoozly costs £4 a month."],
+  ["Priya Example prefers morning meetings.", "Priya Example prefers meetings in the morning."],
+  ["The user organises files by colour.", "User organizes files by color."],
+  ["Priya Example leads support.", "Priya Example leads support at Snoozly in Leeds."],
+  ["Snoozly launches in March 2027.", "Snoozly launches in March 2027."],
+];
+
+const RICHER: Array<[string, string]> = [
+  ["Priya Example leads support at Snoozly in Leeds.", "Priya Example leads support."],
+  ["Snoozly launches on 3 March 2027.", "Snoozly launches on 3 March."],
+];
+
+const ASK: Array<[string, string]> = [
+  ["Priya Example works at Globex.", "Priya Example works at Acme."],
+  ["Snoozly's price is £5 a month.", "Snoozly costs £4 a month."],
+  ["Snoozly goes live on 14 April 2027.", "Snoozly launches on 3 March 2027."],
+  ["Snoozly might launch on 14 April 2027.", "Snoozly launches on 3 March 2027."],
+  ["Snoozly costs $5 a month.", "Snoozly costs £4 a month."],
+  ["Snoozly costs 40 pounds a year.", "Snoozly costs 4 pounds a month."],
+  ["Priya Example no longer leads support.", "Priya Example leads support."],
+  ["Priya Example was head of support.", "Priya Example is head of support."],
+  ["Snoozly uses Adyen for payments.", "Snoozly uses Stripe for payments."],
+  ["The user prefers dark mode.", "The user prefers light mode."],
+  ["Sam Okoro is head of support.", "Priya Example is head of support."],
+  ["Snoozly launched on 14 April 2027.", "Snoozly launches on 3 March 2027."],
+  ["Snoozly costs 4 pounds a month for students.", "Snoozly costs 4 pounds a month."],
+];
+
+const NONE: Array<[string, string]> = [
+  ["Sam Okoro likes tea.", "Priya Example likes tea."],
+  ["Priya Example speaks Welsh.", "Priya Example leads support."],
+  ["Snoozly has 12 retail partners.", "Snoozly has 40 beta testers."],
+  ["Snoozly's office is in Leeds.", "Snoozly launches on 3 March 2027."],
+  ["The user likes coffee.", "The user likes tea."],
+];
+
+/** Pairs that share almost everything and must never close the stored line. */
+const NEVER_UPDATE: Array<[string, string]> = [
+  ["Priya Example reports to Sam Okoro.", "Sam Okoro reports to Priya Example."],
+  ["Snoozly charges 9 pounds for the family plan.", "Snoozly charges 4 pounds for the basic plan."],
+  ["Snoozly raised £2m in 2026.", "Snoozly raised £1m in 2024."],
+  ["Snoozly raised £2m.", "Snoozly raised £1m."],
+  ["Priya Example has a call with Globex on 5 March.", "Priya Example has a call with Globex on 3 March."],
+  ["The Globex meeting is on 5 March.", "The Globex meeting is on 3 March."],
+  ["Room 4 is the quiet room.", "Room 3 is the quiet room."],
+  ["The April invoice is 500 pounds.", "The March invoice is 400 pounds."],
+  ["Phase 2 starts on 1 June 2027.", "Phase 1 starts on 1 March 2027."],
+  ["Snoozly's iOS app launches on 14 April 2027.", "Snoozly's Android app launches on 3 March 2027."],
+  ["Snoozly's launch party is on 5 April 2027.", "Snoozly's launch is on 3 March 2027."],
+  ["Sam Okoro's birthday is 5 March.", "Sam Patel's birthday is 3 March."],
+  ["Snoozly does not launch on 14 April 2027.", "Snoozly launches on 3 March 2027."],
+  ["Snoozly plans to charge 6 pounds a month.", "Snoozly charges 4 pounds a month."],
+  ["Snoozly will cost 6 pounds a month from 1 January 2028.", "Snoozly costs 4 pounds a month."],
+  ["If Globex signs, Snoozly costs 3 pounds a month.", "Snoozly costs 4 pounds a month."],
+  ["Snoozly closes at 6pm on Fridays.", "Snoozly closes at 5pm on Mondays."],
+  ["Snoozly has 3 people in Leeds.", "Snoozly has 5 people in Bristol."],
+  ["Snoozly opens at 9am.", "Snoozly closes at 5pm."],
+  ["In 2026 Snoozly's budget is £5,000.", "In 2025 Snoozly's budget is £4,000."],
+  ["Priya costs 500 pounds a day.", "Priya Example costs 400 pounds a day."],
+  ["Snoozly's launch party moved from 3 March 2027 to 5 April 2027.", "Snoozly launches on 3 March 2027."],
+  ["The React version is v19.", "The React version is v18."],
+  ["Globex says Snoozly costs 5 pounds a month.", "Snoozly costs 4 pounds a month."],
+  ["Dana Wray works on Tuesdays.", "Dana Wray works on Mondays."],
+  ["Order 1042 costs 50 pounds.", "Order 1041 costs 40 pounds."],
+  ["The Bristol office opens at 8am.", "The Leeds office opens at 9am."],
+  ["The office opens at 8am on Saturdays.", "The office opens at 9am."],
+  ["The API timeout is 30 seconds in staging.", "The API timeout is 10 seconds in production."],
+  ["The minimum order is 50 units.", "The maximum order is 500 units."],
+  ["Snoozly's target for 2027 is 10,000 users.", "Snoozly's target for 2026 is 5,000 users."],
+  ["Snoozly aims for 10,000 users.", "Snoozly has 5,000 users."],
+  ["Dana Wray is on holiday from 3 to 10 May.", "Dana Wray is on holiday from 1 to 8 April."],
+  ["Snoozly Ltd was founded in 2024.", "Snoozly Ltd was founded in 2023."],
+  ["Snoozly's ad budget is £4,000 a month.", "Snoozly's ad budget is £3,000 a week."],
+  ["Snoozly takes 3 days to ship to Spain.", "Snoozly takes 2 days to ship to France."],
+];
+
+/** Lines that read alike and must never be taken for the same fact. */
+const NEVER_SAME: Array<[string, string]> = [
+  ["Priya Example reports to Sam Okoro.", "Sam Okoro reports to Priya Example."],
+  ["Priya Example moved from Leeds.", "Priya Example moved to Leeds."],
+  ["Priya Example was head of support.", "Priya Example is head of support."],
+  ["Dana Wray prefers calls to email.", "Dana Wray prefers email to calls."],
+  ["Dana Wray trains coaches.", "Dana Wray coaches trains."],
+  ["Sam Okoro likes tea.", "Sam Okoro's sister likes tea."],
+  ["Snoozly rose from 4 to 5 pounds.", "Snoozly rose from 5 to 4 pounds."],
+  ["Priya Example does not eat fish.", "Priya Example does eat fish."],
+  ["Snoozly costs 4 pounds a month.", "Snoozly costs 4 pounds a month for students."],
+  ["Snoozly may support Android.", "Snoozly does support Android."],
+];
+
+describe("compareStatements", () => {
+  it.each(UPDATE)("update: %s <- %s", (a, b) => expect(rel(a, b)).toBe("update"));
+  it.each(SAME)("same: %s <- %s", (a, b) => expect(rel(a, b)).toBe("same"));
+  it.each(RICHER)("richer: %s <- %s", (a, b) => expect(rel(a, b)).toBe("richer"));
+  it.each(ASK)("ask: %s <- %s", (a, b) => expect(rel(a, b)).toBe("ask"));
+  it.each(NONE)("none: %s <- %s", (a, b) => expect(rel(a, b)).toBe("none"));
+  it.each(NEVER_UPDATE)("never an update: %s <- %s", (a, b) => {
+    expect(["update", "same", "richer"]).not.toContain(rel(a, b));
+    expect(["update", "same", "richer"]).not.toContain(rel(b, a));
+  });
+  it.each(NEVER_SAME)("never the same: %s <- %s", (a, b) => expect(["same", "update"]).not.toContain(rel(a, b)));
+});
+
+describe("values", () => {
+  const value = (t: string) => read(t).items.find((i) => i.value)!.value!;
+  it("reads the same value in different notations", () => {
+    for (const [a, b] of [
+      ["£4,000", "4k pounds"],
+      ["3 March 2027", "2027-03-03"],
+      ["March 3, 2027", "3rd of March 2027"],
+      ["5pm", "17:00"],
+      ["20%", "20 per cent"],
+      ["five", "5"],
+    ] as const) {
+      expect(compareValues(value(`It is ${a}`), value(`It is ${b}`)), `${a} and ${b}`).toBe("equal");
+    }
+  });
+  it("tells a missing part from a different one", () => {
+    expect(compareValues(value("On 3 March"), value("On 3 March 2027"))).toBe("less");
+    expect(compareValues(value("On 3 March 2026"), value("On 3 March 2027"))).toBe("different");
+  });
+});
+
+describe("keyedUpdate", () => {
+  it("trusts a key when subject and kind of value agree", () => {
+    expect(keyedUpdate(read("Snoozly goes live on 14 April 2027."), read("Snoozly launches on 3 March 2027.")).ok).toBe(true);
+    expect(keyedUpdate(read("Priya Example is head of product."), read("Priya Example is COO.")).ok).toBe(true);
+  });
+  it("does not trust a key reused for something else", () => {
+    expect(keyedUpdate(read("Snoozly's launch budget is £5,000."), read("Snoozly launches on 3 March 2027.")).ok).toBe(false);
+    expect(keyedUpdate(read("Snoozly's launch is in London."), read("Snoozly's launch is led by Priya Example.")).ok).toBe(false);
+    expect(keyedUpdate(read("Globex costs 5 pounds."), read("Snoozly costs 4 pounds.")).ok).toBe(false);
+    expect(keyedUpdate(read("Snoozly might launch on 14 April 2027."), read("Snoozly launches on 3 March 2027.")).ok).toBe(false);
+  });
+});

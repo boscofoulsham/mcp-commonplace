@@ -30,6 +30,12 @@ MEMORY_BRANCH = "main"
 # Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default: it was within
 # noise on the benchmark's dev split, where the decision was made (see the README).
 # RERANK = "on"
+# The nightly tidy (see [triggers]) folds repeated facts and lists ones that disagree. "off" turns it off.
+# TIDY = "off"
+
+# Once a night, 03:17 UTC. Every tidy is one commit that memory_undo can reverse. See docs/session-saving.md.
+[triggers]
+crons = ["17 3 * * *"]
 
 # OAuth state (clients, grants, hashed tokens). Create with: npx wrangler kv namespace create OAUTH_KV
 [[kv_namespaces]]

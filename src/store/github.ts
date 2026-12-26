@@ -8,8 +8,8 @@
 //
 // The storage token must never appear in an error: every message taken from GitHub is scrubbed.
 
-import { assertDocumentChanges, entryKind, normalisePath } from "../core/paths.ts";
-import { MemoryError, type CommitInfo, type FileChange, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
+import { assertCommitPaths, entryKind, normalisePath } from "../core/paths.ts";
+import { MemoryError, type CommitInfo, type CommittedFiles, type FileChange, type LastCommit, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 import { TtlCache } from "./cache.ts";
 import { commitMessage, type CommitOp } from "./commit.ts";
 import { gitBlobSha } from "./memory.ts";
@@ -120,6 +120,10 @@ export const SNAPSHOT_QUERY = `query MemorySnapshot($owner: String!, $name: Stri
  */
 export const COMMIT_MUTATION = `mutation MemoryCommit($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid } }
+}`;
+
+const LAST_COMMIT_QUERY = `query MemoryLastCommit($owner: String!, $name: String!, $qualifiedName: String!) {
+  repository(owner: $owner, name: $name) { ref(qualifiedName: $qualifiedName) { target { oid ... on Commit { committedDate messageHeadline } } } }
 }`;
 
 interface GqlEntry {
@@ -335,8 +339,8 @@ export class GitHubStore implements MemoryStore {
     }
   }
 
-  async commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
-    assertDocumentChanges(changes.map((c) => c.path));
+  async commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<CommittedFiles> {
+    assertCommitPaths(changes.map((c) => c.path), info.tool);
     for (const c of changes) assertSafePath(c.path);
     const [headline, ...rest] = commitMessage("put", subject, info).split("\n");
     const input = {
@@ -348,6 +352,7 @@ export class GitHubStore implements MemoryStore {
         deletions: changes.filter((c) => c.content === null).map((c) => ({ path: c.path })),
       },
     };
+    let oid: string | undefined;
     try {
       const { res } = await this.request("POST", `${this.apiBase}/graphql`, { body: { query: COMMIT_MUTATION, variables: { input } } });
       if (!res.ok) throw await this.failure(res, "write");
@@ -358,15 +363,27 @@ export class GitHubStore implements MemoryStore {
         throw new MemoryError("VERSION_CONFLICT", "The memory changed since it was read", { hint: "Read again and retry." });
       }
       this.checkGraphQlErrors(res, json);
-      if (!json.data?.createCommitOnBranch?.commit?.oid) {
+      oid = json.data?.createCommitOnBranch?.commit?.oid;
+      if (!oid) {
         throw new MemoryError("UPSTREAM_ERROR", "GitHub did not confirm the commit", { hint: "Check the memory repository's history, then retry." });
       }
     } finally {
       this.cache.clear();
     }
-    const out: StoredFile[] = [];
+    const out: CommittedFiles = [];
     for (const c of changes) if (c.content !== null) out.push({ path: c.path, content: c.content, version: await gitBlobSha(c.content) });
-    return out;
+    // Not enumerable, so a caller that compares or spreads the list sees only the files.
+    return Object.defineProperty(out, "commit", { value: oid, enumerable: false });
+  }
+
+  async lastCommit(): Promise<LastCommit | null> {
+    const variables = { owner: this.owner, name: this.repo, qualifiedName: `refs/heads/${this.branch}` };
+    const { res } = await this.request("POST", `${this.apiBase}/graphql`, { body: { query: LAST_COMMIT_QUERY, variables } });
+    if (!res.ok) throw await this.failure(res, "read");
+    const json = (await readJson(res)) as { errors?: GqlResponse["errors"]; data?: { repository?: { ref?: { target?: { oid?: string; committedDate?: string; messageHeadline?: string } | null } | null } | null } | null };
+    this.checkGraphQlErrors(res, json as GqlResponse);
+    const target = json.data?.repository?.ref?.target;
+    return target?.oid && target.committedDate ? { head: target.oid, at: target.committedDate, subject: target.messageHeadline ?? "" } : null;
   }
 
   // -- HTTP -----------------------------------------------------------------

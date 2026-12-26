@@ -39,6 +39,7 @@ import { listFiles } from "./files.ts";
 import { entryKind, isMemoryPath, normalisePath, parseDocumentPath, slugOf } from "./paths.ts";
 import { byteLength, commitInfo, defineTool, errorCode, normalisePrefix, notifyWrite, RO, today, truncate } from "./tool-kit.ts";
 import { assertNoPrivateData } from "./privacy.ts";
+import { SESSION_TOOLS } from "./session-tools.ts";
 import { searchMemory } from "./retrieval/index.ts";
 import { snippetAround, tokenise } from "./search.ts";
 import { isFileStale } from "./staleness.ts";
@@ -1650,4 +1651,5 @@ export const TOOLS: ToolDef[] = [
   memoryGetFile,
   memoryDeleteFile,
   memoryCleanUpFiles,
+  ...SESSION_TOOLS,
 ];

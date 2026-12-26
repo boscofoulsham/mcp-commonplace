@@ -29,6 +29,7 @@ import { DEFAULT_CLIENT_LABEL, isAllowed, isLoopbackHost, isValidClientLabel } f
 import { authHandler, SCOPE, type Props } from "./auth.ts";
 import { loadConfig, NOT_CONFIGURED_MESSAGE, type WorkerConfig } from "./config.ts";
 import { errorResponse } from "./consent-page.ts";
+import { nightly } from "./nightly.ts";
 import { FILES_PREFIX, fileDepsFromEnv, fileRouteDepsFromEnv, handleFileRequest } from "./files.ts";
 
 /** Server version reported to MCP clients (serverInfo). Keep in step with package.json. */
@@ -154,5 +155,11 @@ export default {
       return errorResponse(NOT_CONFIGURED_MESSAGE, 500);
     }
     return instance.fetch(request, env, ctx);
+  },
+  /** The nightly tidy ([triggers] in wrangler.toml). */
+  async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+    const result = loadConfig(env);
+    if (!result.ok) return console.error(`nightly tidy: server not configured: ${result.problems.join("; ")}`);
+    await nightly(env, storeFor(result.config), new Date(controller.scheduledTime));
   },
 } satisfies ExportedHandler<Env>;

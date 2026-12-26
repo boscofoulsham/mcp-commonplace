@@ -28,6 +28,9 @@ const notice = z.string().min(1);
 
 const channelScore = z.looseObject({ rank: lineNumber, score: z.number() });
 
+/** A stored fact line quoted by memory_save_session. */
+const storedLine = z.looseObject({ path: z.string(), id: z.string(), line: lineNumber, text: z.string(), tag: provenance, at: z.string().nullable() });
+
 const fileEntry = z.looseObject({
   /**
    * "memory" for fact files; "document" and "file" entries carry their own fields too (title, source_url, mime_type...).
@@ -255,6 +258,31 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     orphan_bytes: count,
     markers: count,
     more: z.boolean(),
+  }),
+  memory_save_session: z.looseObject({
+    notice,
+    dry_run: z.boolean(),
+    save_id: z.string().nullable(),
+    commit: z.string().nullable(),
+    results: z.array(
+      z.looseObject({
+        text: z.string(),
+        action: z.enum(["added", "merged", "superseded", "already_known", "dropped", "needs_decision"]),
+        path: z.string().nullable(),
+        id: z.string().nullable(),
+        reason: z.string(),
+        existing: storedLine.optional(),
+        candidates: z.array(storedLine).optional(),
+        paths: z.array(z.string()).optional(),
+      }),
+    ),
+    undo: z.looseObject({ tool: z.literal("memory_undo"), save_id: z.string() }).nullable(),
+  }),
+  memory_undo: z.looseObject({
+    save_id: z.string(),
+    undid: z.string(),
+    commit: z.string().nullable(),
+    files: z.array(z.string()),
   }),
   log_handback: z.looseObject(evalLogResult),
   log_outcome: z.looseObject({ ...evalLogResult, handback_id: z.string() }),

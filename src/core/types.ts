@@ -89,7 +89,21 @@ export interface MemoryStore {
    * repository has it; it is optional so a MemoryStore written elsewhere against the v2 interface still works,
    * with one write per file (documents.ts says how readers stay consistent then).
    */
-  commitMany?(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]>;
+  commitMany?(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<CommittedFiles>;
+  /** Optional: the newest commit, without reading any file. Null when the store cannot tell. The nightly tidy uses it to stay out of the way of recent work. */
+  lastCommit?(): Promise<LastCommit | null>;
+}
+
+/** The files a commitMany stored, with the commit id where the store has one. */
+export type CommittedFiles = StoredFile[] & { commit?: string };
+
+export interface LastCommit {
+  /** Same value as Snapshot.head for this commit, on stores whose head is a commit id. */
+  head: string;
+  /** ISO 8601. */
+  at: string;
+  /** First line of the commit message. */
+  subject: string;
 }
 
 /** One file in a commitMany: new content, or null to delete it. */

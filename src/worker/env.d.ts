@@ -28,6 +28,8 @@ declare global {
        * within noise on the benchmark's dev split, where the decision was made.
        */
       RERANK?: string;
+      /** "off" turns off the nightly tidy (src/worker/nightly.ts). On by default. */
+      TIDY?: string;
 
       // v2 optional bindings: hybrid search needs all three; with any missing memory_search is lexical (BM25) only.
       /** Workers AI: embeddings (@cf/baai/bge-small-en-v1.5), and rerank (@cf/baai/bge-reranker-base) if RERANK is "on". */

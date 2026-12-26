@@ -267,14 +267,21 @@ export function checkProject(project: string | undefined): string | undefined {
   return project;
 }
 
+/** Tools whose commits may change memory files: they run the memory checks themselves (src/core/session). */
+const MEMORY_COMMIT_TOOLS = new Set(["memory_save_session", "memory_undo", "nightly_tidy"]);
+const SAVE_RECORD = /^evals\/saves\/\d{4}-(?:0[1-9]|1[0-2])\/sv_[0-9a-z_-]{1,40}\.json$/;
+const TIDY_LOG = /^evals\/tidy\/(?:\d{4}-(?:0[1-9]|1[0-2])\.jsonl|keep\.json)$/;
+
 /**
- * Stores call this in commitMany, which today only writes documents: any other path (a memory file, an eval
- * log) is refused there, so a multi-file commit can never skip the checks the other tools run.
+ * Stores call this in commitMany. Session saves, undos and the nightly tidy may write memory files and their own
+ * records; every other tool may write only documents, so a multi-file commit can never skip the checks the
+ * single-file tools run.
  */
-export function assertDocumentChanges(paths: string[]): void {
+export function assertCommitPaths(paths: string[], tool: string): void {
+  const memory = MEMORY_COMMIT_TOOLS.has(tool);
   for (const p of paths) {
-    if (!parseDocumentPath(p)) {
-      throw new MemoryError("INVALID_PATH", `A multi-file commit may only write document files, not "${p.replace(/[^\x20-\x7e]/g, "?").slice(0, 120)}".`);
+    if (memory ? !(isMemoryPath(p) || SAVE_RECORD.test(p) || TIDY_LOG.test(p)) : !parseDocumentPath(p)) {
+      throw new MemoryError("INVALID_PATH", `A multi-file commit may only write ${memory ? "memory files and save records" : "document files"}, not "${p.replace(/[^\x20-\x7e]/g, "?").slice(0, 120)}".`);
     }
   }
 }
