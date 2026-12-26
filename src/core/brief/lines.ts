@@ -3,13 +3,14 @@
 // the retrieval engine itself keeps per snapshot and day, so a repeated brief skips this work.
 import { prepare, type Prepared } from "../consolidate/similarity.ts";
 import { phraseOf } from "../retrieval/index.ts";
+import { statsOf } from "../retrieval/bm25.ts";
 import { tokenise } from "../search.ts";
 import type { RetrievalDoc, Snapshot } from "../types.ts";
 import { factLineMeta, parseMemoryFile } from "../format.ts";
 import { projectNameOf, slugOf } from "../paths.ts";
 import { isFactStale } from "../staleness.ts";
 import { isLiveAt, isoDay } from "../temporal.ts";
-import { numberedFact, readSource, type CodeBlock, type SourceNotes } from "./source.ts";
+import { numberedFact, readSource, type CodeBlock, type SourceNotes, type Tail } from "./source.ts";
 import { looksLikeInjection } from "./untrusted.ts";
 import { namePhrase, type NamePhrase } from "./words.ts";
 
@@ -54,6 +55,36 @@ export interface LineIndex {
 
 const cache = new WeakMap<RetrievalDoc[], LineIndex>();
 
+/**
+ * What a line or a file gives by itself. buildCorpus hands out the same docs until their file, or the day, changes,
+ * so after a write only the changed file is read again.
+ */
+const wholeOf = new WeakMap<RetrievalDoc, { doc: RetrievalDoc; tail?: Tail; held: boolean } | null>();
+const preparedOf = new WeakMap<RetrievalDoc, Prepared>();
+const sourceOf = new WeakMap<RetrievalDoc, SourceNotes & { inTail: Set<number> }>();
+/** By a file's entry: all its shown lines as one phrase, and the words in it. */
+const textOf = new WeakMap<RetrievalDoc, { phrase: string; words: Set<string> }>();
+
+function prepareLine(d: RetrievalDoc): Prepared {
+  let p = preparedOf.get(d);
+  if (!p) preparedOf.set(d, (p = prepare(d.text, statsOf(d).tf.keys())));
+  return p;
+}
+
+function fileText(f: FileInfo): { phrase: string; words: Set<string> } {
+  let t = textOf.get(f.doc);
+  if (!t) {
+    const words = new Set<string>();
+    const phrases = f.lines.map((l) => {
+      const s = statsOf(l);
+      for (const w of s.words) words.add(w);
+      return s.phrase.trim();
+    });
+    textOf.set(f.doc, (t = { phrase: ` ${phrases.filter((p) => p !== "").join(" ")} `, words }));
+  }
+  return t;
+}
+
 /** One line of plain text: whatever stands in memory or in the input cannot start a line of its own. */
 export function oneLine(text: string, max = 300): string {
   const t = text.replace(/[\s\u0085]+/g, " ").trim();
@@ -91,7 +122,14 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
   const sources = new Map<string, SourceNotes & { inTail: Set<number> }>();
   const starts = (d: RetrievalDoc): string => d.from ?? d.at ?? "";
   /** The line as a reader needs it: its whole sentence on one line, under its headings. Null when it is part of another. */
-  const whole = (raw: RetrievalDoc): RetrievalDoc | null => {
+  const whole = (raw: RetrievalDoc): { doc: RetrievalDoc; held: boolean } | null => {
+    let w = wholeOf.get(raw);
+    if (w === undefined) wholeOf.set(raw, (w = readWhole(raw)));
+    if (w?.tail) wrapped.set(w.doc, w.tail.lines);
+    if (w?.tail?.mayBelongTo) mayBelongTo.set(w.doc, w.tail.mayBelongTo);
+    return w;
+  };
+  const readWhole = (raw: RetrievalDoc): { doc: RetrievalDoc; tail?: Tail; held: boolean } | null => {
     const source = sources.get(raw.path)!;
     if (source.inTail.has(raw.line)) return null;
     const tail = source.tails.get(raw.line);
@@ -111,9 +149,7 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
     const { at, id, key, from, until, superseded_by } = { ...(numbered ? factLineMeta(raw.text) : {}), ...tail?.meta };
     if (at) Object.assign(d, { at, stale: isFactStale({ at }, parseMemoryFile(contents.get(d.path) ?? "").frontmatter, d.path, now) });
     Object.assign(d, id && { lineId: id }, key && { key }, from && { from }, until && { until }, superseded_by && { supersededBy: superseded_by });
-    if (tail) wrapped.set(d, tail.lines);
-    if (tail?.mayBelongTo) mayBelongTo.set(d, tail.mayBelongTo);
-    return d;
+    return { doc: d, ...(tail ? { tail } : {}), held: looksLikeInjection(d.text) };
   };
   const later = new Map<string, RetrievalDoc>();
   const closed = new Set<string>();
@@ -127,8 +163,13 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
       const project = projectNameOf(d.path, d.fileName)?.replaceAll("-", " ") ?? "";
       const names = [own, d.fileName, project, ...d.aliases].map(namePhrase).filter((n): n is NamePhrase => n !== null && !looksLikeInjection(n.raw));
       const unique = names.filter((n, i) => names.findIndex((m) => m.phrase === n.phrase) === i);
-      const source = readSource(contents.get(d.path) ?? "");
-      sources.set(d.path, { ...source, inTail: new Set([...source.tails.values()].flatMap((t) => t.lines)) });
+      let source = d.fileLevel ? sourceOf.get(d) : undefined;
+      if (!source) {
+        const notes = readSource(contents.get(d.path) ?? "");
+        source = { ...notes, inTail: new Set([...notes.tails.values()].flatMap((t) => t.lines)) };
+        if (d.fileLevel) sourceOf.set(d, source);
+      }
+      sources.set(d.path, source);
       const name = looksLikeInjection(d.fileName) ? d.path : d.fileName;
       f = { path: d.path, name, description: looksLikeInjection(d.description) ? "" : d.description, doc: d, blocks: source.blocks, lines: [], names: unique, subject: new Set(unique.flatMap((n) => tokenise(n.phrase))), order: files.size };
       files.set(d.path, f);
@@ -139,15 +180,15 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
     }
     const shown = whole(raw);
     // Shown with its bullet, or closed by a date the corpus did not see.
-    if (!shown || !isLiveAt(shown, today)) continue;
-    d = shown;
+    if (!shown || !isLiveAt(shown.doc, today)) continue;
+    d = shown.doc;
     shownAs.set(raw, d);
-    if (looksLikeInjection(d.text)) {
+    if (shown.held) {
       held.push(d);
       continue;
     }
     f.lines.push(d);
-    const p = prepare(d.text);
+    const p = prepareLine(d);
     prepared.set(d, p);
     for (const t of p.set) {
       const list = postings.get(t);
@@ -157,7 +198,7 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
   }
   for (const raw of corpus) {
     if (raw.fileLevel || shownAs.has(raw) || !files.has(raw.path)) continue;
-    const d = whole(raw);
+    const d = whole(raw)?.doc;
     if (d && starts(d) > today) later.set(`${d.path}#${d.lineId}`, d);
     else if (d) closed.add(`${d.path}:${d.line}`);
   }
@@ -188,8 +229,7 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
   }
   const n = Math.max(prepared.size, 1);
   const top = Math.log(1 + n / 0.5);
-  const texts = [...files.values()].map((f) => ` ${phraseOf(f.lines.map((l) => l.text).join(" \n "))} `);
-  const paths = [...files.keys()];
+  const texts = [...files.values()].map((f) => ({ path: f.path, ...fileText(f) }));
   const specific = new Map<string, number>();
   // Asked for thousands of times per brief when lines are compared.
   const weights = new Map([...postings].map(([t, l]) => [t, Math.log(1 + (n - l.length + 0.5) / (l.length + 0.5)) / top]));
@@ -210,7 +250,9 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
       if (s === undefined) {
         // Files of one project count as one place, so a project's own files do not make its name common.
         const own = projectOf(path);
-        const elsewhere = texts.filter((t, i) => paths[i] !== path && !(own && projectOf(paths[i]!) === own) && t.includes(` ${name.phrase} `)).length;
+        // Looking for one word first spares a search through the whole text.
+        const word = name.phrase.split(" ", 1)[0]!;
+        const elsewhere = texts.filter((t) => t.words.has(word) && t.path !== path && !(own && projectOf(t.path) === own) && t.phrase.includes(` ${name.phrase} `)).length;
         // In a handful of files one mention elsewhere says nothing about how common a name is.
         const size = Math.max(files.size, 20);
         s = Math.min(1, 0.3 + 1.4 * Math.max(0, Math.log(size / (1 + elsewhere)) / Math.log(size)));

@@ -1,6 +1,7 @@
 // Bindings, vars and secrets of the Worker. Vars live in wrangler.toml; secrets are set with
 // `wrangler secret put` (or .dev.vars locally) and are never committed.
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import type { MemoryEngine } from "./engine.ts";
 
 declare global {
   namespace Cloudflare {
@@ -30,6 +31,11 @@ declare global {
       RERANK?: string;
       /** "off" turns off the nightly tidy (src/worker/nightly.ts). On by default. */
       TIDY?: string;
+
+      /** The memory object that does the heavy work (engine.ts). Without it everything runs in the Worker. */
+      MEMORY_ENGINE?: DurableObjectNamespace<MemoryEngine>;
+      /** "on" sends requests to the memory object. */
+      USE_MEMORY_ENGINE?: string;
 
       // v2 optional bindings: hybrid search needs all three; with any missing memory_search is lexical (BM25) only.
       /** Workers AI: embeddings (@cf/baai/bge-small-en-v1.5), and rerank (@cf/baai/bge-reranker-base) if RERANK is "on". */

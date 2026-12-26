@@ -34,6 +34,8 @@ const v1 = (): Binding[] => [
   ...SECRET_NAMES.map(secret),
 ];
 
+const ENGINE: Binding = { name: "MEMORY_ENGINE", type: "durable_object_namespace", class_name: "MemoryEngine", namespace_id: "n" };
+
 const tracked = (): Json => experimental_readRawConfig({ config: "wrangler.toml" }).rawConfig as Json;
 
 interface World {
@@ -51,8 +53,11 @@ interface World {
   /** Whether the public URL never answers for a version. */
   hangs: (version: string) => boolean;
   reachable: boolean;
+  /** newCrons: what Cloudflare has after the upload; without it, the triggers in the config, as Wrangler does. */
   wrangler: { code: number; output: string; goesLive: boolean; newBindings?: (sent: Binding[]) => Binding[]; newCrons?: string[] };
   rollbackStatus: number;
+  /** HTTP status of a write to the cron triggers. */
+  cronStatus: number;
 }
 
 /** Turn a generated config back into API bindings, as Cloudflare would after the upload. */
@@ -84,6 +89,7 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     hangs: () => false,
     reachable: true,
     rollbackStatus: 200,
+    cronStatus: 200,
     ...change,
     wrangler: { code: 0, output: "", goesLive: true, ...wrangler },
   };
@@ -112,6 +118,7 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
     if (rest === "/settings") return ok({ bindings: versions.get(latest.id), ...w.settings });
     if (rest === "/subdomain") return ok(w.subdomain);
     if (rest === "/schedules") {
+      if (method === "PUT" && w.cronStatus !== 200) return no(w.cronStatus, 10100);
       if (method === "PUT") w.crons = (JSON.parse(String(init?.body)) as { cron: string }[]).map((c) => c.cron);
       return ok({ schedules: w.crons.map((cron) => ({ cron })) });
     }
@@ -171,7 +178,7 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
         versions.set(id, w.wrangler.newBindings?.(sent) ?? sent);
         latest.id = id;
         w.active = [{ version_id: id, percentage: 100 }];
-        if (w.wrangler.newCrons) w.crons = w.wrangler.newCrons;
+        w.crons = w.wrangler.newCrons ?? ((config as Json).triggers as { crons: string[] } | undefined)?.crons ?? w.crons;
       }
       return w.wrangler;
     },
@@ -245,8 +252,74 @@ describe("deploy:live", () => {
       d1_databases: [{ binding: "RUNS_DB", database_id: DB }],
       vectorize: [{ binding: "VECTORIZE", index_name: "pillow-index" }],
       r2_buckets: [{ binding: "FILES", bucket_name: "pillow-files", jurisdiction: "eu" }],
-      durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }] },
+      durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }, { name: "MEMORY_ENGINE", class_name: "MemoryEngine" }] },
+      migrations: [{ tag: "v1", new_sqlite_classes: ["MemoryEngine"] }],
       ai: { binding: "AI" },
+    });
+  });
+
+  it("creates the nightly cron trigger, also when Wrangler left it out, and changes nothing that is right", async () => {
+    const nightly = (tracked().triggers as { crons: string[] }).crons;
+    expect(nightly).toHaveLength(1);
+    const t = setup();
+    expect((await t.run()).out).toContain(`Cron triggers: ${nightly[0]}`);
+    expect(t.w.crons).toEqual(nightly);
+    expect(t.writes).toEqual([]);
+    const left = setup({}, { newCrons: [] });
+    expect((await left.run()).code).toBe(0);
+    expect(left.w.crons).toEqual(nightly);
+    // No [triggers] in the code: whatever the live Worker has stays.
+    const none = setup({ crons: ["1 1 * * *"] });
+    delete none.w.toml.triggers;
+    expect((await none.run()).code).toBe(0);
+    expect(none.w.crons).toEqual(["1 1 * * *"]);
+    expect(none.writes).toEqual([]);
+  });
+
+  describe("with the memory object", () => {
+    it("creates the class on the first deploy, says there is no way back past it, and keeps it afterwards", async () => {
+      const t = setup();
+      const first = await t.run();
+      expect(first.code).toBe(0);
+      expect(first.out).toContain("creates the Durable Object class MemoryEngine");
+      expect(first.out).not.toContain("--rollback");
+      expect(t.config()).toMatchObject({
+        durable_objects: { bindings: [{ name: "MEMORY_ENGINE", class_name: "MemoryEngine" }] },
+        migrations: [{ tag: "v1", new_sqlite_classes: ["MemoryEngine"] }],
+      });
+      const second = await t.run();
+      expect(second.code).toBe(0);
+      expect(second.out).not.toContain("creates the Durable Object class");
+      expect(second.out).toContain(`--rollback ${NEW}`);
+      expect(t.config()).toMatchObject({ durable_objects: { bindings: [{ name: "MEMORY_ENGINE", class_name: "MemoryEngine" }] } });
+    });
+
+    it("keeps a switch set on the live Worker", async () => {
+      const t = setup({ bindings: [...v1(), ENGINE, variable("USE_MEMORY_ENGINE", "off")] });
+      expect((await t.run()).code).toBe(0);
+      expect(t.config()?.vars).toMatchObject({ USE_MEMORY_ENGINE: "off" });
+    });
+
+    it("accepts a live binding that comes back without its class name", async () => {
+      const bare = { ...ENGINE };
+      delete bare.class_name;
+      const t = setup({ bindings: [...v1(), bare] }, { newBindings: (sent) => sent.map((b) => (b.name === "MEMORY_ENGINE" ? (bare) : b)) });
+      const { code, out } = await t.run();
+      expect(out).not.toContain("creates the Durable Object class");
+      expect(code).toBe(0);
+    });
+
+    it("points at a new deploy when the first one is bad and Cloudflare refuses the rollback", async () => {
+      const t = setup({ healthy: (v) => v !== NEW, rollbackStatus: 400 });
+      const { code, out } = await t.run();
+      expect(code).toBe(1);
+      expect(out).toMatch(/ROLLBACK FAILED[^]*new deploy: docs\/deploy\.md/);
+    });
+
+    it("fails a deploy that lost the binding", async () => {
+      const t = setup({ bindings: [...v1(), ENGINE] }, { newBindings: (sent) => sent.filter((b) => b.name !== "MEMORY_ENGINE") });
+      expect((await t.run()).out).toContain("lost or changed: MEMORY_ENGINE");
+      expect(t.w.active[0]?.version_id).toBe(OLD);
     });
   });
 
@@ -277,7 +350,7 @@ describe("deploy:live", () => {
       expect(t.w.active[0]?.version_id).toBe(OLD);
       if (!again) delete t.w.env.INDEX_KV_ID;
       const { code, out } = await t.run();
-      expect(out).toContain("newest upload is not the live version (different: INDEX_KV)");
+      expect(out).toMatch(/newest upload is not the live version \(different: INDEX_KV\b/);
       expect(code).toBe(0);
       expect(t.w.active[0]?.version_id).toBe(NEXT);
       expect(JSON.stringify(t.config()).includes(KV2)).toBe(again);
@@ -342,6 +415,8 @@ describe("deploy:live refuses, before running Wrangler,", () => {
     ["a newest upload without a live secret", { settings: { bindings: without("MEMORY_GITHUB_TOKEN") } }, /would lose: MEMORY_GITHUB_TOKEN[^]*versions secret put/],
     ["a newest upload with a secret named like a live var", { settings: { bindings: [...without("MEMORY_BRANCH"), secret("MEMORY_BRANCH")] } }, /would clash[^]*MEMORY_BRANCH[^]*versions secret delete/],
     ["a wrangler.toml setting it does not know", { toml: { ...tracked(), queues: {} } }, /does not know how to deploy: queues/],
+    ["a class no migration creates", { toml: { ...tracked(), migrations: [] } }, /no migration creates/],
+    ["another object under the name", { bindings: [...v1(), { name: "MEMORY_ENGINE", type: "durable_object_namespace", class_name: "Room" }] }, /not the Durable Object wrangler\.toml declares/],
     ["an unreachable public URL", { reachable: false }, /cannot be reached from here/],
   ];
   it.each(cases)("%s", async (_name, change, message) => {
@@ -395,7 +470,8 @@ describe("deploy:live rolls back", () => {
     expect(out).toContain("GET /mcp: HTTP 500, expected 401");
     expect(out).toContain(`Version ${OLD} is active again at 100%`);
     expect(out).toContain("previous version answers correctly");
-    expect(t.writes).toEqual([rollbackTo(OLD)]);
+    // The nightly trigger this deploy created goes too, because a version does not hold triggers.
+    expect(t.writes).toEqual([rollbackTo(OLD), { method: "PUT", path: expect.stringContaining("/schedules") as string, body: [] }]);
     expect(t.w.active).toEqual([{ version_id: OLD, percentage: 100 }]);
   });
 
@@ -419,6 +495,14 @@ describe("deploy:live rolls back", () => {
     const t = setup({ crons: ["1 1 * * *"], healthy: (v) => v !== NEW }, { newCrons: ["7 3 * * *"] });
     expect((await t.run()).out).toContain("cron triggers are back");
     expect(t.w.crons).toEqual(["1 1 * * *"]);
+  });
+
+  it("when the nightly cron trigger cannot be created", async () => {
+    const t = setup({ cronStatus: 403 }, { newCrons: [] });
+    const { code, out } = await t.run();
+    expect(code).toBe(1);
+    expect(out).toContain("could not create the cron triggers");
+    expect(t.w.active[0]?.version_id).toBe(OLD);
   });
 
   it("within five minutes when the new version never answers", async () => {
@@ -448,7 +532,7 @@ describe("deploy:live rolls back", () => {
         if (v === NEW) t.w.active = [{ version_id: OLD, percentage: 100 }];
         return v === OLD && t.w.crons[0] === "1 1 * * *";
       },
-    }, { newCrons: ["7 3 * * *"] });
+    });
     const { code, out } = await t.run();
     expect(code).toBe(1);
     expect(out).toContain("already active again");
@@ -473,7 +557,7 @@ describe("deploy:live rolls back", () => {
   });
 
   it("and says exactly what to do when the rollback itself fails", async () => {
-    const t = setup({ healthy: (v) => v !== NEW, rollbackStatus: 400 });
+    const t = setup({ bindings: [...v1(), ENGINE], healthy: (v) => v !== NEW, rollbackStatus: 400 });
     const { code, out } = await t.run();
     expect(code).toBe(1);
     expect(out).toContain("HTTP 400, code 10220");

@@ -123,7 +123,7 @@ If the text result would be over the limit, quoted lines are shortened first, th
 
 ## The nightly tidy
 
-`[triggers]` in `wrangler.toml` runs it at 03:17 UTC. It works on the whole memory.
+`[triggers]` in `wrangler.toml` runs it at 03:17 UTC, in the memory object. A deployed Worker without the object (`USE_MEMORY_ENGINE` not `on`) skips it and logs one line. It works on the whole memory.
 
 - **Folds** lines with the same text, by the rule above. It keeps the one with the stronger tag, then with a key, then the newer. The other stays in its file, closed and pointing at the kept line. The same text under another heading or in another file is only listed. At most 20 a night.
 - **Lists** current lines that share a key (one without a dot only within one file), and then the most similar pairs of lines, the most alike first, at most 20 in all and each line in at most 3 pairs. These are only candidates, and the log says so: the tidy cannot tell an update from two true facts, and it settles nothing. The next `memory_save_session` returns up to five as `open_decisions`, also in a new month, until the first tidy that writes to that month's log. If both are true, sending one of them with its `path`, `replaces: "none"` and its id in `stored_line_id` takes the group off the list. That is a commit with no `save_id`, because no line changed.
@@ -144,17 +144,18 @@ A save (a dry run too), an undo and a tidy always read the memory afresh, never 
 
 The snapshot has no `evals/` files, so records and logs do not make later calls slower: in a test with 1,825 save records, about five years of one a day, it was the same size as with none. A record of 10 facts is about 4 KB. A record is read only to undo that save, and a tidy log only by a save, an undo and the next tidy.
 
-CPU time in Node 22 on a shared 4-core machine, which is not a Worker, for reading the memory and planning, with an invented memory of 41 files whose lines are put together from few words, so that many are alike. Median of 15 runs in a warm process; the middle one of three such measurements:
+CPU time in Node 22 on a shared 4-core machine, which is not a Worker, main thread only, with an invented memory of 78 files, 900 KB and about 3,100 fact lines, among them repeats and wrapped sentences. Middle one of three measurements:
 
-| Memory | Save, 1 fact | Save, 10 facts | Tidy |
-| --- | --- | --- | --- |
-| 474 lines | 5 ms | 8 ms | 7 ms |
-| 1,284 lines | 10 ms | 19 ms | 31 ms |
-| 2,500 lines | 19 ms | 38 ms | 81 ms |
+| | First in a new process | Later ones |
+| --- | --- | --- |
+| Save, 1 fact | 183 ms | 17 ms |
+| Save, 10 facts | 212 ms | 72 ms |
+| Undo | not measured | 7 ms |
+| Tidy | 257 ms | 99 ms |
 
-The first save in a new process took 30 ms with 474 lines, most of it compiling code. Network time is not included.
+What a file gives by itself (its facts and their words) is kept in memory until the file changes, so a later save reads again only what is new. The first one after the memory object slept, or in a new isolate, reads everything. Network time is not included.
 
-Cloudflare's free plan allows 10 ms of CPU per request and per scheduled run. A Worker may be slower than this machine, and a larger memory is over that here too, so on the free plan a save or a tidy may be stopped. A stopped run writes nothing, because the only write is the one commit at the end. The paid plan allows 30 seconds per request.
+Cloudflare's free plan allows 10 ms of CPU per Worker request and per scheduled run, so this work belongs in the memory object ([architecture.md](architecture.md#where-the-work-runs)). Without it, a deployed Worker skips the tidy and logs one line, and a save in a large memory may be stopped. A stopped run writes nothing, because the only write is the one commit at the end.
 
 ## Limits
 

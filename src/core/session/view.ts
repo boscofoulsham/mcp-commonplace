@@ -29,6 +29,38 @@ export interface FileHead {
   aliases: string[];
 }
 
+interface Read {
+  content: string;
+  head: { name: string; aliases: string[] };
+  facts: FactLine[];
+  bullets: Bullet[];
+}
+
+/**
+ * What a file gives by itself, kept until its content changes: every save, undo and tidy reads the whole memory, and
+ * nearly all of it is as it was. Nothing here is ever changed by a view; its StoredLines are its own.
+ */
+const readFiles = new Map<string, Read>();
+const READ_FILES = 2000;
+
+function readFile(path: string, content: string): Read {
+  const hit = readFiles.get(path);
+  if (hit?.content === content) return hit;
+  const facts = factsOf(content);
+  const read = { content, head: headOf(content), facts, bullets: bulletsOf(content, facts) };
+  if (readFiles.size >= READ_FILES) readFiles.clear();
+  readFiles.set(path, read);
+  return read;
+}
+
+function bulletsOf(content: string, facts: FactLine[]): Bullet[] {
+  const rows = content.replace(/\r\n/g, "\n").split("\n");
+  return facts.map((fact) => bulletAt(rows, fact));
+}
+
+/** The wordings of a line (see MemoryView.says), kept as long as the file's facts are. */
+const plainTexts = new WeakMap<FactLine, string[]>();
+
 const RANK: Record<string, number> = { stated: 3, observed: 2, inferred: 1 };
 export const rank = (tag: string | null | undefined): number => RANK[tag ?? ""] ?? 0;
 
@@ -39,7 +71,6 @@ export class MemoryView {
   private readonly drafts = new Map<string, Draft>();
   private readonly lines = new Map<string, StoredLine[]>();
   private fileNames: FileNames | undefined;
-  private readonly plain = new WeakMap<FactLine, string[]>();
   private readonly freshIds = new Set<string>();
 
   constructor(files: StoredFile[], today: string) {
@@ -47,21 +78,21 @@ export class MemoryView {
     for (const f of files) {
       if (!isMemoryPath(f.path)) continue;
       this.contents.set(f.path, f.content);
-      this.heads.push({ path: f.path, ...headOf(f.content) });
-      this.load(f.path, f.content, factsOf(f.content));
+      const read = readFile(f.path, f.content);
+      this.heads.push({ path: f.path, ...read.head });
+      this.load(f.path, read.facts, read.bullets);
     }
   }
 
-  private load(path: string, content: string, facts: FactLine[]): void {
-    const rows = content.replace(/\r\n/g, "\n").split("\n");
-    const lines = facts.map((fact): StoredLine => {
+  private load(path: string, facts: FactLine[], bullets: Bullet[]): void {
+    const lines = facts.map((fact, i): StoredLine => {
       const history = fact.section?.trim().toLowerCase() === "history";
       const live = isLiveAt(fact, this.today) && !history;
       const start = fact.from ?? fact.at;
       return {
         path,
         fact,
-        ...bulletAt(rows, fact),
+        ...bullets[i]!,
         open: live && !fact.until && !fact.supersededBy,
         closed: !live,
         ...(start && start > this.today && !history && !fact.supersededBy ? { starts: start } : {}),
@@ -92,10 +123,10 @@ export class MemoryView {
   }
 
   private wordings(line: StoredLine): string[] {
-    let p = this.plain.get(line.fact);
+    let p = plainTexts.get(line.fact);
     if (p === undefined) {
       p = [plainText(line.sentence), ...(line.below ? [plainText(`${line.sentence} ${line.below}`)] : [])];
-      this.plain.set(line.fact, p);
+      plainTexts.set(line.fact, p);
     }
     return p;
   }
@@ -142,7 +173,9 @@ export class MemoryView {
   }
 
   withId(id: string): StoredLine[] {
-    return [...this.all()].filter((l) => l.fact.id === id);
+    const found: StoredLine[] = [];
+    for (const list of this.lines.values()) for (const l of list) if (l.fact.id === id) found.push(l);
+    return found;
   }
 
   has(path: string): boolean {
@@ -172,7 +205,7 @@ export class MemoryView {
 
   reload(path: string): void {
     const d = this.drafts.get(path);
-    if (d) this.load(path, d.content, d.facts());
+    if (d) this.load(path, d.facts(), bulletsOf(d.content, d.facts()));
   }
 
   content(path: string): string | undefined {

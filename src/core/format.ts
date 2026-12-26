@@ -224,7 +224,11 @@ export function normaliseKey(raw: string): string | null {
 /** FNV-1a, 32 bit: small, synchronous and identical in Workers and Node. */
 function fnv1a(text: string): number {
   let h = 0x811c9dc5;
-  const bytes = new TextEncoder().encode(text);
+  // Plain ASCII is its own UTF-8.
+  let i = 0;
+  for (let c; i < text.length && (c = text.charCodeAt(i)) < 0x80; i++) h = Math.imul(h ^ c, 0x01000193) >>> 0;
+  if (i === text.length) return h;
+  const bytes = new TextEncoder().encode(text.slice(i));
   for (const b of bytes) {
     h ^= b;
     h = Math.imul(h, 0x01000193) >>> 0;

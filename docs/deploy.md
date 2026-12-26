@@ -31,16 +31,43 @@ Workers Builds does not wait for GitHub Actions. If you want the tests to pass f
 ## What a deploy does
 
 1. Refuses to run on any branch but `main`.
-2. Reads the live Worker's vars, bindings and settings from Cloudflare, and the code settings (entry file, compatibility date and flags, observability, cron triggers) from `wrangler.toml`.
+2. Reads the live Worker's vars, bindings and settings from Cloudflare, and the code settings (entry file, compatibility date and flags, observability, cron triggers, the memory object and its migration) from `wrangler.toml`.
 3. Writes a temporary config that keeps every live var and binding. Secrets stay where they are; the script checks they exist but cannot read them.
 4. Stops before touching anything if a placeholder, a missing secret, a lost binding or a setting it does not know would result.
 5. Notes the active version, deploys, and checks that the new version still has everything.
-6. Checks the public address in `MCP_RESOURCE`: `/mcp` asks for sign-in (401), both OAuth documents answer, and `/` answers. It needs three clean rounds in a row and gives up after 24 rounds or four minutes, well inside Cloudflare's 20-minute build limit.
-7. If anything after the deploy is wrong, puts the noted version and its cron triggers back, checks again, and fails the build. If somebody else's deployment went live during the checks, it leaves that one alone and says so.
+6. Creates the cron triggers in `wrangler.toml` (the nightly tidy) if Wrangler has not already done so. They replace triggers set in the dashboard. The tidy itself runs only with the memory object switched on.
+7. Checks the public address in `MCP_RESOURCE`: `/mcp` asks for sign-in (401), both OAuth documents answer, and `/` answers. It needs three clean rounds in a row and gives up after 24 rounds or four minutes, well inside Cloudflare's 20-minute build limit.
+8. If anything after the deploy is wrong, puts the noted version and its cron triggers back, checks again, and fails the build. If somebody else's deployment went live during the checks, it leaves that one alone and says so.
 
 The build log shows setting names and version ids only, never values, addresses, resource ids, tokens or account ids.
 
 To change a var or secret, use **Settings > Variables and Secrets** in the dashboard. The next deploy keeps your change.
+
+## The deploy that creates the memory object
+
+The memory object is a Durable Object that does the heavy work ([architecture.md](architecture.md#where-the-work-runs)). The class is part of the code, so nothing needs creating first: the first deploy with it in `wrangler.toml` creates it. The script adds the binding, keeps it from then on, and fails if a deploy loses it.
+
+**That one deploy cannot be undone with a rollback.** Cloudflare: "Once a lifecycle change is deployed, rollbacks cannot take place to any version prior to the one that included the change" ([gradual deployments with Durable Objects](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/with-durable-objects/)). The script says so before it deploys. It still tries its automatic rollback if the checks fail, and expects a refusal. That is why the object arrives in two steps: this deploy creates it and sends it nothing, and a later one switches over, which can be rolled back to this one.
+
+If this deploy is bad, go forward to the old code:
+
+1. Make a branch from the commit that worked.
+2. In its `src/worker/index.ts` add `import { DurableObject } from "cloudflare:workers";` and `export class MemoryEngine extends DurableObject {}`.
+3. Take `wrangler.toml` and `scripts/deploy-live.ts` from the bad commit.
+4. Merge it. The class stays, empty and unused.
+
+You can also do these four steps first, before the new code. Then even the new code can be rolled back to the old.
+
+Keep the binding and the migration in `wrangler.toml` for good. To stop using the object, use the switch below.
+
+## Switch to the memory object
+
+Set the variable `USE_MEMORY_ENGINE` to `on` under **Settings > Variables and Secrets** to send work to the object, and to `off` to stop. Later deploys keep it. While it is off, agents do not get `memory_brief` and the nightly tidy is skipped.
+
+The deploy's own checks cannot see the object, because nothing reaches it without signing in. So after switching, check by hand:
+
+1. In a connected app, call `memory_brief` for a real task, then `memory_search`. Apps that were connected before may need to reconnect to see the new tool.
+2. In the dashboard open the Worker, then **Observability**, and look at the CPU time of the `MemoryEngine` entries. If `memory_brief` ends with `exceededCpu` or `exceededResources`, the Free plan does not give objects the 30 seconds: set `USE_MEMORY_ENGINE` to `off`, which takes effect at once.
 
 ## Add an optional feature
 
@@ -72,7 +99,7 @@ Secrets are the exception. Wrangler copies them from the newest upload, even if 
 - If you rolled back because a secret had a wrong value, set the right value before the next merge.
 - If the newest upload lacks a secret the live version has, or has a secret with the name of a live var, the deploy stops before touching anything and names the command that fixes it.
 
-A rollback restores code, vars and bindings. It does not undo changes to stored data (KV, D1, R2, Vectorize) or cron triggers; the automatic rollback restores the cron triggers separately, the other two do not. Cloudflare refuses a rollback to a version whose KV namespace or R2 bucket has been deleted.
+Cloudflare refuses a rollback past the deploy that created the memory object (above). A rollback restores code, vars and bindings. It does not undo changes to stored data (KV, D1, R2, Vectorize) or cron triggers; the automatic rollback restores the cron triggers separately, the other two do not. Cloudflare refuses a rollback to a version whose KV namespace or R2 bucket has been deleted.
 
 If the log says `ROLLBACK FAILED`, the Worker may be broken: use the dashboard steps with the version id printed there.
 
@@ -94,5 +121,6 @@ Checked on 26 December 2026 against the Workers Builds [configuration](https://d
 - **Whether a token without D1, Vectorize or AI permission may keep or add such a binding.** If not, the upload is refused and the live version stays.
 - **Whether the guard on `npx wrangler deploy` runs in a build.** The configuration page says two things. One paragraph: "The deploy command can still trigger a build: `wrangler deploy` runs `build.command` if configured." A note further down: "Currently, Workers Builds does not honor the configurations set in Custom Builds within your Wrangler configuration file." The first describes exactly what the guard needs, and the second may mean only Cloudflare's own build step, but no real build has settled it.
 - **What the settings call returns after a rollback.** The script takes it to be the newest upload, and uses it only to check secret names and for script-level settings such as limits and placement.
+- **Whether the build token may create a Durable Object class.** The docs name no permission beyond editing Workers scripts.
 - **How long a new version takes to reach every location.** That is why the check wants three clean rounds. A location that still serves the old version could, in theory, hide a fault in the new one.
 - Two of the API calls used (Worker settings and the workers.dev setting) are marked deprecated. If Cloudflare removes them, the script stops before deploying.

@@ -2,6 +2,7 @@
 // when it shares words, and a word counts for more the fewer lines have it. It cannot say whether two lines disagree,
 // repeat each other or are both true; the calling agent reads them and judges (docs/v3-contracts.md, contract D).
 import { tokenise } from "../search.ts";
+import type { FactLine } from "../types.ts";
 import type { StoredLine } from "./view.ts";
 
 /** A line in the fact's own file counts for this much more, so that it comes before an equally close one elsewhere. */
@@ -16,13 +17,25 @@ interface Entry {
   words: string[];
 }
 
+/** The words of a stored line, kept as long as its file's facts are (see readFile in view.ts). */
+const lineWords = new WeakMap<FactLine, string[]>();
+
+function wordsOfLine(line: StoredLine): string[] {
+  let words = lineWords.get(line.fact);
+  if (!words) lineWords.set(line.fact, (words = wordsOf(line.sentence)));
+  return words;
+}
+
 export class SimilarLines {
   private readonly entries: Entry[] = [];
   private readonly postings = new Map<string, number[]>();
+  // Both filled as asked for: the index never changes once it is built.
+  private readonly weights = new Map<string, number>();
+  private readonly sizes: number[] = [];
 
   constructor(lines: Iterable<StoredLine>) {
     for (const line of lines) {
-      const words = wordsOf(line.sentence);
+      const words = wordsOfLine(line);
       const at = this.entries.push({ line, words }) - 1;
       for (const w of words) {
         const list = this.postings.get(w);
@@ -33,8 +46,13 @@ export class SimilarLines {
   }
 
   private weight(word: string): number {
-    const n = this.postings.get(word)?.length ?? 0;
-    return Math.log(1 + (this.entries.length + 1) / (n + 0.5)) * (/^\d+$/.test(word) ? NUMBER_WEIGHT : 1);
+    let w = this.weights.get(word);
+    if (w === undefined) {
+      const n = this.postings.get(word)?.length ?? 0;
+      w = Math.log(1 + (this.entries.length + 1) / (n + 0.5)) * (/^\d+$/.test(word) ? NUMBER_WEIGHT : 1);
+      this.weights.set(word, w);
+    }
+    return w;
   }
 
   /** The lines closest to a text, the closest first; `path` is the file the text goes in. */
@@ -47,7 +65,7 @@ export class SimilarLines {
     return [...scores]
       .map(([at, shared]) => {
         const { line, words } = this.entries[at]!;
-        const size = words.reduce((sum, w) => sum + this.weight(w), 0);
+        const size = (this.sizes[at] ??= words.reduce((sum, w) => sum + this.weight(w), 0));
         return { line, at, score: (shared / Math.sqrt(size)) * (line.path === path ? SAME_FILE : 1) };
       })
       .sort((a, b) => b.score - a.score || a.at - b.at)
@@ -60,16 +78,28 @@ export class SimilarLines {
     const weights = new Map([...this.postings].filter(([, list]) => list.length <= COMMON).map(([w]) => [w, this.weight(w)]));
     const sizes = this.entries.map((e) => e.words.reduce((sum, w) => sum + (weights.get(w) ?? 0), 0));
     const out: Array<{ a: StoredLine; b: StoredLine; score: number }> = [];
+    // What each later line shares with this one, in an array that is wiped after every line. Weights are above 0, so 0 means nothing yet.
+    const shared = new Float64Array(this.entries.length);
+    const met: number[] = [];
     this.entries.forEach((e, i) => {
-      const shared = new Map<number, number>();
       for (const w of e.words) {
         const weight = weights.get(w);
-        if (weight !== undefined) for (const j of this.postings.get(w)!) if (j > i) shared.set(j, (shared.get(j) ?? 0) + weight);
+        if (weight === undefined) continue;
+        const list = this.postings.get(w)!;
+        let at = list.length;
+        while (at > 0 && list[at - 1]! > i) at--;
+        for (; at < list.length; at++) {
+          const j = list[at]!;
+          if (shared[j] === 0) met.push(j);
+          shared[j]! += weight;
+        }
       }
-      for (const [j, sum] of shared) {
-        const score = sum / Math.sqrt(sizes[i]! * sizes[j]!);
+      for (const j of met) {
+        const score = shared[j]! / Math.sqrt(sizes[i]! * sizes[j]!);
         if (score >= atLeast) out.push({ a: e.line, b: this.entries[j]!.line, score });
+        shared[j] = 0;
       }
+      met.length = 0;
     });
     return out.sort((x, y) => y.score - x.score);
   }
