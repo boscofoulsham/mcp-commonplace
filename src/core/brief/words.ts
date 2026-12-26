@@ -197,11 +197,13 @@ export function properNameIn(raw: string, n: NamePhrase): boolean {
 }
 
 /**
- * A line that tells agents what they must or must not do. Wide on purpose: a rule taken for a
- * preference could be dropped quietly, a preference taken for a rule only costs a few tokens.
+ * A line that tells agents what they must or must not do, going by common wordings. It only decides
+ * what is shown first. No word list can know every way to state a rule, so nothing may be dropped
+ * because this says no: index.ts names every line of the guidance files it does not show.
+ * Memory is written in the third person, so any name can be the one to ask.
  */
 const RULE =
-  /\b(?:never|always|must|mustn'?t|do not|don'?t|cannot|can'?t|avoid|refuse|stop|make sure|check with|may not|not allowed|forbidden|only (?:if|when|after|with)|ask (?:me |him |her |them |us |the user )?(?:before|first)|without (?:asking|approval|permission|my|his|her|their)|unless|no longer|required?|has to|have to|under no|should(?:n'?t)?|every)\b|^no\s|, not\b|\b(?:jamais|toujours|nunca|siempre|niemals|nie|immer|muss|darf nicht|mai|sempre)\b|(?:絶対|必ず|禁止|不要|必须|务必|从不)/iu;
+  /\b(?:never|always|must|mustn'?t|do not|don'?t|cannot|can'?t|avoid|refuse|stop|make sure|check with|may not|not allowed|forbidden|only (?:if|when|after|with)|(?:ask|check|confirm|clear)(?: \S+){0,4} (?:before|first)|(?:approval|sign-off|go-ahead|say-so|permission) (?:before|from|for)|(?:does not|doesn'?t) want|forbids?|nobody|no one|without (?:asking|approval|permission|my|his|her|their)|unless|no longer|required?|has to|have to|under no|should(?:n'?t)?|every)\b|^no\s|, not\b|\b(?:jamais|toujours|nunca|siempre|niemals|nie|immer|muss|darf nicht|mai|sempre)\b|(?:絶対|必ず|禁止|不要|必须|务必|从不)/iu;
 
 export function isRule(text: string): boolean {
   // Phones and chat apps write don’t with a curly apostrophe.

@@ -15,7 +15,7 @@ export const SERVER_INSTRUCTIONS = `Call memory_brief first in every task. This 
 
 At the start of every task, before you answer or use another tool, call memory_brief once. Give it the user's request as task, and in also two or three other ways to say it that name the people, projects and topics involved. It returns the user's rules and preferences, the current facts for the task, lessons from earlier agent work and open runs, each with its source.
 - Work within the rules and preferences it lists, unless the user says otherwise now. Values under check_first look out of date or disagree: confirm them with the user before relying on them.
-- Open files named under left_out with memory_read when the task needs them. Use memory_search when a question comes up that the brief does not answer.
+- left_out names what did not fit. Before you act, open the lines marked "read before acting" with memory_read: they may be rules. Open the others when the task needs them. Use memory_search when a question comes up that the brief does not answer.
 - If memory_brief is not available, use memory_search on the task's key terms and read profile.md, preferences.md and topics/agent-lessons.md with memory_read.
 
 While working:

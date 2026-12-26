@@ -298,7 +298,7 @@ describe("nothing goes missing without a word", () => {
     const files = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`areas/plant-${i}.md`, file(`plant-${i}`, [said(`Agents must never water plant ${i} in the north greenhouse.`)])]));
     const r = await run(files, { task: "Tidy the office", max_tokens: 300 });
     expect(r.tokens).toBeLessThanOrEqual(300);
-    expect(r.notes.join()).toMatch(/standing rules?.*read them before acting/);
+    expect(r.notes.join()).toMatch(/standing lines?.*read them before acting/);
   });
 
   it("names the values of a disagreement that are too many to show", async () => {
@@ -306,6 +306,66 @@ describe("nothing goes missing without a word", () => {
     const r = await run({ "areas/shop.md": file("shop", lines) }, { task: "shop rent", max_tokens: 12_000 });
     expect(r.check_first[0]!.items).toHaveLength(4);
     expect(accounted(r).size).toBe(7);
+  });
+});
+
+/** Lines of the files every task relies on. Whether one is a rule is for the reader to judge, so none may vanish, however it is worded. */
+describe("standing lines never depend on their wording", () => {
+  const WORDINGS = [
+    "Ask Alex before contacting his family.",
+    "Get Alex's approval before sharing his home address.",
+    "Confirm with Alex before publishing.",
+    "Wait for Alex's go-ahead before deploying.",
+    "Alex doesn't want agents to post publicly.",
+    "Alex forbids sharing revenue figures.",
+    "Nobody contacts the Wellway team directly except Alex.",
+    "Keep salaries out of all documents.",
+    // No list of rule words will hold these.
+    "Weekend calls are a sore point with Alex.",
+    "Salaries stay between Alex and Ruth.",
+    "The Hull supplier is off limits.",
+    "Hands off the payroll folder.",
+    "Alex takes care of the bank himself.",
+  ];
+  const PATHS = ["preferences.md", "profile.md", "topics/agent-lessons.md"];
+
+  it.each(PATHS)("shows or names every line of %s, at any budget", async (path) => {
+    const files = { ...corpusFiles, [path]: `${corpusFiles[path]!.trimEnd()}\n${WORDINGS.map((t) => said(t)).join("\n")}\n` };
+    const all = files[path]!.split("\n").flatMap((l, i) => (/^- /.test(l) && !/until:/.test(l) ? [`${path}:${i + 1}`] : []));
+    for (const task of ["Draft this month's investor update.", "Write a blog post for the launch", "Pay the outstanding invoices", "zebra"]) {
+      for (const max_tokens of [500, 2000, 12_000]) {
+        const r = await run(files, { task, max_tokens });
+        const seen = accounted(r);
+        expect(all.filter((at) => !seen.has(at)), `${task} ${max_tokens}`).toEqual([]);
+        const shown = new Set(allItems(r).map((i) => `${i.path}:${i.line}`));
+        for (const l of r.left_out) if (l.path === path && !l.why.startsWith("held back") && l.lines?.some((n) => !shown.has(`${path}:${n}`))) expect(l.why).toMatch(/before (?:you act|acting)/);
+        if (max_tokens === 12_000) for (const t of WORDINGS) expect(r.brief).toContain(t);
+      }
+    }
+  });
+
+  it("names or counts the lessons and preferences of projects the task is not about, without crowding it out", async () => {
+    const files: Record<string, string> = { "areas/launch.md": SMALL["areas/launch.md"]! };
+    for (let i = 0; i < 40; i++) {
+      files[`projects/plant-${i}/preferences.md`] = file(`plant-${i} preferences`, [said(`North greenhouse ${i} is off limits.`)]);
+      files[`projects/plant-${i}/topics/lessons.md`] = file(`plant-${i} lessons`, [said(`Hands off the south greenhouse ${i}.`), said("Never water the roses.")]);
+    }
+    for (const max_tokens of [300, 2000]) {
+      const r = await run(files, { task: "Plan the Snoozly launch", max_tokens });
+      expect(r.brief).toContain("14 April 2027");
+      const named = [...accounted(r)].filter((at) => at.startsWith("projects/")).length;
+      const counted = Number(r.notes.map((n) => /^(\d+) more standing lines?/.exec(n)?.[1]).find(Boolean) ?? 0);
+      // The rose rule repeats word for word, so once it is shown its copies need no mention.
+      expect(named + counted).toBeGreaterThanOrEqual(80);
+      expect(r.brief).toContain("Never water the roses.");
+    }
+  });
+
+  it("says an older rule looks replaced, not that it did not fit", async () => {
+    const rules = [said("Never spend more than £200 on ads without asking Alex.", "2026-01-01"), said("Never spend more than £500 on ads without asking Alex.", "2026-06-01")];
+    const r = await run({ "preferences.md": file("Preferences", rules) }, { task: "Tidy the office" });
+    expect(r.brief).toContain("£500");
+    expect(r.left_out).toEqual([{ path: "preferences.md", lines: [6], why: expect.stringContaining("looks out of date") as string }]);
   });
 });
 

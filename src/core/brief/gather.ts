@@ -72,6 +72,17 @@ export function isLessons(path: string): boolean {
   return /(?:^|[/-])lessons(?:-[a-z0-9-]+)?\.md$/.test(path);
 }
 
+/** Files that hold what the user wants in general. A line of theirs is never dropped without a word (see leftOut in index.ts). */
+export function isGuidance(path: string): boolean {
+  return isStanding(path) || isPreferences(path);
+}
+
+/** Whether guidance is for this task: outside any project, or in the project of one of the two best files. */
+export function applies(path: string, files: { file: FileInfo }[]): boolean {
+  const p = projectOf(path);
+  return p === null || files.slice(0, 2).some((f) => projectOf(f.file.path) === p);
+}
+
 export function isStanding(path: string): boolean {
   return path === "profile.md" || path === "preferences.md" || isLessons(path);
 }
@@ -263,7 +274,7 @@ export async function gather(
   // Always-on material first, so a preference stays a preference however it is found later.
   for (const file of index.files.values()) {
     const { path } = file;
-    if (isPreferences(path) && (path === "preferences.md" || (bestFit > 0 && fits.slice(0, 2).some((f) => projectOf(f.file.path) === projectOf(path))))) {
+    if (isPreferences(path) && applies(path, fits)) {
       for (const d of file.lines) {
         const m = match.get(d) ?? 0;
         if (isRule(d.text)) offer(d, "rule", 0.8 + 0.2 * m + quality(d), "standing rule");
@@ -273,7 +284,7 @@ export async function gather(
       file.lines.forEach((d, i) => {
         const m = match.get(d) ?? 0;
         if (setByUser(d) && isRule(d.text)) offer(d, "rule", 0.8 + 0.2 * m + quality(d), "standing rule");
-        else offer(d, "user", (i === 0 ? 0.6 : 0.16) + 0.6 * m + quality(d), i === 0 ? "who the user is" : "about the user");
+        else offer(d, "user", Math.max(setByUser(d) ? FLOOR : 0, (i === 0 ? 0.6 : 0.16) + 0.6 * m + quality(d)), i === 0 ? "who the user is" : "about the user");
       });
     } else if (isLessons(path)) {
       for (const d of file.lines) {
@@ -284,7 +295,9 @@ export async function gather(
         }
         // The brief already holds what "read profile.md first" asks for.
         const redundant = /\b(?:profile|preferences)\.md\b/.test(d.text) ? -0.3 : 0;
-        offer(d, "lesson", (isRule(d.text) ? 0.34 : 0.2) + 0.6 * (match.get(d) ?? 0) + quality(d) + redundant, "lesson from earlier agent work");
+        // What the user said is shown whenever there is room: it may be a rule in words isRule does not know.
+        const least = setByUser(d) && applies(path, fits) ? FLOOR : 0;
+        offer(d, "lesson", Math.max(least, (isRule(d.text) ? 0.34 : 0.2) + 0.6 * (match.get(d) ?? 0) + quality(d) + redundant), "lesson from earlier agent work");
       }
     } else {
       for (const d of file.lines) {

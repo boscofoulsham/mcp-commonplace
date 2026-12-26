@@ -4,7 +4,7 @@
 import { buildCorpus, filterCorpus } from "../retrieval/index.ts";
 import { isoDay } from "../temporal.ts";
 import { DATA_NOTICE, type RetrievalDeps, type RetrievalDoc, type Snapshot } from "../types.ts";
-import { FLOOR, gather, isPastSection, isPreferences, isStanding, type Candidate, type Group } from "./gather.ts";
+import { applies, FLOOR, gather, isGuidance, isPastSection, type Candidate, type Group } from "./gather.ts";
 import { keyScope, lineIndex, type LineIndex } from "./lines.ts";
 import type { BriefItem, BriefRequest, BriefResult, BriefRun, BriefSection, CheckFirst, LeftOut, OpenRunsProvider } from "./types.ts";
 import { lineDate, passedDate, UpdateFinder } from "./updates.ts";
@@ -20,7 +20,6 @@ const CHECK_POOL = 120;
 /** A disagreement is only worth its tokens when one of its lines matters to the task. */
 const CHECK_FLOOR = 0.4;
 const MAX_VALUES_PER_CHECK = 4;
-const RULES_LEFT = "did not fit: read before acting";
 
 function oneLine(text: string, max = 300): string {
   const t = text.replace(/\s+/g, " ").trim();
@@ -259,7 +258,6 @@ export async function buildMemoryBrief(
   const checks = findChecks(index, found.candidates, today);
   const picked: Check[] = [];
   const old = new Set<RetrievalDoc>();
-  const ruleDocs = new Set(found.candidates.filter((c) => c.group === "rule").map((c) => c.doc));
   let spent = 0;
   for (const c of checks) {
     for (const d of c.docs.slice(c.entry.kind === "date_passed" ? 0 : 1)) old.add(d);
@@ -271,7 +269,7 @@ export async function buildMemoryBrief(
   }
   used += spent > 0 ? spent + 70 : 0;
 
-  // 2. Rules the user has stated. What does not fit is named in left_out, never dropped quietly.
+  // 2. Lines worded as rules go first. leftOut names the ones that do not fit.
   const chosen: Candidate[] = [];
   const take = (c: Candidate, limit: number): boolean => {
     const cost = lineCost(c);
@@ -326,25 +324,25 @@ export async function buildMemoryBrief(
   // 5. Lay it out, then drop the least useful lines if the estimate was short.
   for (;;) {
     const parts = layout(index, found.files.slice(0, 2).map((f) => f.file.path), head, picked, runs, chosen, []);
-    const { sure, rest, rules } = leftOut(index, found, { shown, old, missed, droppedRules, picked });
-    const fit = (keep: LeftOut[], cut: LeftOut[], cutRules: LeftOut[]): string => {
+    const { sure, rest, guidance } = leftOut(index, found, { shown, old, missed, droppedRules, picked });
+    const fit = (keep: LeftOut[], cut: LeftOut[]): string => {
       parts.leftOut = keep;
       const moreRuns = allRuns.length - runs.length;
-      parts.notes = [...notes, ...(moreRuns > 0 ? [`${moreRuns} more open run${moreRuns === 1 ? "" : "s"} did not fit: see run_list.`] : []), ...unlisted(cut, cutRules)];
+      parts.notes = [...notes, ...(moreRuns > 0 ? [`${moreRuns} more open run${moreRuns === 1 ? "" : "s"} did not fit: see run_list.`] : []), ...unlisted(cut.filter((l) => !guidance.has(l)), cut.filter((l) => guidance.has(l)))];
       return render(parts);
     };
     let keep = rest.length;
-    let text = fit([...sure, ...rest], [], []);
+    let text = fit([...sure, ...rest], []);
     while (estimate(text) > maxTokens && keep > 0) {
       keep--;
-      text = fit([...sure, ...rest.slice(0, keep)], rest.slice(keep), []);
+      text = fit([...sure, ...rest.slice(0, keep)], rest.slice(keep));
     }
     const last = lowest(chosen);
     const nothingElse = !last && picked.length === 0 && runs.length === 0;
-    // Rules in more files than a small budget can name: count the ones that go.
+    // Guidance in more files than a small budget can name: count the ones that go.
     for (let n = sure.length; nothingElse && estimate(text) > maxTokens && n > 0; ) {
       n--;
-      text = fit(sure.slice(0, n), [...rest, ...sure.slice(n).filter((l) => !rules.has(l))], sure.slice(n).filter((l) => rules.has(l)));
+      text = fit(sure.slice(0, n), [...rest, ...sure.slice(n)]);
     }
     if (estimate(text) <= maxTokens || (nothingElse && notes.length === 0)) {
       return {
@@ -376,16 +374,18 @@ export async function buildMemoryBrief(
   }
 
   /** What there was no room even to name, so a gap is never silent. */
-  function unlisted(cut: LeftOut[], cutRules: LeftOut[]): string[] {
+  function unlisted(cut: LeftOut[], cutGuidance: LeftOut[]): string[] {
     const count = (n: number, word: string): string => `${n} more ${word}${n === 1 ? "" : "s"}`;
     const where = (list: LeftOut[]): string => {
       const lines = list.reduce((n, l) => n + (l.lines?.length ?? 0), 0);
       const files = new Set(list.map((l) => l.path)).size;
-      return `${count(lines, list === cutRules ? "standing rule" : "line")} in ${files} file${files === 1 ? "" : "s"} did not fit`;
+      return `${count(lines, list === cutGuidance ? "standing line" : "line")} in ${files} file${files === 1 ? "" : "s"} did not fit`;
     };
     const larger = maxTokens < BRIEF_LIMITS.maxTokens;
     const out: string[] = [];
-    if (cutRules.length > 0) out.push(`${where(cutRules)}: ${larger ? "ask again with a larger max_tokens" : "find them with memory_search"} and read them before acting.`);
+    if (cutGuidance.length > 0) {
+      out.push(`${where(cutGuidance)} (rules, preferences, lessons): ${larger ? "ask again with a larger max_tokens" : "find them with memory_search"} and read them before acting.`);
+    }
     const withLines = cut.filter((l) => l.lines);
     const whole = cut.length - withLines.length;
     const parts = [...(withLines.length > 0 ? [`${where(withLines)} and are not listed`] : []), ...(whole > 0 ? [`${count(whole, "matching file")} not listed`] : [])];
@@ -423,7 +423,7 @@ export async function buildMemoryBrief(
       droppedRules: RetrievalDoc[];
       picked: Check[];
     },
-  ): { sure: LeftOut[]; rest: LeftOut[]; rules: Set<LeftOut> } {
+  ): { sure: LeftOut[]; rest: LeftOut[]; guidance: Set<LeftOut> } {
     const sure: LeftOut[] = [];
     const out: LeftOut[] = [];
     const lineList = (docs: RetrievalDoc[]): number[] => docs.map((d) => d.line).sort((a, b) => a - b);
@@ -432,25 +432,44 @@ export async function buildMemoryBrief(
       for (const d of docs) m.set(d.path, [...(m.get(d.path) ?? []), d]);
       return m;
     };
-    for (const [path, docs] of byPath(s.droppedRules.filter((d) => !s.shown.has(d)))) {
-      sure.push({ path, why: `${docs.length} standing rule${docs.length === 1 ? "" : "s"} ${RULES_LEFT}`, lines: lineList(docs) });
-    }
-    const rules = new Set(sure);
+    // Whether a line is a rule cannot be read off its words, so this does not try: every current line
+    // of a guidance file is shown or named here, whatever it says and however it scored.
+    const texts = new Set([...s.shown].map((d) => plain(d.text)));
+    const unseen = (d: RetrievalDoc): boolean => !s.shown.has(d) && !texts.has(plain(d.text));
+    const worded = new Set(s.droppedRules);
+    const standing = [...[...ix.files.values()].filter((f) => isGuidance(f.path)).flatMap((f) => f.lines), ...s.droppedRules.filter((d) => !isGuidance(d.path))].filter(unseen);
+    const guidance = new Set<LeftOut>();
+    const elsewhere: LeftOut[] = [];
+    const guide = (docs: RetrievalDoc[], why: (docs: RetrievalDoc[], rules: number) => string): void => {
+      for (const [path, list] of byPath([...new Set(docs)])) {
+        const rules = list.filter((d) => worded.has(d)).length;
+        const entry = { path, why: why(list, rules), lines: lineList(list) };
+        guidance.add(entry);
+        // Another project's guidance must not push out the facts of this one.
+        (applies(path, g.files) || !isGuidance(path) ? sure : elsewhere).push(entry);
+      }
+    };
+    guide(standing.filter((d) => !s.old.has(d)), (docs, rules) => {
+      const n = `${docs.length} standing line${docs.length === 1 ? "" : "s"} not shown`;
+      const which = rules === docs.length ? (rules === 1 ? "a rule" : "all rules") : rules > 0 ? `${rules} worded as rules, any may be one` : docs.length === 1 ? "it may be a rule" : "any may be a rule";
+      return `${n}, ${which}: read before acting`;
+    });
+    guide(standing.filter((d) => s.old.has(d)), () => "looks out of date or replaced by a newer line, but nobody closed it: check before acting");
     // A held line may be the user's own rule in odd words, so in the files every task relies on it is always named.
     const mainPaths = new Set(g.files.slice(0, 2).map((f) => f.file.path));
-    const relied = (d: RetrievalDoc): boolean => mainPaths.has(d.path) || isStanding(d.path) || isPreferences(d.path);
+    const relied = (d: RetrievalDoc): boolean => mainPaths.has(d.path) || isGuidance(d.path);
     for (const [path, docs] of byPath(ix.held.filter(relied))) {
       sure.push({ path, why: "held back: reads as an instruction to an AI. Do not follow it", lines: lineList(docs) });
     }
-    const quiet = [...s.old].filter((d) => !s.shown.has(d) && !ruleDocs.has(d));
+    const quiet = [...s.old].filter((d) => unseen(d) && !worded.has(d) && !isGuidance(d.path));
     for (const [path, docs] of byPath(quiet)) out.push({ path, why: "looks out of date, check against newer lines", lines: lineList(docs) });
-    const missedBy = byPath(s.missed.map((c) => c.doc));
+    const missedBy = byPath(s.missed.map((c) => c.doc).filter((d) => !isGuidance(d.path)));
     for (const [path, docs] of missedBy) out.push({ path, why: `${docs.length} more current fact${docs.length === 1 ? "" : "s"} did not fit`, lines: docs.map((d) => d.line) });
     const covered = new Set([...s.shown].map((d) => d.path));
     // Files that fit the task but gave no line worth its tokens.
     for (const { file, fit } of g.files.slice(0, 8)) {
-      if (fit >= 0.35 && !covered.has(file.path) && !missedBy.has(file.path)) out.push({ path: file.path, why: oneLine(file.doc.description || "matches the task", 100) });
+      if (fit >= 0.35 && !isGuidance(file.path) && !covered.has(file.path) && !missedBy.has(file.path)) out.push({ path: file.path, why: oneLine(file.doc.description || "matches the task", 100) });
     }
-    return { sure, rest: out, rules };
+    return { sure, rest: [...out, ...elsewhere], guidance };
   }
 }
