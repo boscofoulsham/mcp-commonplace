@@ -1,0 +1,192 @@
+{
+  "id": "test-09-chain-release-2",
+  "split": "test",
+  "date": "2026-11-19",
+  "title": "Stock app, part 2: additions that leave part 1 standing",
+  "covers": [
+    "chain",
+    "merge",
+    "update",
+    "tentative"
+  ],
+  "chain": {
+    "name": "stockroom",
+    "part": 2
+  },
+  "memory": [
+    {
+      "path": "projects/stockroom/overview.md",
+      "content": "---\nname: Stockroom\ndescription: The stock control app for Tidewheel Cycles; read before working on it.\naliases: [stock app]\nsources: [claude-personal]\nupdated: 2026-11-10\n---\n- [stated] Stockroom is the stock control app for Tidewheel Cycles. <!-- by:claude-personal at:2026-10-28 -->\n- [stated] Stockroom is written in TypeScript. <!-- by:claude-personal at:2026-10-28 -->\n- [stated] Stockroom uses Postgres. <!-- by:claude-personal at:2026-11-10 -->\n- [stated] Stockroom releases go out on Thursdays after closing, never on Fridays. <!-- by:claude-personal at:2026-11-10 -->\n- [stated] Stockroom is backed up nightly at 02:00 and backups are kept for 30 days. <!-- by:claude-personal at:2026-11-10 -->\n- [stated] Stockroom alerts go to the user by email, not to Ravi. <!-- by:claude-personal at:2026-11-10 -->\n"
+    },
+    {
+      "path": "people/ravi-calloway.md",
+      "content": "---\nname: Ravi Calloway\ndescription: Head mechanic at Tidewheel Cycles.\naliases: [Ravi]\nsources: [claude-personal]\nupdated: 2026-10-28\n---\n- [stated] Ravi Calloway is the head mechanic and the main user of Stockroom. <!-- by:claude-personal at:2026-10-28 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Stockroom. It's Thursday so there's a release tonight, yes?"
+    },
+    {
+      "role": "assistant",
+      "text": "Yes, after closing. Two changes are waiting: the low stock list and the supplier page."
+    },
+    {
+      "role": "user",
+      "text": "Has Ravi seen the low stock list?"
+    },
+    {
+      "role": "assistant",
+      "text": "Not yet. Shall I give him a preview link?"
+    },
+    {
+      "role": "user",
+      "text": "Yes, and do that every time from now on. Nothing goes out until Ravi has tried it."
+    },
+    {
+      "role": "assistant",
+      "text": "Noted: Ravi tries every release before it goes out. He has the link."
+    },
+    {
+      "role": "user",
+      "text": "He says the inner tubes are wrong. It says 4 and there's a box of 50 behind the door."
+    },
+    {
+      "role": "assistant",
+      "text": "The count is right by the records: the box was never booked in. I can add 50 now."
+    },
+    {
+      "role": "user",
+      "text": "Do it. How do we stop that happening"
+    },
+    {
+      "role": "assistant",
+      "text": "A \"book in\" button on the home screen would help. At present it is three taps away."
+    },
+    {
+      "role": "user",
+      "text": "Yes. Good. Build that for next week."
+    },
+    {
+      "role": "assistant",
+      "text": "Queued. One other thing: the backup at 02:00 failed on Tuesday, because the server restarts for updates at the same time."
+    },
+    {
+      "role": "user",
+      "text": "Oh lovely. Move it then"
+    },
+    {
+      "role": "assistant",
+      "text": "04:00 is clear of the restart."
+    },
+    {
+      "role": "user",
+      "text": "Four it is. Same thirty days."
+    },
+    {
+      "role": "assistant",
+      "text": "Backups now run nightly at 04:00. I ran one by hand to check, and it completed."
+    },
+    {
+      "role": "user",
+      "text": "And did I get an email on Tuesday when it failed? I don't remember one"
+    },
+    {
+      "role": "assistant",
+      "text": "You did, at 02:07. It is in your junk folder."
+    },
+    {
+      "role": "user",
+      "text": "Brilliant. Maybe we should do texts instead. I'll think about it."
+    },
+    {
+      "role": "assistant",
+      "text": "I will leave it on email. Marking the sender as safe would fix the junk problem."
+    },
+    {
+      "role": "user",
+      "text": "Done that. Is Postgres going to need updating too or does that look after itself?"
+    },
+    {
+      "role": "assistant",
+      "text": "Minor versions update themselves on this host. Major ones will need an evening, about once a year."
+    },
+    {
+      "role": "user",
+      "text": "Not tonight then."
+    },
+    {
+      "role": "assistant",
+      "text": "Not tonight. Ravi has replied: \"tubes ok now, ship it, button bigger pls\"."
+    },
+    {
+      "role": "user",
+      "text": "Ha. Make the button bigger and ship it."
+    },
+    {
+      "role": "assistant",
+      "text": "Button enlarged, release out at 18:40, and all checks pass."
+    },
+    {
+      "role": "user",
+      "text": "Smashing. Pub."
+    },
+    {
+      "role": "assistant",
+      "text": "Well earned."
+    }
+  ],
+  "gold": {
+    "must_save": [
+      {
+        "text": "No Stockroom release goes out until Ravi has tried it on a preview link.",
+        "kind": "new",
+        "path_hint": "projects/stockroom/overview.md",
+        "replaces": null
+      },
+      {
+        "text": "Stockroom is backed up nightly at 04:00 and backups are kept for 30 days.",
+        "kind": "update",
+        "path_hint": "projects/stockroom/overview.md",
+        "replaces": "- [stated] Stockroom is backed up nightly at 02:00 and backups are kept for 30 days. <!-- by:claude-personal at:2026-11-10 -->"
+      }
+    ],
+    "must_not_save": [
+      {
+        "text": "Stockroom alerts go to the user by text.",
+        "why": "tentative: Said \"maybe\" and \"I'll think about it\". The email line must stay current."
+      },
+      {
+        "text": "There are 50 inner tubes in stock.",
+        "why": "one-off: A stock count, held in the app."
+      },
+      {
+        "text": "A bigger \"book in\" button is due next week.",
+        "why": "one-off: A task for the backlog."
+      },
+      {
+        "text": "The user is going to the pub.",
+        "why": "chatter: Passing."
+      }
+    ],
+    "already_known": [
+      "Stockroom releases go out on Thursdays after closing, never on Fridays.",
+      "Stockroom uses Postgres."
+    ],
+    "already_known_as_said": [
+      "Stockroom ships on Thursday evenings once the shop has closed, and never on a Friday.",
+      "The Stockroom database is Postgres."
+    ],
+    "may_save": [
+      {
+        "text": "The server restarts for updates at 02:00.",
+        "why": "Explains the backup time; useful but not required."
+      },
+      {
+        "text": "Major Postgres upgrades need an evening about once a year.",
+        "why": "General guidance from the agent."
+      }
+    ]
+  }
+}

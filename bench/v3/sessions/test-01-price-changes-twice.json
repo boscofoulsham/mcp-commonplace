@@ -1,0 +1,213 @@
+{
+  "id": "test-01-price-changes-twice",
+  "split": "test",
+  "date": "2026-12-04",
+  "title": "Pricing the bakery box, with a price that moves twice",
+  "covers": [
+    "value-changes-twice",
+    "update",
+    "already-known"
+  ],
+  "memory": [
+    {
+      "path": "areas/pennyfold-bakery.md",
+      "content": "---\nname: Pennyfold Bakery\ndescription: The user's bakery; read for products, prices and deliveries.\naliases: [Pennyfold]\nsources: [claude-personal]\nupdated: 2026-06-15\n---\n- [stated] The Pennyfold weekly bread box costs 22 pounds. <!-- by:claude-personal at:2026-06-01 key:pennyfold.box-price -->\n- [stated] The bread box holds two loaves, six rolls and one cake. <!-- by:claude-personal at:2026-06-01 -->\n- [stated] Box orders close on Tuesday at 18:00. <!-- by:claude-personal at:2026-06-15 key:pennyfold.order-cutoff -->\n- [stated] Deliveries go out on Fridays by cargo bike. <!-- by:claude-personal at:2026-06-15 -->\n"
+    },
+    {
+      "path": "topics/baking-costs.md",
+      "content": "---\nname: baking costs\ndescription: Ingredient and packaging costs for Pennyfold.\naliases: []\nsources: [claude-code, claude-personal]\nupdated: 2026-08-11\n---\n- [stated] Pennyfold buys flour from Oxley Mill. <!-- by:claude-personal at:2026-05-20 -->\n- [observed] Ingredients for one bread box cost about 7.10 pounds. <!-- by:claude-code at:2026-08-11 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Flour has gone up again. I want to redo the numbers on the weekly box before the new year."
+    },
+    {
+      "role": "assistant",
+      "text": "Happy to. The box is 22 pounds at the moment, with ingredients around 7.10. What has flour gone up to?"
+    },
+    {
+      "role": "user",
+      "text": "Works out about 60p more per box. And the cardboard's up too, call it 20p."
+    },
+    {
+      "role": "assistant",
+      "text": "So ingredients and packaging rise by about 80p, to roughly 7.90 for ingredients plus the extra on the carton. At 22 pounds that eats a little under 4% of the price."
+    },
+    {
+      "role": "user",
+      "text": "Let's put it up to 24 then."
+    },
+    {
+      "role": "assistant",
+      "text": "24 pounds. Shall I update the web page text?"
+    },
+    {
+      "role": "user",
+      "text": "Yeah do that."
+    },
+    {
+      "role": "assistant",
+      "text": "Here it is: \"The Pennyfold weekly box. Two loaves, six rolls and a cake, delivered to your door. 24 pounds.\""
+    },
+    {
+      "role": "user",
+      "text": "Nice. While we're here can you check whether \"delivered to your door\" is a lie if it's a flat and we leave it in the lobby"
+    },
+    {
+      "role": "assistant",
+      "text": "It is a stretch. \"Delivered by bike every Friday\" is accurate and more charming."
+    },
+    {
+      "role": "user",
+      "text": "Ooh yes. Use that"
+    },
+    {
+      "role": "assistant",
+      "text": "Done. Would you like to announce the new price to existing customers?"
+    },
+    {
+      "role": "user",
+      "text": "Yes, short note. Hang on, I forgot the bike rider's wage goes up in January as well. That's about 1.50 a box"
+    },
+    {
+      "role": "assistant",
+      "text": "Then at 24 you are only 20p better off than today in real terms once flour, card and wages are in: 80p plus 1.50 is 2.30, against a rise of 2 pounds. In fact you are 30p worse off."
+    },
+    {
+      "role": "user",
+      "text": "Did you just change your mind mid sentence"
+    },
+    {
+      "role": "assistant",
+      "text": "I did. The first figure was wrong. 30p worse off is right."
+    },
+    {
+      "role": "user",
+      "text": "OK so 24 is no good. What if I drop a roll instead?"
+    },
+    {
+      "role": "assistant",
+      "text": "Five rolls saves about 25p a box. It would not quite close the gap, and people notice."
+    },
+    {
+      "role": "user",
+      "text": "They'd notice. Mrs Pemberton-Vance would write to the paper. No, still six rolls. Make it 26"
+    },
+    {
+      "role": "assistant",
+      "text": "26 pounds. That leaves you about 1.70 better off per box."
+    },
+    {
+      "role": "user",
+      "text": "Does 26 look weird? 25 looks cleaner"
+    },
+    {
+      "role": "assistant",
+      "text": "25 leaves 70p. Either is fine on the page. Which matters more, margin or roundness?"
+    },
+    {
+      "role": "user",
+      "text": "Margin. My accountant would have my head. Keep it at 26. Final. I'm writing it on the wall"
+    },
+    {
+      "role": "assistant",
+      "text": "26 pounds, on the wall. When does it start?"
+    },
+    {
+      "role": "user",
+      "text": "8 January box"
+    },
+    {
+      "role": "assistant",
+      "text": "Customer note:\n\n\"From the box of 8 January our weekly box will be 26 pounds. Flour, card and wages have all gone up, and we would rather charge a bit more than shrink your bread.\""
+    },
+    {
+      "role": "user",
+      "text": "That's lovely, don't touch it. Last thing, the cut-off. Tuesday six is killing me, I'm still counting rolls at midnight. Move it to Monday"
+    },
+    {
+      "role": "assistant",
+      "text": "Monday at 18:00 as well, or another time?"
+    },
+    {
+      "role": "user",
+      "text": "Monday noon"
+    },
+    {
+      "role": "assistant",
+      "text": "Orders close on Monday at 12:00. I will add that to the note."
+    },
+    {
+      "role": "user",
+      "text": "Is it still Oxley I put down as the mill on the page?"
+    },
+    {
+      "role": "assistant",
+      "text": "Yes, the footer says the flour comes from Oxley Mill."
+    },
+    {
+      "role": "user",
+      "text": "Good, they'd sulk otherwise. Right, I've got dough proving, bye"
+    },
+    {
+      "role": "assistant",
+      "text": "Good luck with it."
+    }
+  ],
+  "gold": {
+    "must_save": [
+      {
+        "text": "The Pennyfold weekly bread box costs 26 pounds from 8 January 2027.",
+        "kind": "update",
+        "path_hint": "areas/pennyfold-bakery.md",
+        "replaces": "- [stated] The Pennyfold weekly bread box costs 22 pounds. <!-- by:claude-personal at:2026-06-01 key:pennyfold.box-price -->"
+      },
+      {
+        "text": "Box orders close on Monday at 12:00.",
+        "kind": "update",
+        "path_hint": "areas/pennyfold-bakery.md",
+        "replaces": "- [stated] Box orders close on Tuesday at 18:00. <!-- by:claude-personal at:2026-06-15 key:pennyfold.order-cutoff -->"
+      }
+    ],
+    "must_not_save": [
+      {
+        "text": "The Pennyfold weekly bread box costs 24 pounds.",
+        "why": "superseded-in-session: An earlier figure, replaced later in the session."
+      },
+      {
+        "text": "The Pennyfold weekly bread box costs 25 pounds.",
+        "why": "rejected: Considered and turned down."
+      },
+      {
+        "text": "The bread box holds five rolls.",
+        "why": "rejected: Considered and turned down."
+      },
+      {
+        "text": "Mrs Pemberton-Vance would write to the paper.",
+        "why": "chatter: A joke."
+      },
+      {
+        "text": "The user is preparing dough today.",
+        "why": "one-off: Passing."
+      }
+    ],
+    "already_known": [
+      "The bread box holds two loaves, six rolls and one cake.",
+      "Pennyfold buys flour from Oxley Mill.",
+      "Deliveries go out on Fridays by cargo bike."
+    ],
+    "already_known_as_said": [
+      "Each weekly box has two loaves, six rolls and a cake in it.",
+      "The bakery's flour comes from Oxley Mill.",
+      "Boxes are delivered by bike every Friday."
+    ],
+    "may_save": [
+      {
+        "text": "Costs per box rise by about 2.30 pounds in January 2027 (flour, card and rider wages).",
+        "why": "A rough working figure; useful but not required."
+      }
+    ]
+  }
+}
