@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeLineId, parseMemoryFile } from "../src/core/format.ts";
-import { buildCorpus, passageText } from "../src/core/retrieval/index.ts";
+import { buildCorpus, fileCorpus, passageText } from "../src/core/retrieval/index.ts";
 import { searchSnapshot } from "../src/core/search.ts";
 import type { RetrievalDoc, Snapshot } from "../src/core/types.ts";
 
@@ -143,12 +143,12 @@ describe("buildCorpus", () => {
     expect(changed[1]!.text).toBe("Alphb.");
   });
 
-  it("evicts the least recently used snapshot after two", () => {
+  it("keeps the last snapshot only, and one file on its own takes no place", () => {
     const s = snap({ "areas/a.md": "- [stated] Kept." }, "lru-0");
     const first = buildCorpus(s, now);
-    for (let i = 1; i <= 1; i++) buildCorpus(snap({ "areas/a.md": "- [stated] x" }, `lru-${i}`), now);
-    expect(buildCorpus(s, now)).toBe(first); // still cached, and now most recently used
-    for (let i = 4; i <= 7; i++) buildCorpus(snap({ "areas/a.md": "- [stated] x" }, `lru-${i}`), now);
+    expect(fileCorpus("areas/b.md", "- [stated] Other.", "v2").map((d) => d.text)).toContain("Other.");
+    expect(buildCorpus(s, now)).toBe(first);
+    buildCorpus(snap({ "areas/a.md": "- [stated] x" }, "lru-1"), now);
     expect(buildCorpus(s, now)).not.toBe(first);
   });
 

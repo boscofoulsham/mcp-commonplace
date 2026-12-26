@@ -129,7 +129,7 @@ async function runQueries(
 ): Promise<Matches> {
   // Every line must come back as itself, so no folding: the brief has its own rules for old and new values.
   // No reranker: it scores one query against 20 lines, while a brief merges many queries and needs whole files.
-  const semantic = deps?.embedder && deps.index ? { embedder: deps.embedder, index: deps.index } : undefined;
+  const semantic = deps?.embedder && deps.index ? { embedder: deps.embedder, index: deps.index, ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}) } : undefined;
   const outcomes = await Promise.all(
     queries.map(async (q) => ({
       q,
@@ -276,7 +276,7 @@ export async function gather(
   addMentions(haystack(req.task), index, first.match);
   const asked = new Map(first.match);
   const more = feedbackQueries(index, first.match, new Set(queries.flatMap((q) => tokenise(q.text))));
-  const { match, notes } = more.length > 0 ? await runQueries(snapshot, index, more, deps, now, first) : first;
+  const { match, notes } = more.length > 0 ? await runQueries(snapshot, index, more, first.notes.length > 0 ? undefined : deps, now, first) : first;
   addUnspacedMatches(req.task, index, match);
 
   // Which files is this about?

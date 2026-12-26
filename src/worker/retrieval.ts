@@ -28,7 +28,7 @@
 // documented maximum). A file that fails is recorded under "idx-failed:<path>" with a count and the head; after
 // MAX_ATTEMPTS failures at one head it is skipped, so the files after it still get indexed, and it is tried again
 // once the repo changes.
-import { buildCorpus } from "../core/retrieval/index.ts";
+import { buildCorpus, fileCorpus } from "../core/retrieval/index.ts";
 import type { MemoryStore, RetrievalDeps, RetrievalDoc, VectorIndex } from "../core/types.ts";
 import { unreadAt } from "../core/unread.ts";
 import {
@@ -73,10 +73,6 @@ function message(e: unknown): string {
 
 function logFailure(what: string, e: unknown): void {
   console.error(`mcp-commonplace: ${what} failed: ${message(e)}`);
-}
-
-function oneFileDocs(path: string, content: string, version: string): RetrievalDoc[] {
-  return buildCorpus({ head: version, files: [{ path, content, version }] }, new Date());
 }
 
 /** RERANK = "on" (any case) turns the reranker on; anything else, or no var, leaves it off. */
@@ -262,7 +258,7 @@ export function retrievalDepsFromEnv(env: Env, store: MemoryStore, ctx?: Pick<Ex
   const kv = env.INDEX_KV as unknown as KvLike;
   const embedder = new WorkersAiEmbedder(ai);
   const inner = new VectorizeVectorIndex(vectorize, new KvPathManifest(kv));
-  const sync = createOnWrite({ embedder, index: inner }, oneFileDocs, {
+  const sync = createOnWrite({ embedder, index: inner }, fileCorpus, {
     batchSize: WORKERS_AI_EMBED_BATCH,
     maxNew: ON_WRITE_MAX_DOCS,
   });

@@ -387,6 +387,23 @@ export function compareAge(a: UpdateLine & { line?: number }, b: UpdateLine & { 
 
 const isHistory = (l: UpdateLine): boolean => l.section?.trim().toLowerCase() === "history";
 
+/** The newest of these lines, which all have the key and file of `doc`, if one is newer and gives another value. */
+export function newestSameKey(doc: RetrievalDoc, lines: Iterable<RetrievalDoc>): RetrievalDoc | undefined {
+  let at = doc;
+  if (doc.fileLevel || isHistory(doc)) return undefined;
+  // Each step goes to a strictly newer line; the bound is a guard against mixed undated lines.
+  for (let hops = 0; hops < 50; hops++) {
+    let next: RetrievalDoc | undefined;
+    for (const d of lines) {
+      if (isHistory(d) || compareAge(at, d) >= 0 || (at.tag === "stated" && d.tag === "inferred") || gradeUpdate(at, d) !== "same_key") continue;
+      if (!next || compareAge(next, d) < 0) next = d;
+    }
+    if (!next) break;
+    at = next;
+  }
+  return at === doc ? undefined : at;
+}
+
 export interface FoundUpdates {
   /** Ids of docs that share a topic key with a newer doc of the same file, with the newest such doc. */
   sameKey: Map<string, RetrievalDoc>;

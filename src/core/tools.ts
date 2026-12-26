@@ -520,6 +520,18 @@ function notCurrentReason(fact: FactLine, asOf: string): string | null {
   return null;
 }
 
+/**
+ * How a search result stands on asOf, as shown after it: "" for a line that is simply current. A line with a planned
+ * change is current until that day, and the line planned to take its place is not current before it.
+ */
+function statusText(line: Pick<RetrievalDoc, "at" | "from" | "until" | "supersededBy">, asOf: string): string {
+  const start = line.from ?? line.at;
+  if (start && start > asOf) return ` (not current: starts ${start})`;
+  if (line.until && line.until > asOf) return ` (current until ${line.until}${line.supersededBy ? `, then ${line.supersededBy}` : ""})`;
+  if (line.supersededBy) return ` (superseded by ${line.supersededBy})`;
+  return line.until ? ` (ended ${line.until})` : "";
+}
+
 // ---------------------------------------------------------------------------
 // Schemas
 // ---------------------------------------------------------------------------
@@ -950,7 +962,7 @@ const memorySearch = defineTool({
     const lines = results.map((r, i) => {
       // File-level hits, and passages of documents and stored files, have no line to supersede, so they carry no id: in the text.
       const id = r.fileLevel || r.type !== "memory" ? "" : ` id:${r.line_id}`;
-      const history = r.superseded_by ? ` (superseded by ${r.superseded_by})` : r.until && r.until <= asOf ? ` (ended ${r.until})` : "";
+      const history = statusText({ from: r.from, at: r.at, until: r.until, supersededBy: r.superseded_by }, asOf);
       // from: decides which line is newer, so it is shown where lines are compared; elsewhere the text is as in v2.
       const dates = datesOf(r.compare_with ? r : { at: r.at });
       const compare = (r.compare_with ?? [])
@@ -1095,21 +1107,26 @@ interface PossibleUpdate {
 /** At most this many are listed per append, so a bulk append cannot flood the reply. */
 const MAX_POSSIBLE_UPDATES = 10;
 
+/** The lines of a file that a new line can be compared with, each converted once, so that its words are read once. */
+function comparable(existing: FactLine[], file: { path: string; fileName: string }, asOf: string): { fact: FactLine; as: UpdateLine }[] {
+  return existing
+    .filter((f) => isLiveAt(f, asOf) && !f.supersededBy && !f.until && f.section?.trim().toLowerCase() !== "history")
+    .map((fact) => ({ fact, as: { ...fact, ...file } }));
+}
+
 /**
  * Current lines of the file that `fact` may replace (src/core/retrieval/updates.ts). As in search,
  * an agent's [inferred] line casts no doubt on a [stated] one. The new line is the newer one unless its from: says it
  * was true before the existing line began. Only this file is checked: reading the whole memory on every
  * append would cost a snapshot, and memory_search makes the same check across files.
  */
-function possibleUpdates(existing: FactLine[], fact: FactLine, index: number, file: { path: string; fileName: string }, asOf: string): PossibleUpdate[] {
-  const asUpdateLine = (f: FactLine): UpdateLine => ({ ...f, ...file });
+function possibleUpdates(existing: ReturnType<typeof comparable>, fact: FactLine, index: number, file: { path: string; fileName: string }): PossibleUpdate[] {
   // The section of a new line says nothing about its subject: append puts it at the end of the facts.
-  const newer = { ...asUpdateLine(fact), section: undefined };
+  const newer: UpdateLine = { ...fact, ...file, section: undefined };
   return existing
-    .filter((f) => isLiveAt(f, asOf) && !f.supersededBy && !f.until && f.section?.trim().toLowerCase() !== "history")
-    .filter((f) => !(f.tag === "stated" && fact.tag === "inferred") && !(fact.from && fact.from < (f.from ?? f.at ?? "")))
-    .filter((f) => gradeUpdate(asUpdateLine(f), newer) !== undefined)
-    .map((f) => ({
+    .filter(({ fact: f }) => !(f.tag === "stated" && fact.tag === "inferred") && !(fact.from && fact.from < (f.from ?? f.at ?? "")))
+    .filter(({ as }) => gradeUpdate(as, newer) !== undefined)
+    .map(({ fact: f }) => ({
       index,
       new_line_id: fact.id,
       line_id: f.id,
@@ -1258,8 +1275,9 @@ const memoryAppend = defineTool({
       if (!fm.description) fm.description = DEFAULT_DESCRIPTION;
 
       // A closed line is no duplicate: a fact can go back to an earlier value. A planned line still is.
-      const closed = (parsed?.facts ?? []).filter((f) => (f.until !== undefined && f.until <= at) || (f.supersededBy !== undefined && !f.until));
-      const seen = new Set((parsed?.facts ?? []).filter((f) => !closed.includes(f)).map((f) => factKey(f.text)));
+      const isClosed = (f: FactLine): boolean => (f.until !== undefined && f.until <= at) || (f.supersededBy !== undefined && !f.until);
+      const closed = (parsed?.facts ?? []).filter(isClosed);
+      const seen = new Set((parsed?.facts ?? []).filter((f) => !isClosed(f)).map((f) => factKey(f.text)));
       const closedToday: { skipped: FactLine; current?: FactLine }[] = [];
       const current = currentValues(parsed?.facts ?? [], at);
       const added: string[] = [];
@@ -1267,6 +1285,7 @@ const memoryAppend = defineTool({
       const needsSupersede: SupersedeHint[] = [];
       const updates: PossibleUpdate[] = [];
       const file = { path, fileName: fm.name };
+      const stored = comparable(parsed?.facts ?? [], file, at);
       normalised.forEach((line, index) => {
         const fact = newFacts[index] as FactLine;
         if (seen.has(factKey(fact.text))) {
@@ -1295,7 +1314,7 @@ const memoryAppend = defineTool({
         }
         seen.add(factKey(fact.text));
         added.push(line);
-        updates.push(...possibleUpdates(parsed?.facts ?? [], fact, index, file, at));
+        updates.push(...possibleUpdates(stored, fact, index, file));
         if (key) current.set(key, { id: fact.id, text: fact.text });
       });
       const duplicates = skipped.length - closedToday.length;
@@ -1447,7 +1466,9 @@ function assertOpen(fact: FactLine, path: string, asOf: string, facts: FactLine[
   if (fact.supersededBy) {
     const succ = facts.find((f) => f.id === fact.supersededBy);
     const planned = succ !== undefined && (succ.from ?? succ.at ?? "") > asOf;
-    throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} was already superseded by ${fact.supersededBy}.`, {
+    const until = fact.until && fact.until > asOf ? fact.until : undefined;
+    const why = until ? `is current until ${until}, and ${fact.supersededBy} is planned to replace it` : `was already superseded by ${fact.supersededBy}`;
+    throw new MemoryError("INVALID_FORMAT", `${fact.id} in ${path} ${why}.`, {
       hint: planned
         ? `To change a planned update: in one memory_str_replace, delete the planned line ${fact.supersededBy} and remove until: and superseded_by: from ${fact.id}, then supersede ${fact.id} again.`
         : `${fact.supersededBy} is the current value; call memory_supersede with line_id ${fact.supersededBy} instead.`,
@@ -1755,7 +1776,9 @@ const memorySupersede = defineTool({
       await notifyWrite(ctx, path, saved);
       return {
         text:
-          `Superseded ${old.id} in ${path} with ${newId} (version ${saved.version}). The old line stays as history, current until ${from}.` +
+          (from > at
+            ? `Planned for ${from} in ${path} (version ${saved.version}): ${old.id} stays current until ${from}, then ${newId} takes its place.`
+            : `Superseded ${old.id} in ${path} with ${newId} (version ${saved.version}). The old line stays as history, current until ${from}.`) +
           (movedFrom ? ` The stored line ${newId} was moved to its place; it stood ${movedFrom}.` : reused ? ` The stored line ${newId} took its place.` : "") +
           (copies.length > 0 ? ` The same words are also current in this file as ${copies.map((f) => `${f.id} ${placeText(placeOf(rows, f.line - 1, bodyStartLine(text) - 1))}`).join(" and ")}; that was left as it is.` : ""),
         data: {

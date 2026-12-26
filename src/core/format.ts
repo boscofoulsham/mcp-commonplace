@@ -358,6 +358,8 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
   const reserved = new Set(facts.map((f) => f.id));
   const first = new Set<string>();
   const used = new Set<string>();
+  // Per base id, where the last repeat stopped: ids only come in, so what was taken before still is.
+  const next = new Map<string, number>();
   for (const f of facts) {
     if (!first.has(f.id)) {
       first.add(f.id);
@@ -366,9 +368,10 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
     }
     // Suffix the base id, so a repeated "L...-2" becomes "L...-3", never the out-of-grammar "L...-2-2".
     const base = f.id.replace(/-\d{1,4}$/, "");
-    let n = 2;
+    let n = next.get(base) ?? 2;
     while (reserved.has(`${base}-${n}`) || used.has(`${base}-${n}`)) n++;
     f.id = `${base}-${n}`;
+    next.set(base, n);
     used.add(f.id);
   }
   return { frontmatter, body, facts };

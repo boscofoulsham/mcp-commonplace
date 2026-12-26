@@ -31,7 +31,7 @@ export async function embedCorpus(docs: RetrievalDoc[], cacheDir: string = DEFAU
   const cache = await FileEmbeddingCache.open(cacheDir);
   const result = await syncIndex(docs, embedder, index, { cache, ...(text === "v2" ? { textOf: embeddingTextV2 } : {}) });
   await cache.flush();
-  return { deps: { embedder, index }, model: embedder.model, embedded: result.embedded, reused: result.reused };
+  return { deps: { embedder, index, timeoutMs: 0 }, model: embedder.model, embedded: result.embedded, reused: result.reused };
 }
 
 /**

@@ -74,7 +74,7 @@ export async function fakeGitHub(seed: Record<string, string>): Promise<FakeGitH
         const entries = tree(files);
         // The root as a list, and the memory folders with their contents next to it.
         const folders = Object.fromEntries(MEMORY_ROOTS.map((r) => [r, entries.find((e) => e.name === r)?.object ?? null]));
-        return [200, { data: { repository: { ref: { target: { oid: head(), tree: { entries: query.startsWith("query MemoryFull") ? entries : entries.map((e) => (e.type === "tree" ? { ...e, object: {} } : e)) } } }, ...folders } } }];
+        return [200, { data: { repository: { isEmpty: files.size === 0, ref: { target: { oid: head(), tree: { entries: query.startsWith("query MemoryFull") ? entries : entries.map((e) => (e.type === "tree" ? { ...e, object: {} } : e)) } } }, ...folders } } }];
       }
       const input = (body.variables as { input: { expectedHeadOid: string; message: { headline: string }; fileChanges: { additions: { path: string; contents: string }[]; deletions: { path: string }[] } } }).input;
       if (input.expectedHeadOid !== head()) return [200, { errors: [{ type: "STALE_DATA", message: "stale" }] }];

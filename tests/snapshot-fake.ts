@@ -31,7 +31,7 @@ export function absentAnswer(query: string, variables: Record<string, string>, h
 /** `later` is the tree the folders are read from, if the branch moved while GitHub answered. Null for another query. */
 export function snapshotAnswer(query: string, variables: Record<string, string>, head: string, root: TreeNode[], later: TreeNode[] = root): { data: unknown } | null {
   const entries = root.map(withIds);
-  if (query === FULL_SNAPSHOT_QUERY) return { data: { repository: { ref: { target: { oid: head, tree: { entries } } } } } };
+  if (query === FULL_SNAPSHOT_QUERY) return { data: { repository: { isEmpty: false, ref: { target: { oid: head, tree: { entries } } } } } };
   if (query !== SNAPSHOT_QUERY) return null;
   const branch = (variables.qualifiedName ?? "").replace("refs/heads/", "");
   const folder = (name: string): unknown => {
@@ -40,5 +40,5 @@ export function snapshotAnswer(query: string, variables: Record<string, string>,
     return e.type === "tree" ? { oid: e.oid, entries: e.object?.entries ?? [] } : { oid: e.oid };
   };
   const bare = entries.map((e) => (e.type === "tree" ? { ...e, object: {} } : e));
-  return { data: { repository: { ref: { target: { oid: head, tree: { entries: bare } } }, ...Object.fromEntries(MEMORY_ROOTS.map((r) => [r, folder(r)])) } } };
+  return { data: { repository: { isEmpty: false, ref: { target: { oid: head, tree: { entries: bare } } }, ...Object.fromEntries(MEMORY_ROOTS.map((r) => [r, folder(r)])) } } };
 }

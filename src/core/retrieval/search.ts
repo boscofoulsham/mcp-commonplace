@@ -11,7 +11,8 @@ import { DENSE_FETCH_CAP, DenseRetriever } from "./dense.ts";
 import { applyRankingFeatures, type RankingConfig } from "./features.ts";
 import { filterCorpus, isVisibleAt } from "./filter.ts";
 import { HYBRID_WEIGHTS, rrf, RRF_K, scoreFusion, type ChannelList, type ChannelWeights, type PhrasingLists } from "./fusion.ts";
-import { findUpdates } from "./updates.ts";
+import { findUpdates, newestSameKey } from "./updates.ts";
+import { inTime, MODEL_TIMEOUT_MS, TooSlow } from "./timeout.ts";
 
 export type SearchMode = "lexical" | "dense" | "hybrid";
 
@@ -119,12 +120,14 @@ export const DEFAULT_RERANK_TOP_N = 20;
 
 const NO_DENSE = "needs an embedder and a vector index, and none is configured here, so these are lexical (BM25) results.";
 const DENSE_FAILED = "Semantic search failed (the embedder or the vector index returned an error), so these are lexical (BM25) results.";
+const denseLate = (ms: number): string => `Semantic search did not answer within ${ms / 1000} seconds, so these are lexical (BM25) results.`;
 const RERANK_FAILED = "The reranker failed, so results keep their fused order.";
+const rerankLate = (ms: number): string => `The reranker did not answer within ${ms / 1000} seconds, so results keep their fused order.`;
 
 /**
  * Ranked memory search over one snapshot. Default mode: hybrid when deps has both an embedder and a
  * vector index, else lexical. Asking for hybrid or dense without them gives lexical results and a
- * `degraded` reason, as does a dense channel or reranker that throws at run time.
+ * `degraded` reason, as does a dense channel or reranker that throws or does not answer in a few seconds.
  *
  * query.limit is clamped to 1..LIMITS.maxSearchResults (a non-finite limit means the default).
  * Only an invalid query.asOf throws (INVALID_FORMAT, from filterCorpus).
@@ -138,6 +141,7 @@ export async function searchMemory(
   const reasons: string[] = [];
   const embedder = deps?.embedder;
   const vectorIndex = deps?.index;
+  const patience = deps?.timeoutMs ?? MODEL_TIMEOUT_MS;
   let mode: SearchMode = opts.mode ?? (embedder && vectorIndex ? "hybrid" : "lexical");
   if (mode !== "lexical" && !(embedder && vectorIndex)) {
     reasons.push(`${mode === "dense" ? "Dense" : "Hybrid"} search ${NO_DENSE}`);
@@ -168,9 +172,9 @@ export async function searchMemory(
   if (mode !== "lexical" && embedder && vectorIndex) {
     try {
       const dense = new DenseRetriever(embedder, vectorIndex, query.prefix ? { pathPrefix: query.prefix } : {});
-      denseLists = (await dense.retrieveAll(phrasings, corpus, Math.min(fetchK, DENSE_FETCH_CAP))).map(capped);
-    } catch {
-      reasons.push(DENSE_FAILED);
+      denseLists = (await inTime(patience, () => dense.retrieveAll(phrasings, corpus, Math.min(fetchK, DENSE_FETCH_CAP)))).map(capped);
+    } catch (err) {
+      reasons.push(err instanceof TooSlow ? denseLate(patience) : DENSE_FAILED);
       mode = "lexical";
     }
   }
@@ -198,18 +202,20 @@ export async function searchMemory(
         );
 
   const topN = opts.rerankTopN ?? DEFAULT_RERANK_TOP_N;
-  if (deps?.reranker && topN > 0 && results.length > 0) {
+  const reranker = deps?.reranker;
+  if (reranker && topN > 0 && results.length > 0) {
     try {
-      results = await rerank(deps.reranker, query.text, results, topN, opts.rerankShare ?? RERANK_SHARE);
+      const fused = results;
+      results = await inTime(patience, () => rerank(reranker, query.text, fused, topN, opts.rerankShare ?? RERANK_SHARE));
       channels.push("rerank");
-    } catch {
-      reasons.push(RERANK_FAILED);
+    } catch (err) {
+      reasons.push(err instanceof TooSlow ? rerankLate(patience) : RERANK_FAILED);
     }
   }
 
   results = applyRankingFeatures(results, { now: query.now, ...(query.asOf ? { asOf: query.asOf } : {}), ...(opts.ranking ? { ranking: opts.ranking } : {}) });
   if (cap !== undefined) results = capItems(results, cap);
-  const hits = opts.relateLines === false ? results : relateLines(results, query.asOf ?? isoDay(query.now));
+  const hits = opts.relateLines === false ? results : relateLines(results, corpus, query.asOf ?? isoDay(query.now));
   return done(hits.slice(0, limit), channels);
 }
 
@@ -227,16 +233,40 @@ function otherPhrasings(text: string, also: string[] | undefined): string[] {
 }
 
 /**
+ * For each of these lines whose key has a newer line in the same file, the newest one, also when that one is no result: it
+ * may say the new value in other words than the query. `corpus` holds everything the search may show.
+ */
+function newestOfKeys(docs: RetrievalDoc[], corpus: RetrievalDoc[]): Map<string, RetrievalDoc> {
+  const topic = (d: RetrievalDoc): string => `${d.path}\0${d.key}`;
+  const wanted = new Map<string, Set<RetrievalDoc>>();
+  for (const d of docs) if (d.key) wanted.set(topic(d), (wanted.get(topic(d)) ?? new Set()).add(d));
+  const out = new Map<string, RetrievalDoc>();
+  if (wanted.size === 0) return out;
+  // Results first, in their order, so that of two equally new lines the better match is named.
+  for (const d of corpus) if (d.key) wanted.get(topic(d))?.add(d);
+  for (const d of docs) {
+    const head = d.key ? newestSameKey(d, wanted.get(topic(d))!) : undefined;
+    if (head) out.set(d.id, head);
+  }
+  return out;
+}
+
+/**
  * Adds to each result the similar lines it should be compared with. Every line keeps its place, except an older line
  * with the same key in the same file: that one goes under the newest, which takes the better of their two places. Only
  * lines live on `asOf` are compared, so history asked for with includeHistory is left alone (it is already marked).
  */
-function relateLines(results: ScoredDoc[], asOf: string): SearchHit[] {
+function relateLines(results: ScoredDoc[], corpus: RetrievalDoc[], asOf: string): SearchHit[] {
   // A passage of a transcript is what somebody said, not a fact that another line could replace.
-  const pool = results.filter((r) => entryKind(r.doc.path) === "memory").slice(0, RELATE_POOL);
-  const { sameKey, newer, older } = findUpdates(pool.map((r) => r.doc).filter((d) => isVisibleAt(d, asOf)));
+  const lines = results.filter((r) => entryKind(r.doc.path) === "memory" && isVisibleAt(r.doc, asOf)).map((r) => r.doc);
+  const newest = newestOfKeys(lines, corpus.filter((d) => d.key !== undefined && isVisibleAt(d, asOf)));
+  const pool = results.filter((r) => entryKind(r.doc.path) === "memory").slice(0, RELATE_POOL).map((r) => r.doc).filter((d) => isVisibleAt(d, asOf));
+  // With them, so that no note names an old value either.
+  const found = findUpdates([...new Set([...pool, ...pool.flatMap((d) => newest.get(d.id) ?? [])])]);
+  const sameKey = new Map([...newest, ...found.sameKey]);
+  const { newer, older } = found;
   if (sameKey.size === 0 && newer.size === 0) return results;
-  const byId = new Map(pool.map((r) => [r.doc.id, r]));
+  const byId = new Map(results.map((r) => [r.doc.id, r]));
   const placed = new Map<string, SearchHit>();
   const out: SearchHit[] = [];
   for (const r of results) {
@@ -244,7 +274,7 @@ function relateLines(results: ScoredDoc[], asOf: string): SearchHit[] {
     const id = head?.id ?? r.doc.id;
     let hit = placed.get(id);
     if (!hit) {
-      hit = { ...(head ? byId.get(id)! : r), score: r.score };
+      hit = { ...(head ? (byId.get(id) ?? { doc: head, channels: {} }) : r), score: r.score };
       const next = newer.get(id);
       const similar: SimilarLine[] = [...(next ? [{ age: "newer" as const, doc: next }] : []), ...(older.get(id) ?? []).map((doc) => ({ age: "older" as const, doc }))];
       if (similar.length > 0) hit.compareWith = similar.slice(0, MAX_COMPARE);

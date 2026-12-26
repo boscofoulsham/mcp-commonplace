@@ -1,5 +1,5 @@
 // v2 retrieval engine (DESIGN 7.4). Runtime-agnostic: runs in the Worker and in Node.
-export { buildCorpus, compareDocs, contextOf, describedPassageText, FILE_LINE_ID, passageText, placeOf } from "./corpus.ts";
+export { buildCorpus, compareDocs, contextOf, describedPassageText, FILE_LINE_ID, fileCorpus, passageText, placeOf } from "./corpus.ts";
 export { filterCorpus, isVisibleAt, type CorpusFilter } from "./filter.ts";
 export {
   Bm25Retriever,
@@ -31,4 +31,5 @@ export {
   type SimilarLine,
 } from "./search.ts";
 export { compareAge, findUpdates, gradeUpdate, isDotted, type FoundUpdates, type UpdateGrade, type UpdateLine } from "./updates.ts";
+export { MODEL_TIMEOUT_MS } from "./timeout.ts";
 export { mrr, ndcgAtK, recallAtK } from "./metrics.ts";

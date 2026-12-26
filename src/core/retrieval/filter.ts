@@ -4,8 +4,8 @@ import { entryKind } from "../paths.ts";
 import { isCurrentAt, isIsoDate, isoDay } from "../temporal.ts";
 import { MemoryError, type RetrievalDoc, type RetrievalQuery } from "../types.ts";
 
-/** Distinct filters remembered per corpus; enough for a day of prefixes and as_of values. */
-const FILTER_CACHE_SIZE = 16;
+/** Distinct filters remembered per corpus. Few: each holds an array and a word index of its own, up to 4 MB for a memory of 800 KB. */
+const FILTER_CACHE_SIZE = 4;
 
 const filterCache = new WeakMap<RetrievalDoc[], Map<string, RetrievalDoc[]>>();
 

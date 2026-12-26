@@ -319,7 +319,7 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
   const stored = input.stored_line_id?.trim().replace(/^.*#/, "") || undefined;
   /** What is wrong with stored_line_id for a line that has to be in this file. */
   const misnamed = (l: StoredLine | undefined, file: string): string | undefined => {
-    const why = !l ? "is not in that file" : !l.open ? "is not current" : !says(l) ? "has another text" : undefined;
+    const why = !l ? "is not in that file" : l.closed ? "is not current" : !l.open ? plannedEnd(l) : !says(l) ? "has another text" : undefined;
     return why && `stored_line_id has to name the current line in ${file} with exactly this text, and ${stored} ${why}.`;
   };
   const fact: NewFact = { text, tag, key, client, view };
@@ -421,6 +421,9 @@ const overreach = (tag: Provenance, line: StoredLine): boolean => tag === "infer
 /** A whole bullet in one line, for a sentence that quotes it. */
 const oneLine = (l: StoredLine): string => cut(l.whole).replace(/\s+/g, " ");
 
+/** For a line that is current today and closes on a later day. */
+const plannedEnd = (l: StoredLine): string => `is current until ${l.fact.until}${l.fact.supersededBy ? `, when ${l.fact.supersededBy} takes its place` : ""}`;
+
 /** Why a line must not be closed without the agent saying so. */
 function blocked(line: StoredLine, tag: Provenance, path: string | null): string | undefined {
   const f = line.fact;
@@ -452,6 +455,7 @@ function findTarget(ref: string, path: string | undefined, view: MemoryView): Ta
   if (open.length > 1) return { problem: `More than one current line has that ${m ? "id" : "text"}. Name it as "<path>#<id>".`, also: open };
   const closed = matches[0];
   if (closed?.starts) return { closed, problem: `The line named in replaces starts on ${closed.starts}. Change a planned line with memory_str_replace, or call again with replaces "none" to add this as a new fact.`, also: [closed] };
+  if (closed && !closed.closed) return { closed, problem: `The line named in replaces ${plannedEnd(closed)}, so it cannot be replaced here. Change the plan with memory_str_replace, or call again with replaces "none" to add this as a new fact.`, also: [closed] };
   if (closed) {
     const next = successor(closed, view);
     return { closed, ...(next ? { now: next } : {}), problem: `The line named in replaces is no longer current${next ? "; the line shown took its place. Call again with its id if this fact replaces that" : '. Call again with replaces "none" to add this as a new fact'}.`, also: next ? [next] : [closed] };

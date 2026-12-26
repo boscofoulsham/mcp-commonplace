@@ -241,7 +241,8 @@ describe("GitHubStore.get", () => {
   it("encodes each path segment and the branch", async () => {
     const fake = new FakeGitHub();
     const { store } = makeStore(fake, { branch: "memory/live" });
-    await store.get("topics/a b#c?.md");
+    // This GitHub only has main.
+    await expect(store.get("topics/a b#c?.md")).rejects.toThrow('no branch "memory/live"');
     expect(fake.requests[0]!.url).toBe(`${API}/repos/octo-org/memory/contents/topics/a%20b%23c%3F.md?ref=memory%2Flive`);
   });
 
@@ -712,9 +713,9 @@ describe("GitHubStore.snapshot", () => {
     expect(withEvals.files.map((f) => f.path)).toEqual(["areas/snoozly.md", "evals/handbacks/2026-11.jsonl", "profile.md"]);
   });
 
-  it("returns an empty snapshot when the branch does not exist yet", async () => {
+  it("returns an empty snapshot while the repository has no commits, so no branch either", async () => {
     const fake = new FakeGitHub();
-    fake.graphqlOverride = () => json(200, { data: { repository: { ref: null, object: null } } });
+    fake.graphqlOverride = () => json(200, { data: { repository: { isEmpty: true, ref: null, object: null } } });
     const { store } = makeStore(fake);
     expect(await store.snapshot()).toEqual({ head: "", files: [] });
   });

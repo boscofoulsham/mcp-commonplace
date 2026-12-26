@@ -75,7 +75,7 @@ Real output of [`node scripts/demo.ts`](scripts/demo.ts) on the benchmark corpus
 
 > memory_search "when is the app v2 launch?" as_of 2026-07-01
 3 results for "when is the app v2 launch?" as of 2026-07-01:
-1. projects/app-v2-launch/profile.md:12 [stated] App v2 launches on 29 September 2026 because the Apple Watch app needed a longer HealthKit review. (at 2026-05-12) id:L9c4fa4de (superseded by L348c7fec)
+1. projects/app-v2-launch/profile.md:12 [stated] App v2 launches on 29 September 2026 because the Apple Watch app needed a longer HealthKit review. (at 2026-05-12) id:L9c4fa4de (current until 2026-10-27, then L348c7fec)
 2. projects/app-v2-launch/profile.md:18 [stated] App v2 scope is redesigned onboarding, Sleep Coach, an Apple Watch app and home screen widgets. (at 2026-01-20) id:Lafa55777
 3. projects/app-v2-launch/profile.md:1 App v2 (Snoozly 2.0, codename Dawn): scope, launch date, slips and beta metrics. Read for launch, release or v2 scope questions.
 

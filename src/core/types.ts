@@ -423,6 +423,8 @@ export interface RetrievalDeps {
   embedder?: Embedder;
   index?: VectorIndex;
   reranker?: Reranker;
+  /** How long a search waits for these before it goes on without them (default MODEL_TIMEOUT_MS). 0 waits for ever, for a model that runs on this machine. */
+  timeoutMs?: number;
   /** Called after every successful write or delete so the vector index stays in step (incremental reindex). Errors are logged, never fail the write. */
   onWrite?(change: { path: string; content: string | null; version: string | null }): Promise<void>;
 }

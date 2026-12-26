@@ -94,7 +94,7 @@ function pipelineSystem(env: SystemEnv, name: PipelineName): BenchSystem {
   // Only the embedder and index from env.deps, so a reranker there can never leak into the hybrid row.
   const { embedder, index } = depsFor(env, name) ?? {};
   const deps: RetrievalDeps | undefined =
-    mode === "lexical" || !embedder || !index ? undefined : { embedder, index, ...(reranks && env.reranker ? { reranker: env.reranker } : {}) };
+    mode === "lexical" || !embedder || !index ? undefined : { embedder, index, timeoutMs: 0, ...(reranks && env.reranker ? { reranker: env.reranker } : {}) };
   // search and folded are asked about the same query in turn; keep the last answer so reranking runs once.
   let last: { key: string; hits: ReturnType<typeof compute> } | undefined;
   const run = (q: BenchQuery, k: number): ReturnType<typeof compute> => {

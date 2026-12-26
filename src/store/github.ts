@@ -122,6 +122,7 @@ function treeSelection(depth: number): string {
  */
 export const SNAPSHOT_QUERY = `query MemorySnapshot($owner: String!, $name: String!, $qualifiedName: String!, ${MEMORY_ROOTS.map((r) => `$${r}: String!`).join(", ")}) {
   repository(owner: $owner, name: $name) {
+    isEmpty
     ref(qualifiedName: $qualifiedName) { target { oid ... on Commit { tree { ${treeSelection(1)} } } } }
     ${MEMORY_ROOTS.map((r) => `${r}: object(expression: $${r}) { oid ... on Tree { ${treeSelection(TREE_DEPTH - 1)} } }`).join("\n    ")}
   }
@@ -130,6 +131,7 @@ export const SNAPSHOT_QUERY = `query MemorySnapshot($owner: String!, $name: Stri
 /** Everything, evals/ and folders the server does not know included, all from one commit object. */
 export const FULL_SNAPSHOT_QUERY = `query MemoryFullSnapshot($owner: String!, $name: String!, $qualifiedName: String!) {
   repository(owner: $owner, name: $name) {
+    isEmpty
     ref(qualifiedName: $qualifiedName) { target { oid ... on Commit { tree { ${treeSelection(TREE_DEPTH)} } } } }
   }
 }`;
@@ -173,7 +175,7 @@ interface GqlEntry {
 interface GqlResponse {
   data?: {
     repository?:
-      | ({ ref?: { target?: { oid?: string; tree?: { entries?: GqlEntry[] | null } | null } | null } | null } & {
+      | ({ isEmpty?: boolean; ref?: { target?: { oid?: string; tree?: { entries?: GqlEntry[] | null } | null } | null } | null } & {
           [root in (typeof MEMORY_ROOTS)[number]]?: { oid?: string; entries?: GqlEntry[] | null } | null;
         })
       | null;
@@ -287,8 +289,11 @@ export class GitHubStore implements MemoryStore {
       if (!repository) {
         throw new MemoryError("UPSTREAM_ERROR", "GitHub did not return the memory repository", { hint: ACCESS_HINT });
       }
-      // No ref: the branch does not exist yet (an empty repository). The first write creates it.
-      if (!repository.ref) return { head: "", entries: [] };
+      if (!repository.ref) {
+        // No commit at all yet: an empty memory, and the first write creates the branch. In any other repository the name is wrong.
+        if (repository.isEmpty === true) return { head: "", entries: [] };
+        throw repository.isEmpty === false ? this.noBranch() : incomplete(`whether the branch "${this.branch}" exists`);
+      }
       const target = repository.ref.target;
       const root = target?.tree?.entries;
       if (!target?.oid || !Array.isArray(root)) throw incomplete("the list of files");
@@ -312,11 +317,19 @@ export class GitHubStore implements MemoryStore {
     }
   }
 
+  /** Not "the memory is empty": the caller would take every fact for missing. */
+  private noBranch(): MemoryError {
+    return new MemoryError("UPSTREAM_ERROR", `The memory repository has no branch "${this.branch}", so nothing could be read. This does not mean that the memory is empty.`, {
+      hint: "The server's owner has to set MEMORY_BRANCH to the branch that holds the memory (GitHub's default is main), or create this branch.",
+      details: { branch: this.branch },
+    });
+  }
+
   async get(path: string): Promise<StoredFile | null> {
     const url = this.contentsUrl(path, true);
     const { res } = await this.request("GET", url);
     if (res.status === 404) {
-      await discard(res);
+      if (/^No commit found for the ref\b/i.test(await this.upstreamMessage(res))) throw this.noBranch();
       return null;
     }
     if (!res.ok) throw await this.failure(res, "read");
