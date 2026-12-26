@@ -1,7 +1,7 @@
 {
   "meta": {
-    "date": "2026-12-26T16:03:28.903Z",
-    "commit": "17563a7bbd839cfe3f5017a0e2541e999ae3cb91",
+    "date": "2026-12-26T16:10:26.441Z",
+    "commit": "b6bd980ac3e91d07293821e35feb99dc618cbcb3",
     "embedder": "Xenova/bge-small-en-v1.5",
     "reranker": "Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)",
     "node": "v22.24.0",
@@ -798,8 +798,8 @@
             "overall": {
               "n": 81,
               "recall5": 0.6604938271604939,
-              "mrr": 0.6031158142269254,
-              "ndcg10": 0.6154178624085981
+              "mrr": 0.60435038212816,
+              "ndcg10": 0.6189865639680782
             },
             "byType": {
               "alias": {
@@ -829,8 +829,8 @@
               "paraphrase": {
                 "n": 37,
                 "recall5": 0.3783783783783784,
-                "mrr": 0.284942084942085,
-                "ndcg10": 0.31315641172639547
+                "mrr": 0.2876447876447876,
+                "ndcg10": 0.3209689745998519
               },
               "temporal": {
                 "n": 11,
@@ -876,8 +876,8 @@
             "overall": {
               "n": 36,
               "recall5": 0.8472222222222222,
-              "mrr": 0.6579365079365078,
-              "ndcg10": 0.734479608363301
+              "mrr": 0.6718253968253968,
+              "ndcg10": 0.7447315596529827
             },
             "byType": {
               "alias": {
@@ -907,8 +907,8 @@
               "paraphrase": {
                 "n": 18,
                 "recall5": 0.7777777777777778,
-                "mrr": 0.5862433862433861,
-                "ndcg10": 0.6752306427774372
+                "mrr": 0.6140211640211639,
+                "ndcg10": 0.6957345453568007
               },
               "temporal": {
                 "n": 5,
@@ -930,8 +930,8 @@
             "overall": {
               "n": 81,
               "recall5": 0.845679012345679,
-              "mrr": 0.748138349990202,
-              "ndcg10": 0.7862904549810985
+              "mrr": 0.7484322947285911,
+              "ndcg10": 0.786572848237576
             },
             "byType": {
               "alias": {
@@ -961,8 +961,8 @@
               "paraphrase": {
                 "n": 37,
                 "recall5": 0.7837837837837838,
-                "mrr": 0.6397683397683397,
-                "ndcg10": 0.705894813726161
+                "mrr": 0.6404118404118403,
+                "ndcg10": 0.7065130259903418
               },
               "temporal": {
                 "n": 11,
@@ -1050,15 +1050,15 @@
             "overall": {
               "n": 81,
               "recall5": 0.8580246913580247,
-              "mrr": 0.751793062904174,
-              "ndcg10": 0.7848926783079977
+              "mrr": 0.7527042915931806,
+              "ndcg10": 0.7857161055254488
             },
             "byType": {
               "alias": {
                 "n": 8,
                 "recall5": 0.875,
-                "mrr": 0.8928571428571428,
-                "ndcg10": 0.9166666666666667
+                "mrr": 0.8958333333333333,
+                "ndcg10": 0.9195258983885028
               },
               "entity": {
                 "n": 9,
@@ -1081,8 +1081,8 @@
               "paraphrase": {
                 "n": 37,
                 "recall5": 0.8513513513513513,
-                "mrr": 0.654054054054054,
-                "ndcg10": 0.7025344627980601
+                "mrr": 0.6554054054054054,
+                "ndcg10": 0.7037188884964073
               },
               "temporal": {
                 "n": 11,
@@ -1279,15 +1279,15 @@
             "overall": {
               "n": 81,
               "recall5": 0.8827160493827161,
-              "mrr": 0.8023466588281404,
-              "ndcg10": 0.8259789919016501
+              "mrr": 0.8025181265922007,
+              "ndcg10": 0.8261572003105606
             },
             "byType": {
               "alias": {
                 "n": 8,
                 "recall5": 0.875,
-                "mrr": 0.8888888888888888,
-                "ndcg10": 0.9126287494579977
+                "mrr": 0.890625,
+                "ndcg10": 0.9144331095982161
               },
               "entity": {
                 "n": 9,
@@ -1593,7 +1593,7 @@
               "currentInTop5": 0.8,
               "staleLeakRate": 1,
               "staleFlaggedRate": 0,
-              "staleUnnotedRate": 0.6,
+              "staleUnnotedRate": 0.4,
               "currentFoldedRate": 0
             },
             "all": {
@@ -1602,7 +1602,7 @@
               "currentInTop5": 0.8235294117647058,
               "staleLeakRate": 0.29411764705882354,
               "staleFlaggedRate": 0,
-              "staleUnnotedRate": 0.17647058823529413,
+              "staleUnnotedRate": 0.11764705882352941,
               "currentFoldedRate": 0
             }
           },
@@ -1620,8 +1620,8 @@
               "n": 17,
               "accuracyAt1": 0.5882352941176471,
               "currentInTop5": 0.8823529411764706,
-              "staleLeakRate": 0.7647058823529411,
-              "staleFlaggedRate": 0.17647058823529413,
+              "staleLeakRate": 0.7058823529411765,
+              "staleFlaggedRate": 0.23529411764705882,
               "staleUnnotedRate": 0.7058823529411765,
               "currentFoldedRate": 0
             },
@@ -1629,8 +1629,8 @@
               "n": 42,
               "accuracyAt1": 0.6428571428571429,
               "currentInTop5": 0.9047619047619048,
-              "staleLeakRate": 0.30952380952380953,
-              "staleFlaggedRate": 0.07142857142857142,
+              "staleLeakRate": 0.2857142857142857,
+              "staleFlaggedRate": 0.09523809523809523,
               "staleUnnotedRate": 0.2857142857142857,
               "currentFoldedRate": 0
             }
@@ -1661,7 +1661,7 @@
               "currentInTop5": 0.8,
               "staleLeakRate": 1,
               "staleFlaggedRate": 0,
-              "staleUnnotedRate": 0.6,
+              "staleUnnotedRate": 0.4,
               "currentFoldedRate": 0
             },
             "all": {
@@ -1670,7 +1670,7 @@
               "currentInTop5": 0.9411764705882353,
               "staleLeakRate": 0.29411764705882354,
               "staleFlaggedRate": 0,
-              "staleUnnotedRate": 0.17647058823529413,
+              "staleUnnotedRate": 0.11764705882352941,
               "currentFoldedRate": 0
             }
           },
@@ -1688,8 +1688,8 @@
               "n": 17,
               "accuracyAt1": 0.47058823529411764,
               "currentInTop5": 0.9411764705882353,
-              "staleLeakRate": 0.7058823529411765,
-              "staleFlaggedRate": 0.17647058823529413,
+              "staleLeakRate": 0.6470588235294118,
+              "staleFlaggedRate": 0.23529411764705882,
               "staleUnnotedRate": 0.6470588235294118,
               "currentFoldedRate": 0
             },
@@ -1697,8 +1697,8 @@
               "n": 42,
               "accuracyAt1": 0.7380952380952381,
               "currentInTop5": 0.9761904761904762,
-              "staleLeakRate": 0.2857142857142857,
-              "staleFlaggedRate": 0.07142857142857142,
+              "staleLeakRate": 0.2619047619047619,
+              "staleFlaggedRate": 0.09523809523809523,
               "staleUnnotedRate": 0.2619047619047619,
               "currentFoldedRate": 0
             }
@@ -1729,7 +1729,7 @@
               "currentInTop5": 1,
               "staleLeakRate": 1,
               "staleFlaggedRate": 0,
-              "staleUnnotedRate": 0.6,
+              "staleUnnotedRate": 0.4,
               "currentFoldedRate": 0
             },
             "all": {
@@ -1738,7 +1738,7 @@
               "currentInTop5": 1,
               "staleLeakRate": 0.29411764705882354,
               "staleFlaggedRate": 0,
-              "staleUnnotedRate": 0.17647058823529413,
+              "staleUnnotedRate": 0.11764705882352941,
               "currentFoldedRate": 0
             }
           },
@@ -1756,8 +1756,8 @@
               "n": 17,
               "accuracyAt1": 0.5294117647058824,
               "currentInTop5": 0.9411764705882353,
-              "staleLeakRate": 0.7647058823529411,
-              "staleFlaggedRate": 0.17647058823529413,
+              "staleLeakRate": 0.7058823529411765,
+              "staleFlaggedRate": 0.23529411764705882,
               "staleUnnotedRate": 0.7058823529411765,
               "currentFoldedRate": 0
             },
@@ -1765,8 +1765,8 @@
               "n": 42,
               "accuracyAt1": 0.7619047619047619,
               "currentInTop5": 0.9761904761904762,
-              "staleLeakRate": 0.30952380952380953,
-              "staleFlaggedRate": 0.07142857142857142,
+              "staleLeakRate": 0.2857142857142857,
+              "staleFlaggedRate": 0.09523809523809523,
               "staleUnnotedRate": 0.2857142857142857,
               "currentFoldedRate": 0
             }
@@ -1788,6 +1788,7 @@
         "falseAlarms": [],
         "updatesToCheck": [
           "up-010",
+          "up-022",
           "up-024",
           "up-027",
           "up-029",
@@ -1804,7 +1805,6 @@
           "new-no-20"
         ],
         "missed": [
-          "up-022",
           "up-037",
           "up-038",
           "up-045",
@@ -1851,6 +1851,7 @@
           "add2-no-11",
           "add2-no-12",
           "add2-no-21",
+          "exc-no-12",
           "own-no-06",
           "fam-no-02",
           "fam-no-03",
@@ -1892,7 +1893,7 @@
     },
     "corpus": {
       "currentLines": 430,
-      "flagged": 11,
+      "flagged": 12,
       "toCheck": [
         {
           "older": "areas/finance.md#Lc4fe76ba",
@@ -1907,11 +1908,11 @@
           "newer": "people/sam-okafor.md#L610f9a99"
         },
         {
-          "older": "topics/brand-voice.md#Lc88c9507",
-          "newer": "topics/brand-voice.md#Lda24d32b"
+          "older": "topics/expenses-policy.md#L4fa75d5e",
+          "newer": "topics/expenses-policy.md#Lad4038a4"
         }
       ],
-      "known": 11,
+      "known": 12,
       "unlabelled": []
     }
   },

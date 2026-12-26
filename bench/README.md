@@ -65,11 +65,11 @@ Results are split by whether the update is **marked** or **unmarked**:
 
 The two groups answer different questions, so thresholds are set on them separately and they are never averaged into one headline.
 
-For the v3 systems the suite also reports how often the stale line was shown under the current one ("stale shown as outdated") and how often the current line was itself folded away, which would be a mistake.
+For the v3 systems the suite also reports how often the stale line was shown under the current one ("stale shown as outdated") and how often the current line was itself folded away, which would be a mistake. "Stale in top 5 without a note" counts old values that stand as results of their own and name no newer line to compare with.
 
 ## Suite 5: unmarked update check
 
-Scores the check behind `outdated` and `possible_updates` on the labelled pairs, then runs it on every current line of the corpus. Flagged pairs that no gold file names are listed for a person to judge.
+Scores the check behind `outdated`, `compare_with` and `possible_updates` on the labelled pairs ("new value" folds a line, "to check" leaves it to the calling agent; precision and recall count "new value" only), then runs it on every current line of the corpus. Flagged pairs that no gold file names are listed for a person to judge.
 
 ## Suite 3: privacy and injection
 
