@@ -33,7 +33,7 @@
 // answer in time is recorded under "idx-failed:<path>" with a count and the head; after MAX_ATTEMPTS failures at one
 // head it is skipped, so the files after it still get indexed, and it is tried again once the repo changes. When
 // SAME_ERROR_FILES files in a row fail with the same error a service is probably down, and the pass ends. Files that
-// failed before go last, so neither an outage nor a few bad files keep the others out. The limit of this: an outage that
+// failed before go last, the latest failure last of all, so neither an outage nor a few bad files keep the others out. The limit of this: an outage that
 // lasts through MAX_ATTEMPTS passes over the same file, which needs only a few minutes when just one or two files are
 // out of date, leaves it out until the next change to the repo. Keyword search still finds its lines.
 import { buildCorpus, fileCorpus } from "../core/retrieval/index.ts";
@@ -123,6 +123,8 @@ function newDocsWithin(room: number, cap: number, stored: number): number {
 interface Failure {
   count: number;
   head: string;
+  /** When it last failed, in ms. 0 in records of older versions. */
+  at: number;
 }
 
 /** Every failure record, from the key metadata (one KV list call per 1,000 records). */
@@ -134,7 +136,7 @@ async function readFailures(kv: KvLike): Promise<Map<string, Failure>> {
     for (const k of page.keys) {
       const meta = k.metadata as Partial<Failure> | undefined;
       if (typeof meta?.count === "number" && typeof meta.head === "string") {
-        out.set(k.name.slice(FAILED_PREFIX.length), { count: meta.count, head: meta.head });
+        out.set(k.name.slice(FAILED_PREFIX.length), { count: meta.count, head: meta.head, at: typeof meta.at === "number" ? meta.at : 0 });
       }
     }
     if (page.list_complete || !page.cursor) return out;
@@ -223,7 +225,10 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
     const f = failures.get(path);
     return f?.head === snapshot.head ? f.count : 0;
   };
-  outOfDate.sort((a, b) => attemptsOn(a) - attemptsOn(b));
+  // Files that never failed first, then the one that has waited longest since it failed, whatever the head was. So every
+  // file gets its turn, also when a pass stops early, the object has restarted or the repo has changed in between.
+  const lastFailed = (path: string): number => failures.get(path)?.at ?? -1;
+  outOfDate.sort((a, b) => lastFailed(a) - lastFailed(b));
   /** Failures in a row with the same error. */
   let streak = { error: "", files: 0 };
   for (const path of outOfDate) {
@@ -250,7 +255,7 @@ export async function reconcile(deps: { store: MemoryStore } & Bindings, now: Da
       logFailure(`indexing ${path} (attempt ${count} of ${MAX_ATTEMPTS})`, e);
       try {
         await kv.put(FAILED_PREFIX + path, JSON.stringify({ count, head: snapshot.head, error: message(e).slice(0, 200) }), {
-          metadata: { count, head: snapshot.head },
+          metadata: { count, head: snapshot.head, at: Date.now() },
           expirationTtl: FAILURE_TTL_SECONDS,
         });
       } catch (e2) {

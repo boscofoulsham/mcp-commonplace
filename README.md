@@ -197,7 +197,7 @@ An allowlist of numeric GitHub user ids, checked on every request. A redirect ho
 | True lines closed by mistake while saving (they stay as history) | 0 of 6 | 1 of 7 |
 | Tokens through the tools to save 10 sessions | 15,168 | 25,874 |
 
-So v3 finds more and reads less per task. Saving costs more: the server returns longer answers. It does not yet match a brief written by hand in one call, does not handle unmarked changes better, and does not choose better what to save. The agents were Claude models only.
+So v3 finds more and reads less per task. Saving a session uses more. It does not yet match a brief written by hand in one call, does not handle unmarked changes better, and does not choose better what to save. The agents were Claude models only.
 
 **Practice set.** On a fictional company's memory (Snoozly Ltd, 41 files), test split of 81 queries, tuned on the other 36. Full tables: [bench/results/latest.md](bench/results/latest.md). The test split had been looked at before v3 was built, so the v3 rows are not held out, and the `also` phrasings were written by someone who knew the memory ([docs/retrieval-v3.md](docs/retrieval-v3.md)).
 

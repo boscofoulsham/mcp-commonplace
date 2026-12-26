@@ -192,6 +192,7 @@ describe("a service that is down", () => {
     if (which === "manifest") s.kv.put = (key, ...rest) => (key.startsWith("idx:") ? count() : real.put(key, ...rest));
     for (let pass = 1; pass <= 6; pass++) {
       resetReconcileState(); // the object may have left memory in between
+      await new Promise((r) => setTimeout(r, 2));
       const before = calls;
       expect(await reconcile({ store, ...s.bindings }, NOW)).toMatchObject({ complete: false, paths: 0, skipped: 0 });
       expect(calls - before).toBe(MAX_TIMEOUTS);
@@ -214,11 +215,29 @@ describe("a service that is down", () => {
     const results = [];
     for (let i = 0; i < 4; i++) {
       if (where === "new object") resetReconcileState();
+      await new Promise((r) => setTimeout(r, 2));
       results.push(await reconcile({ store, ...s.bindings }, NOW));
     }
     expect(results.map((r) => r.paths)).toEqual([0, 3, 0, 0]);
     expect(results[3]).toMatchObject({ complete: true, skipped: 3 });
     expect(s.kv.store.has("idx:areas/a5.md")).toBe(true);
+  });
+
+  it("bad files do not keep the others out when the repo changes before every pass, also not files that failed once", async () => {
+    const s = setup();
+    const { store } = await many(8);
+    const real = s.ai.ai.run;
+    let outage = true;
+    s.ai.ai.run = (model, inputs) => (outage || /part [012]\./.test(String(inputs.text)) ? down() : real(model, inputs));
+    for (let i = 0; i < 9; i++) {
+      if (i === 3) outage = false; // by now every file has failed once
+      const old = await store.get("areas/a7.md");
+      await store.put("areas/a7.md", file([`Snoozly has part 7, change ${i}.`]), old!.version, INFO);
+      resetReconcileState();
+      await new Promise((r) => setTimeout(r, 2)); // passes are a minute apart in life, and failures are ordered by time
+      await reconcile({ store, ...s.bindings }, NOW);
+    }
+    for (const n of [3, 4, 5, 6, 7]) expect(s.kv.store.has(`idx:areas/a${n}.md`)).toBe(true);
   });
 
   it("failures with different errors do not end the pass", async () => {

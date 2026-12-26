@@ -326,11 +326,11 @@ describe("self-heal", () => {
     expect(first).toMatchObject({ complete: false, paths: 2, skipped: 0 });
     expect(p.kv.store.has("idx:areas/b-good.md")).toBe(true);
     expect(p.kv.store.has("idx:areas/c-good.md")).toBe(true);
-    expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: 1, head });
+    expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: 1, head, at: expect.any(Number) });
 
     for (let i = 2; i <= MAX_ATTEMPTS; i++) {
       expect(await reconcile(deps, NOW)).toMatchObject({ complete: false, skipped: 0 });
-      expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: i, head });
+      expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: i, head, at: expect.any(Number) });
     }
     expect(JSON.parse(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)!.value)).toMatchObject({ count: MAX_ATTEMPTS, head, error: expect.stringContaining("POISON") });
 
@@ -356,7 +356,7 @@ describe("self-heal", () => {
     await store.put("areas/b-good.md", FILE("b-good", "Still fine."), good.version, info);
     const newHead = (await store.snapshot()).head;
     expect(await reconcile(deps, NOW)).toMatchObject({ complete: false, skipped: 0 });
-    expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: 1, head: newHead });
+    expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: 1, head: newHead, at: expect.any(Number) });
 
     // Fixing the file clears its record.
     const bad = (await store.get("areas/a-bad.md"))!;
