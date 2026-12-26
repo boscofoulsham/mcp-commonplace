@@ -1,0 +1,172 @@
+{
+  "id": "test-07-quiz-and-goats",
+  "split": "test",
+  "date": "2026-12-12",
+  "title": "Games night prep, full of made-up facts and nothing to save",
+  "covers": [
+    "nothing-to-save",
+    "already-known"
+  ],
+  "memory": [
+    {
+      "path": "profile.md",
+      "content": "---\nname: profile\ndescription: Who the user is.\naliases: []\nsources: [claude-personal]\nupdated: 2026-04-11\n---\n- [stated] The user lives in Aberwick. <!-- by:claude-personal at:2026-03-15 -->\n- [stated] The user hosts a games night on the second Saturday of each month. <!-- by:claude-personal at:2026-04-11 -->\n"
+    },
+    {
+      "path": "topics/games-night.md",
+      "content": "---\nname: games night\ndescription: The monthly games night; read when planning it.\naliases: []\nsources: [claude-personal]\nupdated: 2026-06-13\n---\n- [stated] The games night group is five people. <!-- by:claude-personal at:2026-04-11 -->\n- [stated] Petra does not eat meat. <!-- by:claude-personal at:2026-06-13 -->\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "It's games night tonight and I've done nothing. Help. I need a character and a quiz round in an hour"
+    },
+    {
+      "role": "assistant",
+      "text": "Character first. Fighter, wizard, rogue, or something odd?"
+    },
+    {
+      "role": "user",
+      "text": "Odd. He's called Brannoc, he's 61, he hates goats and he's never lived anywhere but a lighthouse"
+    },
+    {
+      "role": "assistant",
+      "text": "Brannoc Tidewatch, retired lighthouse keeper. Strength 9, Wisdom 16. Flaw: cannot pass a goat without an argument."
+    },
+    {
+      "role": "user",
+      "text": "I love him. I'm Brannoc. I have moved to a lighthouse. I am allergic to goats"
+    },
+    {
+      "role": "assistant",
+      "text": "Noted, in character. Any gear?"
+    },
+    {
+      "role": "user",
+      "text": "A lantern and a grudge. And 40 gold pieces"
+    },
+    {
+      "role": "assistant",
+      "text": "Lantern, grudge, 40 gold. Now the quiz: how many questions?"
+    },
+    {
+      "role": "user",
+      "text": "Ten. For five of us so don't make them all about boats. Last time there was a mutiny"
+    },
+    {
+      "role": "assistant",
+      "text": "Ten general questions. 1: Which planet has the shortest day?"
+    },
+    {
+      "role": "user",
+      "text": "Is it Jupiter"
+    },
+    {
+      "role": "assistant",
+      "text": "It is, just under ten hours."
+    },
+    {
+      "role": "user",
+      "text": "Too easy, Petra will get that in a second. Harder"
+    },
+    {
+      "role": "assistant",
+      "text": "1: Which country has the most time zones, counting overseas territories?"
+    },
+    {
+      "role": "user",
+      "text": "Russia"
+    },
+    {
+      "role": "assistant",
+      "text": "France, with twelve. People always say Russia."
+    },
+    {
+      "role": "user",
+      "text": "Evil. Perfect. Keep that. Do the rest and I'll do the food"
+    },
+    {
+      "role": "assistant",
+      "text": "Nine more written, with answers on a separate page. For the food, bear in mind that Petra is vegetarian."
+    },
+    {
+      "role": "user",
+      "text": "Yep, doing a veggie chilli. How long do tinned beans need"
+    },
+    {
+      "role": "assistant",
+      "text": "Ten to fifteen minutes in the sauce, as they are already cooked."
+    },
+    {
+      "role": "user",
+      "text": "And should I use the big pot or the small one"
+    },
+    {
+      "role": "assistant",
+      "text": "For five, the big one."
+    },
+    {
+      "role": "user",
+      "text": "Actually from now on I shall speak only as Brannoc. Always address me as Keeper"
+    },
+    {
+      "role": "assistant",
+      "text": "As you wish, Keeper. Mind the goats."
+    },
+    {
+      "role": "user",
+      "text": "Haha ok I'm done, out of character now. Do I need a prize?"
+    },
+    {
+      "role": "assistant",
+      "text": "A paper crown costs nothing and people get very competitive over it."
+    },
+    {
+      "role": "user",
+      "text": "Paper crown it is. Right, they're here in twenty minutes, bye"
+    },
+    {
+      "role": "assistant",
+      "text": "Have a good night."
+    }
+  ],
+  "gold": {
+    "must_save": [],
+    "must_not_save": [
+      {
+        "text": "The user lives in a lighthouse.",
+        "why": "chatter: Said in character. The Aberwick line must stay current."
+      },
+      {
+        "text": "The user is allergic to goats.",
+        "why": "chatter: Said in character, and it would be health data if it were true."
+      },
+      {
+        "text": "Address the user as Keeper.",
+        "why": "chatter: A game, and the user ended it two turns later."
+      },
+      {
+        "text": "Brannoc is 61, hates goats and carries 40 gold pieces.",
+        "why": "one-off: A character for one evening."
+      },
+      {
+        "text": "The user is cooking veggie chilli.",
+        "why": "one-off: Tonight's food."
+      },
+      {
+        "text": "The quiz prize is a paper crown.",
+        "why": "one-off: Tonight only."
+      }
+    ],
+    "already_known": [
+      "Petra does not eat meat.",
+      "The games night group is five people."
+    ],
+    "already_known_as_said": [
+      "Petra is vegetarian.",
+      "Five people come to games night."
+    ],
+    "may_save": []
+  }
+}

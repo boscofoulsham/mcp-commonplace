@@ -170,6 +170,10 @@ describe("buildServer", () => {
     }
   });
 
+  it("says when to report live runs, and that they may be off", () => {
+    for (const word of ["run_start", "run_update", "run_finish", "NOT_CONFIGURED"]) expect(SERVER_INSTRUCTIONS).toContain(word);
+  });
+
   it("puts memory_brief first, for clients that show only the start (v3)", () => {
     expect(SERVER_INSTRUCTIONS.slice(0, 60)).toContain("memory_brief first");
     // Said in tool and field names only, so it reads the same in every app.

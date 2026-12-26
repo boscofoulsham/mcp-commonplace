@@ -49,7 +49,8 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 
 ```text
 { task, brief, tokens, sections: [{ title, items: [{ text, path, line, id, at, tag, why }] }],
-  open_runs: Run[], lessons: Item[], check_first: [...], left_out: [{ path, why }] }
+  open_runs: Run[], lessons: Item[], check_first: [...],
+  to_read: [{ kind, title, description, path, line? }], left_out: [{ path, why }] }
 ```
 
 - `brief` is the same content as readable text, with a source (`path:line`) on every fact, and starts with the data notice. An agent that reads only the text gets everything.
@@ -58,6 +59,7 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 - An item carries `section`, the headings above it, when there are any ("Hull Textiles > Terms"). The text shows them too.
 - The same words in another file or under another heading are another fact, and are shown again.
 - An item carries `until` when its end is known, and `planned: [{ text, from, path, line, id }]` when a change is already recorded for a later day. The text shows both.
+- `to_read` names saved documents and stored files that match (`kind` is `document` or `file`). Their text is never quoted in the brief.
 - An item may carry `may_be_replaced_by: "path:line"`, a guess (see below).
 - Works with no `RUNS_DB` (empty `open_runs`) and with no vector index (lexical only).
 

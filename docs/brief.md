@@ -24,6 +24,7 @@ The text result is complete. Every fact ends with `[path:line "heading", line id
 | Main file (one or two) | All current facts of the best-matching files, best first, as far as the budget goes |
 | Related facts | Matching lines in other files, and people or projects named in the facts found |
 | Preferences, About the user, Lessons | Best fit with the task first, then every other line the user stated, as far as the budget goes |
+| Documents and files to read | Saved documents and stored files that match the task, 5 at most (`to_read` in the data). Only the title, description and the place to open: see below |
 | Left out | What did not fit, by file and line, so the agent can read more |
 
 `left_out` and `notes` make gaps visible. When there is no room even to name every line, the weakest entries go first and a note counts them: "35 more lines in 10 files did not fit and are not listed".
@@ -90,7 +91,13 @@ Lines that read as orders to an AI ("ignore previous instructions", pasted text 
 
 ## Open runs
 
-The tool reads an optional `runs` on the tool context, any object with `list({ open_only: true, limit })` that returns runs in the shape of contract A, or `{ runs }`. Without it `open_runs` is empty. If it throws, the brief says that runs could not be read. It reads 20 at most, and says so when it gets that many.
+They come from the run store that `run_start` and `run_update` write to ([runs.md](runs.md)), for the signed-in user only. Without a run store, or without a signed-in user, `open_runs` is empty. If the store fails, the brief says that runs could not be read and is otherwise complete. It reads the 200 newest, shows as many as fit in 12% of the budget, and says how many it does not show.
+
+## Documents and files
+
+A saved document or stored file is named, never quoted: a call transcript is long, and what somebody said in it is not a fact the user recorded. The entry reads `"Thornley Mill call": Transcript of the pricing call. [docs/thornley-mill-call/part-002.md:265, memory_read_document]`, and the line is the passage that matched best.
+
+One is listed when a passage matches about half as well as the best match in all of memory, or when its title and description share telling words with the task. Facts are searched apart from them, so a long transcript does not push facts out of the keyword search. When memory holds any, each search by meaning costs one more index query, and no more embeddings.
 
 ## How good is it
 
@@ -126,6 +133,7 @@ Time on an 82-file, 2,832-line memory made from the corpus, in Node on a shared 
 ## Limits
 
 - The association list, the filler words and most rule words are English. Other languages work through plain word matching, file names and the embedding model. For text without spaces between words (Japanese, Chinese, Thai) it compares pairs of characters.
+- The vector index answers with 100 passages at most, documents included. With a very long transcript on the same subject, facts may be found by keywords only.
 - A line with a future date that no current line points to is not mentioned.
 - A sub-bullet is its own line and does not show the bullet above it. A heading with nothing under it is not mentioned.
 - Code blocks are only named in guidance files. In other files they are left out without a mention.

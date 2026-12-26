@@ -69,7 +69,7 @@ const PHRASES: readonly (readonly [RegExp, string])[] = [
 /** Scripts written without spaces: words cannot be split on punctuation, so names are found as substrings. */
 export const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
-function meaningful(text: string): string[] {
+export function meaningful(text: string): string[] {
   return tokenise(text).filter((t) => !FILLER.has(t));
 }
 

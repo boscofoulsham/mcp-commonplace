@@ -2,11 +2,13 @@
 // searches (whole task, its parts, the caller's other phrasings, associated words), files the task
 // names, all lines of the best files, and one hop to people and projects named in the facts found.
 import { tokenise } from "../search.ts";
-import type { RetrievalDeps, RetrievalDoc, Snapshot } from "../types.ts";
+import { entryKind } from "../paths.ts";
+import type { Embedder, RetrievalDeps, RetrievalDoc, Snapshot } from "../types.ts";
 import { phraseOf, searchMemory } from "../retrieval/index.ts";
+import { documentsToRead } from "./documents.ts";
 import { isPastSection, oneLine, projectOf, type FileInfo, type LineIndex } from "./lines.ts";
 import { haystack, isAgentRule, isRule, namedIn, namePhrase, properNameIn, taskQueries, UNSPACED, type NameHaystack, type TaskQuery } from "./words.ts";
-import type { BriefRequest } from "./types.ts";
+import type { BriefRequest, ToRead } from "./types.ts";
 
 export type Group = "rule" | "preference" | "user" | "lesson" | "fact";
 
@@ -26,6 +28,8 @@ export interface Gathered {
   files: { file: FileInfo; fit: number }[];
   /** Whether the guidance in this file is for this task: outside any project, or in one the task is about. */
   applies: (path: string) => boolean;
+  /** Saved documents and stored files that match, best first. */
+  toRead: ToRead[];
   /** False when no search and no file name matched the task. */
   matched: boolean;
   notes: string[];
@@ -121,13 +125,14 @@ async function runQueries(
   deps: RetrievalDeps | undefined,
   now: Date,
   before: Matches = { match: new Map(), top: 0, notes: [] },
+  everything = false,
 ): Promise<Matches> {
   // No reranker: it scores one query against 20 lines, while a brief merges many queries and needs whole files.
   const semantic = deps?.embedder && deps.index ? { embedder: deps.embedder, index: deps.index } : undefined;
   const outcomes = await Promise.all(
     queries.map(async (q) => ({
       q,
-      out: await searchMemory(snapshot, { text: q.text, limit: SEARCH_DEPTH, now }, q.semantic ? semantic : undefined),
+      out: await searchMemory(snapshot, { text: q.text, limit: SEARCH_DEPTH, now, ...(everything ? {} : { kinds: ["memory"] }) }, q.semantic ? semantic : undefined, everything ? { maxPerEntry: 1 } : {}),
     })),
   );
   const notes = outcomes.some(({ out }) => out.degraded) ? ["Search by meaning failed, so this brief used keywords only."] : [];
@@ -156,6 +161,21 @@ async function runQueries(
     }
   }
   return { match, top, notes: [...before.notes, ...notes] };
+}
+
+/** Asks the model once for a text that several searches use. */
+function embedOnce(embedder: Embedder): Embedder {
+  const done = new Map<string, Promise<Float32Array[]>>();
+  return {
+    model: embedder.model,
+    dimensions: embedder.dimensions,
+    embed: (texts, kind) => {
+      const key = JSON.stringify([kind, texts]);
+      const have = done.get(key) ?? embedder.embed(texts, kind);
+      done.set(key, have);
+      return have;
+    },
+  };
 }
 
 /** Shared character pairs for text without spaces between words, which word search cannot split. */
@@ -238,12 +258,20 @@ export async function gather(
   snapshot: Snapshot,
   index: LineIndex,
   req: BriefRequest,
-  deps: RetrievalDeps | undefined,
+  given: RetrievalDeps | undefined,
   now: Date,
 ): Promise<Gathered> {
+  const deps = given?.embedder ? { ...given, embedder: embedOnce(given.embedder) } : given;
   const hints = [req.project, req.repo?.split("/").pop()].filter((s) => s !== undefined).map((s) => s.replace(/[-_]+/g, " "));
   const queries = taskQueries(req.task, req.also, hints, index.idf);
-  const first = await runQueries(snapshot, index, queries, deps, now);
+  // Facts are searched on their own, so a long transcript takes no place from them. Documents are searched
+  // together with the facts, which puts both on one scale: one that shares a common word with the task stays out.
+  const hasDocuments = snapshot.files.some((f) => !["memory", null].includes(entryKind(f.path)));
+  const [first, all] = await Promise.all([
+    runQueries(snapshot, index, queries, deps, now),
+    hasDocuments ? runQueries(snapshot, index, queries, deps, now, undefined, true) : undefined,
+  ]);
+  const toRead = all ? documentsToRead(snapshot, now, all.match, [req.task, ...req.also].join(" \n "), index.idf) : [];
   addMentions(haystack(req.task), index, first.match);
   const asked = new Map(first.match);
   const more = feedbackQueries(index, first.match, new Set(queries.flatMap((q) => tokenise(q.text))));
@@ -383,7 +411,8 @@ export async function gather(
     candidates: [...out.values()].sort((a, b) => b.value - a.value || byId(a.doc, b.doc)),
     files: fits,
     applies,
-    matched: fits.length > 0 || match.size > 0,
+    toRead,
+    matched: fits.length > 0 || match.size > 0 || toRead.length > 0,
     notes,
   };
 }

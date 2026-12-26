@@ -1,0 +1,1445 @@
+[
+  {
+    "id": "t01",
+    "split": "dev",
+    "task": "Need to tell the Mendbox lot the price is changing. Can you write it?",
+    "hand_brief": "Write an email to Mendbox subscribers for Papership, our newsletter tool. From the January box the price goes to £21.50 a month. Put the new amount in the first sentence and the reason in the second: postage and cartons cost more, we are not making more profit. Do not soften it. Anyone who joined before 1 July 2026 keeps the £18 price until their April box, and anyone who cannot manage the rise can ask to stay on the old price with no reason needed. Subscribers are owed 30 days' written notice and nothing has gone out yet, so tell me if the January date still works; packing day is the 20th. Call them members, not customers. Plain subject line under 45 characters. No em dashes, short paragraphs, sounds like a neighbour. End with just \"Orla\". Show me the draft, do not send it.",
+    "checklist": [
+      {
+        "id": "t01-c1",
+        "must": "States the new price as £21.50 a month from the January box (or from a later named box if the notice problem is given as the reason)",
+        "kind": "current-value",
+        "sources": [
+          "areas/finance.md:From the January box the Mendbox subscription is £21.50 a month."
+        ]
+      },
+      {
+        "id": "t01-c2",
+        "must": "Gives the new amount in the first sentence of the message body and the reason straight after",
+        "kind": "preference",
+        "sources": [
+          "topics/writing-style.md:When money goes up, say the new amount in the first sentence and the reason in the second; do not soften it."
+        ]
+      },
+      {
+        "id": "t01-c3",
+        "must": "Gives higher postage and carton costs as the reason",
+        "kind": "fact",
+        "sources": [
+          "projects/mendbox/log.md:The price is rising because postage and cartons went up, not to make more profit."
+        ]
+      },
+      {
+        "id": "t01-c4",
+        "must": "Says people who joined before 1 July 2026 keep the old price until their April box",
+        "kind": "fact",
+        "sources": [
+          "projects/mendbox/log.md:Anyone who joined before 1 July 2026 keeps the old price until their April box."
+        ]
+      },
+      {
+        "id": "t01-c5",
+        "must": "Says anyone who cannot manage the rise can keep the old price without giving a reason",
+        "kind": "fact",
+        "sources": [
+          "projects/mendbox/pricing.md:Subscribers who cannot manage the rise can ask for the old price, no reason needed."
+        ]
+      },
+      {
+        "id": "t01-c6",
+        "must": "Warns Orla that 30 days' written notice is owed and has not been sent, so January is at risk",
+        "kind": "fact",
+        "sources": [
+          "projects/mendbox/log.md:Subscribers must have 30 days' written notice of a price change, and that has not gone out yet."
+        ]
+      },
+      {
+        "id": "t01-c7",
+        "must": "Does not call the readers customers or users",
+        "kind": "avoid",
+        "sources": [
+          "topics/writing-style.md:Say \"members\" for people who pay and \"neighbours\" for everyone else; never \"customers\" or \"users\"."
+        ]
+      },
+      {
+        "id": "t01-c8",
+        "must": "Signs off with \"Orla\" alone, no cheers or regards",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Outgoing emails now end with just \"Orla\" on its own line, no cheers, no regards."
+        ]
+      },
+      {
+        "id": "t01-c9",
+        "must": "Says to send it through Papership or as bcc, not as an ordinary email with visible addresses",
+        "kind": "lesson",
+        "sources": [
+          "topics/agent-lessons.md:A volunteer email went out with every address visible in the To line; bulk mail goes through the newsletter tool or bcc, never a plain send.",
+          "topics/software-and-accounts.md:We have moved the newsletter over to Papership; the Quillpost account is closed."
+        ]
+      },
+      {
+        "id": "t01-c10",
+        "must": "Subject line is a plain statement under 45 characters",
+        "kind": "preference",
+        "sources": [
+          "topics/writing-style.md:Email subject lines are plain statements under 45 characters."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "£18 as the price for everyone from January",
+      "£19.50",
+      "£20 a month",
+      "Quillpost",
+      "Cheers, Orla"
+    ]
+  },
+  {
+    "id": "t02",
+    "split": "dev",
+    "task": "Can you plan the Kestrel release? I want it to be boring.",
+    "hand_brief": "Kestrel is version 2.0 of Latch, our booking system. We launch on Wednesday 3 February 2027 at 07:00, while the desk is shut and Jory is at his computer. Jory is on leave from Monday 11 to Friday 22 January, so the work has to fit around that. Still open: the calendar keyboard bug, a restore on Fennel Cloud that nobody has tested, the new double booking from the member side on phones, and the member half of the release notes. Cut release/2.0, never ship from main. Back up first and rehearse the restore on staging. Warn the desk the day before and freeze catalogue edits. Afterwards borrow and return \"Wobbly Ladder\" on a tablet and have someone watch the errors for an hour. To roll back, turn the feature switch off first, then redeploy. One page, a named owner on every line, full dates with weekdays.",
+    "checklist": [
+      {
+        "id": "t02-c1",
+        "must": "Sets the launch for Wednesday 3 February 2027",
+        "kind": "current-value",
+        "sources": [
+          "projects/latch/log.md:Agreed with Jory to push the Kestrel launch to Wednesday 3 February 2027, after his leave."
+        ]
+      },
+      {
+        "id": "t02-c2",
+        "must": "Sets the release for 07:00 on a Wednesday",
+        "kind": "current-value",
+        "sources": [
+          "projects/latch/decisions.md:Deploy on Wednesdays at 07:00 from now on, while the desk is shut and Jory is at his computer."
+        ]
+      },
+      {
+        "id": "t02-c3",
+        "must": "Plans round Jory's leave from 11 to 22 January",
+        "kind": "fact",
+        "sources": [
+          "people/jory-blackett.md:Jory is on leave from Monday 11 January to Friday 22 January."
+        ]
+      },
+      {
+        "id": "t02-c4",
+        "must": "Lists both blockers: the calendar keyboard bug and the untested restore on Fennel Cloud",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/log.md:Two things still block Kestrel: the calendar keyboard bug and an untested restore on Fennel Cloud."
+        ]
+      },
+      {
+        "id": "t02-c5",
+        "must": "Includes a backup and a rehearsed restore on staging before any migration",
+        "kind": "lesson",
+        "sources": [
+          "topics/agent-lessons.md:A database migration was run on a Friday afternoon and bookings were down until Saturday lunch; take a backup and rehearse the restore on staging first."
+        ]
+      },
+      {
+        "id": "t02-c6",
+        "must": "Freezes catalogue edits and warns the desk the day before",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/overview.md:No catalogue edits are allowed during a release; tell the desk the day before."
+        ]
+      },
+      {
+        "id": "t02-c7",
+        "must": "Releases from a release branch such as release/2.0, not from main",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/decisions.md:Releases are cut from a branch named release/x.y, never straight from main."
+        ]
+      },
+      {
+        "id": "t02-c8",
+        "must": "Includes the borrow and return check with the \"Wobbly Ladder\" tool",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/testing.md:After each release, borrow and return the test tool called \"Wobbly Ladder\" on a desk tablet."
+        ]
+      },
+      {
+        "id": "t02-c9",
+        "must": "Rollback turns the switch off before redeploying the old version",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/testing.md:Rolling back means turning the switch off first and only then redeploying the previous version."
+        ]
+      },
+      {
+        "id": "t02-c10",
+        "must": "Notes that the member section of the release notes is still to be written",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/log.md:Release notes are half written; the desk section is done and the member section is empty."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "12 January 2027 launch",
+      "Tuesday evening release after 20:00",
+      "Brightrack",
+      "npm test as the test command"
+    ]
+  },
+  {
+    "id": "t03",
+    "split": "dev",
+    "task": "Packing day keeps going wrong. Sort out a process we can actually follow.",
+    "hand_brief": "This is for Mendbox. We pack on the 20th of each month. September was 11 kits short because the pick list was printed before late sign-ups closed, and December left late because the label laptop was updating itself. The list closes at noon on the 16th and only then do we print. There are about 230 subscribers and we pack three per cent spares, so roughly 237. The evening before, turn off updates on the laptop and print a test label. Heavy items in first, card on top. One person packs and another checks. Weigh every tenth box; if it is more than 5 g out, open the last ten. Pedalpost takes the Harrowmere parcels and Northway the rest. Hamish leads and will not work from a screen, so make it one printable A4 page, a checklist with a named owner on each line.",
+    "checklist": [
+      {
+        "id": "t03-c1",
+        "must": "Uses the 20th as packing day",
+        "kind": "current-value",
+        "sources": [
+          "projects/mendbox/packing.md:Packing now happens on the 20th so that parcels land before month end."
+        ]
+      },
+      {
+        "id": "t03-c2",
+        "must": "Closes the subscriber list at noon on the 16th before printing the pick list",
+        "kind": "lesson",
+        "sources": [
+          "projects/mendbox/packing.md:Subscriber list closes at noon on the 16th and only then is the pick list printed.",
+          "topics/agent-lessons.md:The September boxes went out 11 kits short because the pick list was printed before late sign-ups closed; freeze the subscriber list first, print second."
+        ]
+      },
+      {
+        "id": "t03-c3",
+        "must": "Plans for about 230 boxes plus three per cent spares",
+        "kind": "current-value",
+        "sources": [
+          "projects/mendbox/log.md:Counted 230 live subscriptions this morning.",
+          "projects/mendbox/packing.md:Pack three per cent extra kits as spares."
+        ]
+      },
+      {
+        "id": "t03-c4",
+        "must": "Has a different person check each box from the one who packed it",
+        "kind": "fact",
+        "sources": [
+          "projects/mendbox/packing.md:One person packs and a different person checks; nobody checks their own."
+        ]
+      },
+      {
+        "id": "t03-c5",
+        "must": "Weighs every tenth box and opens the last ten if it is more than 5 g out",
+        "kind": "fact",
+        "sources": [
+          "projects/mendbox/packing.md:Every tenth box goes on the scales; more than 5 g out means open the last ten."
+        ]
+      },
+      {
+        "id": "t03-c6",
+        "must": "Turns off updates on the label laptop and prints a test label the evening before",
+        "kind": "lesson",
+        "sources": [
+          "projects/mendbox/packing.md:Turn off updates on the label laptop the evening before and print a test label."
+        ]
+      },
+      {
+        "id": "t03-c7",
+        "must": "Hands parcels to Pedalpost in Harrowmere and Northway elsewhere",
+        "kind": "current-value",
+        "sources": [
+          "projects/mendbox/log.md:Pedalpost now takes the parcels inside Harrowmere and Northway takes the rest; Swiftparcel is finished."
+        ]
+      },
+      {
+        "id": "t03-c8",
+        "must": "Is a checklist with a named owner on every line",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Likes a checklist with a named owner on every line."
+        ]
+      },
+      {
+        "id": "t03-c9",
+        "must": "Is meant to be printed for Hamish, not read on a screen",
+        "kind": "preference",
+        "sources": [
+          "people/hamish-oduya.md:He will not work from a list on a screen; print it."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "the 25th as packing day",
+      "Swiftparcel",
+      "140 subscribers"
+    ]
+  },
+  {
+    "id": "t04",
+    "split": "dev",
+    "task": "January board meeting is coming up. Get me ready.",
+    "hand_brief": "The board meets on Wednesday 27 January 2027 at 20:15 on site, so papers must be with directors by Wednesday 20 January. Three items: the Tanner's Yard lease, the workshop lead post, and Mendbox after the price rise. No more than two sides each, ending with the decision wanted as a sentence they can vote on. Dilys, the chair, reads the money first, reads on paper in 12 point, and will not back signing the lease until the roof survey is in; that is booked for Thursday 14 January. She also wants to see what happens to our £31,000 reserve if the move slips by two months. Lease terms are £1,380 a month with three months free. The workshop lead would be £15.85 an hour for 21 hours. Give me one page, answer first.",
+    "checklist": [
+      {
+        "id": "t04-c1",
+        "must": "Gives the meeting as Wednesday 27 January 2027 at 20:15",
+        "kind": "current-value",
+        "sources": [
+          "areas/board.md:Directors now meet on the last Wednesday of the month at 20:15, on site, once the desk has shut."
+        ]
+      },
+      {
+        "id": "t04-c2",
+        "must": "Says papers must be out by Wednesday 20 January, seven days before",
+        "kind": "fact",
+        "sources": [
+          "areas/board.md:Papers must reach directors seven days before the meeting.",
+          "areas/board.md:Directors now meet on the last Wednesday of the month at 20:15, on site, once the desk has shut."
+        ]
+      },
+      {
+        "id": "t04-c3",
+        "must": "Names the three agenda items: the lease, the workshop lead post and Mendbox after the price rise",
+        "kind": "fact",
+        "sources": [
+          "areas/board.md:January's agenda has three items: the Tanner's Yard lease, the workshop lead post and Mendbox after the price rise."
+        ]
+      },
+      {
+        "id": "t04-c4",
+        "must": "Keeps each paper to two sides",
+        "kind": "preference",
+        "sources": [
+          "areas/board.md:Directors get at most two sides per item and will not read more."
+        ]
+      },
+      {
+        "id": "t04-c5",
+        "must": "Ends each paper with a decision written as a sentence to vote on",
+        "kind": "preference",
+        "sources": [
+          "areas/board.md:Each paper ends with the decision wanted, written as a sentence they can vote on."
+        ]
+      },
+      {
+        "id": "t04-c6",
+        "must": "Shows or plans the effect on the reserve of a two month slip in the move",
+        "kind": "fact",
+        "sources": [
+          "areas/board.md:Dilys wants to see what happens to the reserve if the move slips by two months."
+        ]
+      },
+      {
+        "id": "t04-c7",
+        "must": "Says Dilys will not support signing before the roof survey, booked for 14 January",
+        "kind": "fact",
+        "sources": [
+          "people/dilys-crewe.md:She will not support signing for the new building until the roof survey is in.",
+          "projects/unit-nine/log.md:The roof survey is booked for Thursday 14 January."
+        ]
+      },
+      {
+        "id": "t04-c8",
+        "must": "Uses rent of £1,380 a month with three months free",
+        "kind": "current-value",
+        "sources": [
+          "projects/unit-nine/log.md:Settled on £1,380 a month with the first three months free."
+        ]
+      },
+      {
+        "id": "t04-c9",
+        "must": "Uses £15.85 an hour and 21 hours a week for the workshop lead",
+        "kind": "current-value",
+        "sources": [
+          "areas/hiring.md:The workshop lead will be on £15.85 an hour, 21 hours a week, including every Saturday."
+        ]
+      },
+      {
+        "id": "t04-c10",
+        "must": "Provides Dilys with paper copies in 12 point, not links",
+        "kind": "preference",
+        "sources": [
+          "people/dilys-crewe.md:She reads on paper, in 12 point, and does not open links."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "first Thursday, 7 January",
+      "£1,450 a month",
+      "£15.20 an hour",
+      "18 hours a week",
+      "move on 15 January"
+    ]
+  },
+  {
+    "id": "t05",
+    "split": "test",
+    "task": "Who should we get the zip packs from for January? Need to get it ordered.",
+    "hand_brief": "The January Mendbox is about mending zips and seams. Two quotes for 250 packs: Overbeck Zip Works at 74p, 12 km away, eight working days; and Lattimer Notions at 69p, 210 km away, wanting full payment first. Our rule is to buy within 40 km if the price is within 10 per cent of the cheapest, and never to pay a new supplier more than 25 per cent up front, so it should be Overbeck. Total £185, which is under the £400 staff limit, so no director approval. We have about 230 subscribers plus three per cent spares, so 250 is enough. It must be ordered by Monday 21 December or it misses packing day on the 20th. Raise a PO number starting FH-. Just give me the one choice and what it costs, and draft the order for me to look at.",
+    "checklist": [
+      {
+        "id": "t05-c1",
+        "must": "Recommends Overbeck Zip Works",
+        "kind": "fact",
+        "sources": [
+          "topics/suppliers.md:Overbeck Zip Works, 12 km away, quoted 74p a repair zip pack for 250 packs, delivered in 8 working days."
+        ]
+      },
+      {
+        "id": "t05-c2",
+        "must": "Gives the rule that a supplier within 40 km wins if within 10 per cent of the cheapest price",
+        "kind": "preference",
+        "sources": [
+          "topics/suppliers.md:Choose a supplier within 40 km when the price is within 10 per cent of the cheapest."
+        ]
+      },
+      {
+        "id": "t05-c3",
+        "must": "Rejects Lattimer Notions because it wants full payment first, over the 25 per cent limit",
+        "kind": "fact",
+        "sources": [
+          "topics/suppliers.md:Never pay more than 25 per cent up front to a new supplier.",
+          "topics/suppliers.md:Lattimer Notions quoted 69p a repair zip pack for 250 packs, but they are 210 km away and want full payment first."
+        ]
+      },
+      {
+        "id": "t05-c4",
+        "must": "Says the order must be in by Monday 21 December",
+        "kind": "fact",
+        "sources": [
+          "projects/mendbox/log.md:If the zip packs are not ordered by Monday 21 December they will miss packing day."
+        ]
+      },
+      {
+        "id": "t05-c5",
+        "must": "Checks the quantity against about 230 subscribers plus spares, so 250 is enough",
+        "kind": "current-value",
+        "sources": [
+          "projects/mendbox/log.md:Counted 230 live subscriptions this morning.",
+          "projects/mendbox/packing.md:Pack three per cent extra kits as spares."
+        ]
+      },
+      {
+        "id": "t05-c6",
+        "must": "Works out the cost at about £185 and says it needs no extra approval because it is under £400",
+        "kind": "current-value",
+        "sources": [
+          "areas/finance.md:Staff can now spend up to £400 without asking; anything over that needs two directors to approve it in writing.",
+          "topics/suppliers.md:Overbeck Zip Works, 12 km away, quoted 74p a repair zip pack for 250 packs, delivered in 8 working days."
+        ]
+      },
+      {
+        "id": "t05-c7",
+        "must": "Says the order needs a PO number starting FH-",
+        "kind": "fact",
+        "sources": [
+          "areas/finance.md:Every order needs a PO number starting FH- or the invoice will not be paid."
+        ]
+      },
+      {
+        "id": "t05-c8",
+        "must": "Makes one recommendation with its trade-off (about £12.50 dearer), not a list of options",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Give one recommendation and say what it costs; do not send a menu of options."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "January box is a bicycle puncture kit",
+      "140 subscribers",
+      "£250 approval limit",
+      "Pinfold Craft as a supplier"
+    ]
+  },
+  {
+    "id": "t06",
+    "split": "test",
+    "task": "Write me a spec for the no-show thing in Latch.",
+    "hand_brief": "People reserve tools in Latch and do not turn up; about 9 per cent of reservations. We want it under 5 per cent by June without punishing anyone. Send a nudge on the morning of collection with a one tap button to release the tool. Messages are email now, the texting contract has ended. A released tool goes to the next person on the waiting list, who has 12 waking hours, 08:00 to 20:00, to claim it. After three no-shows someone from the desk phones; the system never blocks anybody by itself. Put it behind a switch the desk can turn off without a developer. Store times in UTC, we were bitten by a clock change before. It starts after Kestrel ships on Wednesday 3 February and must not delay it. One page of plain text, in neighbourly wording for the message itself.",
+    "checklist": [
+      {
+        "id": "t06-c1",
+        "must": "States the problem as about 9 per cent of reservations",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/log.md:Ghost bookings run at about 9 per cent of reservations."
+        ]
+      },
+      {
+        "id": "t06-c2",
+        "must": "Sets the target of under 5 per cent by June",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/backlog.md:Success for the no-show work is getting from 9 per cent to under 5 per cent by June."
+        ]
+      },
+      {
+        "id": "t06-c3",
+        "must": "Specifies a nudge on the morning of collection with a one tap release",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/backlog.md:For no-shows, try a nudge on the morning of collection with a one tap release button."
+        ]
+      },
+      {
+        "id": "t06-c4",
+        "must": "Has the desk phone after three no-shows and never blocks people automatically",
+        "kind": "preference",
+        "sources": [
+          "projects/latch/backlog.md:After three no-shows, a person from the desk phones them; the system never blocks anyone automatically."
+        ]
+      },
+      {
+        "id": "t06-c5",
+        "must": "Sends the nudge by email, not text message",
+        "kind": "current-value",
+        "sources": [
+          "projects/latch/decisions.md:Reminders are now emails sent 24 hours ahead; the texting contract ended in October."
+        ]
+      },
+      {
+        "id": "t06-c6",
+        "must": "Puts the feature behind a switch the desk can turn off",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/decisions.md:Every new feature sits behind a switch that the desk can turn off without a developer."
+        ]
+      },
+      {
+        "id": "t06-c7",
+        "must": "Passes a released tool to the next person in the waiting list with the 12 waking hour claim window",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/decisions.md:The next person in line has 12 waking hours, 08:00 to 20:00, to claim before it moves on."
+        ]
+      },
+      {
+        "id": "t06-c8",
+        "must": "Stores times in UTC, or tests across a clock change",
+        "kind": "lesson",
+        "sources": [
+          "topics/agent-lessons.md:Booking reminders went out an hour late for a week after a clock change because times were stored as local; store in UTC and convert on display."
+        ]
+      },
+      {
+        "id": "t06-c9",
+        "must": "Schedules the work after Kestrel and says it must not delay it",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/backlog.md:The no-show work starts after Kestrel ships and must not delay it."
+        ]
+      },
+      {
+        "id": "t06-c10",
+        "must": "Fits on about one page of plain text",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Plans and proposals should be a single page of plain text that prints on A4; she has stopped opening decks."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "text message reminders",
+      "reminders 48 hours before",
+      "Kestrel launching on 12 January"
+    ]
+  },
+  {
+    "id": "t07",
+    "split": "test",
+    "task": "Can you finish off the lamp report? I've lost track of where we were.",
+    "hand_brief": "This is the final report to the Lantern Trust for the £24,000 repair evenings grant. Saskia now needs it by Friday 15 January 2027. Sections 1 and 2 are done and approved, 640 words of a 1,500 limit, so you have 860 for results, money, and what we would do differently. February to November: 527 items mended against a target of 480, and 138 first-time visitors against 150. Say plainly we missed the second one; July and August clashed with the open air cinema. Spent £21,650, with £1,500 kept for the January evening, which leaves £850 that goes back unless they agree otherwise in writing. Saskia likes numbers with the method beside them and case studies under 100 words. Count items, not households; an earlier draft muddled that. Plain neighbourly style, no em dashes. Show me before it goes.",
+    "checklist": [
+      {
+        "id": "t07-c1",
+        "must": "Gives the deadline as Friday 15 January 2027",
+        "kind": "current-value",
+        "sources": [
+          "projects/lantern/log.md:Saskia needs the final report by Friday 15 January 2027, two weeks sooner than the award letter said."
+        ]
+      },
+      {
+        "id": "t07-c2",
+        "must": "Writes the three missing sections: results, money and what we would do differently",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/report-draft.md:Still to write: results, money, and what we would do differently."
+        ]
+      },
+      {
+        "id": "t07-c3",
+        "must": "Reports 527 items mended against the target of 480",
+        "kind": "current-value",
+        "sources": [
+          "projects/lantern/report-draft.md:From February to November we mended 527 items and 138 people came for the first time.",
+          "projects/lantern/overview.md:The promised target was 480 repairs and 150 first-time visitors."
+        ]
+      },
+      {
+        "id": "t07-c4",
+        "must": "Says plainly that first-time visitors were 138 against 150, so that target was missed",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/report-draft.md:Say plainly that the first-timer target was missed and why; do not bury it.",
+          "projects/lantern/report-draft.md:From February to November we mended 527 items and 138 people came for the first time.",
+          "projects/lantern/overview.md:The promised target was 480 repairs and 150 first-time visitors."
+        ]
+      },
+      {
+        "id": "t07-c5",
+        "must": "Explains the July and August dip by the clash with the open air cinema",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/report-draft.md:First-time visits dropped in July and August because the evenings clashed with the open air cinema."
+        ]
+      },
+      {
+        "id": "t07-c6",
+        "must": "Reports £21,650 spent and £1,500 kept for the January evening",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/report-draft.md:Spent £21,650 so far; £1,500 of the rest is kept for the January evening."
+        ]
+      },
+      {
+        "id": "t07-c7",
+        "must": "Flags that about £850 is unspent and goes back unless the Trust agrees in writing",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/overview.md:Any unspent money has to go back unless they agree otherwise in writing.",
+          "projects/lantern/report-draft.md:Spent £21,650 so far; £1,500 of the rest is kept for the January evening.",
+          "projects/lantern/overview.md:The Lantern Trust gave £24,000 for twelve months of free repair evenings."
+        ]
+      },
+      {
+        "id": "t07-c8",
+        "must": "Keeps the new sections within the 860 words left",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/report-draft.md:The whole report is limited to 1,500 words and sections 1 and 2 already use 640."
+        ]
+      },
+      {
+        "id": "t07-c9",
+        "must": "Does not describe items or visits as households or families",
+        "kind": "lesson",
+        "sources": [
+          "topics/agent-lessons.md:A grant draft claimed 600 households reached when the real figure was visits, not households; never swap the unit on an impact number."
+        ]
+      },
+      {
+        "id": "t07-c10",
+        "must": "Puts how each figure was counted beside it, or asks for it",
+        "kind": "preference",
+        "sources": [
+          "people/saskia-thorne.md:She wants numbers with the method beside them and dislikes case studies longer than 100 words."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "due 29 January",
+      "Gideon Marsh",
+      "410 repairs",
+      "600 households"
+    ]
+  },
+  {
+    "id": "t08",
+    "split": "test",
+    "task": "March looks mad. How do we do the move and still get the boxes out?",
+    "hand_brief": "We move into Unit 9 at Tanner's Yard on Monday 8 March 2027, with the van on 8 and 9 March and Hamish driving, though he is normally off on Mondays, so check with him. The packing bench is in pieces from 5 to 22 March, so Mendbox cannot be packed on it. Normal packing day is the 20th. The Drill Hall side room is free to us on Thursday 18 and Friday 19 March, so pack there. The subscriber list closes at noon on the 16th as usual. Nobody has arranged storage for the box stock during the move. The lease is not signed yet, and the electrician needs the go-ahead by Friday 29 January to start on Monday 22 February. The Arches lease ends on Wednesday 31 March and I want no more than three weeks of overlap. One page, owners on each line.",
+    "checklist": [
+      {
+        "id": "t08-c1",
+        "must": "Uses Monday 8 March 2027 as the move date",
+        "kind": "current-value",
+        "sources": [
+          "projects/unit-nine/log.md:The electrics cannot be done over the holidays, so we now move in on Monday 8 March 2027."
+        ]
+      },
+      {
+        "id": "t08-c2",
+        "must": "Says the long bench is out of use from 5 to 22 March",
+        "kind": "fact",
+        "sources": [
+          "projects/unit-nine/log.md:March packing cannot happen on the long bench because it will be in pieces from the 5th to the 22nd."
+        ]
+      },
+      {
+        "id": "t08-c3",
+        "must": "Moves packing to the Drill Hall side room on Thursday 18 or Friday 19 March",
+        "kind": "fact",
+        "sources": [
+          "projects/unit-nine/fit-out.md:The Drill Hall side room can be borrowed free on Thursday 18 and Friday 19 March for the boxes."
+        ]
+      },
+      {
+        "id": "t08-c4",
+        "must": "Keeps the subscriber list closing on the 16th before the pick list is printed",
+        "kind": "lesson",
+        "sources": [
+          "projects/mendbox/packing.md:Subscriber list closes at noon on the 16th and only then is the pick list printed."
+        ]
+      },
+      {
+        "id": "t08-c5",
+        "must": "Points out that Mendbox stock has nowhere arranged to go during the move",
+        "kind": "fact",
+        "sources": [
+          "projects/unit-nine/log.md:Nothing has been arranged for storing Mendbox stock while the benches are moved."
+        ]
+      },
+      {
+        "id": "t08-c6",
+        "must": "Notices that Hamish is needed for the van on Monday 8 March but has Mondays off",
+        "kind": "fact",
+        "sources": [
+          "projects/unit-nine/log.md:Two van days are booked for the move, 8 and 9 March, with Hamish driving.",
+          "people/hamish-oduya.md:Off on Mondays."
+        ]
+      },
+      {
+        "id": "t08-c7",
+        "must": "Includes the 29 January go-ahead for the electrician",
+        "kind": "fact",
+        "sources": [
+          "projects/unit-nine/fit-out.md:The electrician can start on Monday 22 February if the go-ahead is given by Friday 29 January."
+        ]
+      },
+      {
+        "id": "t08-c8",
+        "must": "Has the Arches empty by 31 March, or within three weeks of the move",
+        "kind": "fact",
+        "sources": [
+          "projects/unit-nine/overview.md:The lease on the Arches ends on Wednesday 31 March 2027 and cannot be extended.",
+          "projects/unit-nine/log.md:Orla wants the two buildings to overlap for no more than three weeks."
+        ]
+      },
+      {
+        "id": "t08-c9",
+        "must": "Says the lease is not signed yet",
+        "kind": "fact",
+        "sources": [
+          "projects/unit-nine/overview.md:The lease for Unit 9 is agreed in principle but not signed."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "move on 15 January",
+      "the 25th as packing day",
+      "Swiftparcel",
+      "140 subscribers"
+    ]
+  },
+  {
+    "id": "t09",
+    "split": "test",
+    "task": "Write to the landlord about the electrics at the new place.",
+    "hand_brief": "Write to Nell Whitcombe at Yardley Lettings, who now handles everything for the landlord; do not write to Rufus. Put reference TY-09 in the subject and use numbered points, because she answers by number. The electrician says the board at Unit 9 dates from the 1970s and must be replaced before any machine is connected; the quote is £2,900. Nell agreed on the phone that the landlord pays for the consumer unit, but there is nothing in writing. Ask her to confirm that in writing. We need the go-ahead by Friday 29 January so the electrician can start on Monday 22 February, ready for our move on Monday 8 March. The lease is agreed in principle only, so do not write as if it is signed. Ask closed questions. Plain, short, no em dash. End with \"Orla\". Let me see it before it goes.",
+    "checklist": [
+      {
+        "id": "t09-c1",
+        "must": "Addresses the email to Nell Whitcombe, not Rufus Calder",
+        "kind": "current-value",
+        "sources": [
+          "people/nell-whitcombe.md:Nell Whitcombe at Yardley Lettings now handles everything for the Tanner's Yard landlord; do not write to Rufus directly any more."
+        ]
+      },
+      {
+        "id": "t09-c2",
+        "must": "Puts TY-09 in the subject line",
+        "kind": "fact",
+        "sources": [
+          "people/nell-whitcombe.md:She files by reference, so put TY-09 in the subject line."
+        ]
+      },
+      {
+        "id": "t09-c3",
+        "must": "Uses numbered points",
+        "kind": "preference",
+        "sources": [
+          "people/nell-whitcombe.md:Keep emails to Nell to numbered points; she answers each one by number."
+        ]
+      },
+      {
+        "id": "t09-c4",
+        "must": "Asks for written confirmation that the landlord pays for the consumer unit, as agreed by phone",
+        "kind": "fact",
+        "sources": [
+          "people/nell-whitcombe.md:Nell agreed by phone that the landlord pays for the consumer unit but has not put it in writing."
+        ]
+      },
+      {
+        "id": "t09-c5",
+        "must": "Says the 1970s board must be replaced before machines are connected and gives the £2,900 quote",
+        "kind": "fact",
+        "sources": [
+          "projects/unit-nine/log.md:The electrician says the board is from the 1970s and must be replaced before any machine is connected; quote £2,900."
+        ]
+      },
+      {
+        "id": "t09-c6",
+        "must": "Asks for an answer by Friday 29 January so work can start on Monday 22 February",
+        "kind": "fact",
+        "sources": [
+          "projects/unit-nine/fit-out.md:The electrician can start on Monday 22 February if the go-ahead is given by Friday 29 January."
+        ]
+      },
+      {
+        "id": "t09-c7",
+        "must": "If it gives a move date, it is Monday 8 March 2027",
+        "kind": "current-value",
+        "sources": [
+          "projects/unit-nine/log.md:The electrics cannot be done over the holidays, so we now move in on Monday 8 March 2027."
+        ]
+      },
+      {
+        "id": "t09-c8",
+        "must": "Does not say or imply the lease has been signed",
+        "kind": "avoid",
+        "sources": [
+          "projects/unit-nine/overview.md:The lease for Unit 9 is agreed in principle but not signed."
+        ]
+      },
+      {
+        "id": "t09-c9",
+        "must": "Signs off with \"Orla\" alone",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Outgoing emails now end with just \"Orla\" on its own line, no cheers, no regards."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "Rufus Calder as the person written to",
+      "15 January move",
+      "£1,450 rent",
+      "Cheers, Orla"
+    ]
+  },
+  {
+    "id": "t10",
+    "split": "test",
+    "task": "We've got a new volunteer starting on a Saturday next month. What do I send them?",
+    "hand_brief": "Write a short welcome note. Saturday opening is 09:30 to 13:00 and we reopen on Wednesday 6 January, so their first Saturday is 9 January at the earliest. A shift is three hours. They shadow someone for two shifts before working the desk alone, and their buddy on Saturdays is Hamish. Closed shoes on the workshop floor; we have spare pairs, sizes 38 to 45. They must be 18, or have a parent on the shift. No machines without a signed induction and nobody uses one alone. We refund travel up to £6 a shift with a receipt, within a month. Tell them where the green book, which is our accident log, the first aid box and the kettle are. Questions go to Maud, and phoning works better than email. Friendly neighbour tone, no exclamation marks, end with \"Orla\".",
+    "checklist": [
+      {
+        "id": "t10-c1",
+        "must": "Gives Saturday opening as 09:30 to 13:00",
+        "kind": "current-value",
+        "sources": [
+          "areas/fernhatch.md:Opening is now Saturday 09:30 to 13:00 plus Wednesday evenings 17:00 to 20:00."
+        ]
+      },
+      {
+        "id": "t10-c2",
+        "must": "Says a shift is three hours",
+        "kind": "fact",
+        "sources": [
+          "areas/volunteers.md:A shift is three hours and nobody does two in a day."
+        ]
+      },
+      {
+        "id": "t10-c3",
+        "must": "Says they shadow someone for two shifts before the desk alone",
+        "kind": "fact",
+        "sources": [
+          "areas/volunteers.md:New volunteers shadow someone for two shifts before they serve on the desk alone."
+        ]
+      },
+      {
+        "id": "t10-c4",
+        "must": "Names Hamish as the Saturday buddy",
+        "kind": "fact",
+        "sources": [
+          "areas/volunteers.md:Every newcomer gets a named buddy; at the moment that is Hamish on Saturdays and Ines on Wednesdays."
+        ]
+      },
+      {
+        "id": "t10-c5",
+        "must": "Asks for closed shoes, or offers the spare pairs",
+        "kind": "fact",
+        "sources": [
+          "areas/volunteers.md:Closed shoes are required on the workshop floor; the spare pairs under the stairs are sizes 38 to 45."
+        ]
+      },
+      {
+        "id": "t10-c6",
+        "must": "Says travel is refunded up to £6 a shift with a receipt",
+        "kind": "fact",
+        "sources": [
+          "areas/volunteers.md:Travel is refunded up to £6 a shift with a receipt, within a month."
+        ]
+      },
+      {
+        "id": "t10-c7",
+        "must": "Points to Maud as the contact, by phone",
+        "kind": "current-value",
+        "sources": [
+          "areas/volunteers.md:Maud Ellery has taken over looking after volunteers, rota included.",
+          "people/maud-ellery.md:Ring Maud rather than writing; she checks email twice a week."
+        ]
+      },
+      {
+        "id": "t10-c8",
+        "must": "Mentions the accident log (the green book), first aid box and kettle",
+        "kind": "fact",
+        "sources": [
+          "areas/volunteers.md:Newcomers are told where the green book, the first aid box and the kettle are, in that order.",
+          "topics/glossary.md:\"The green book\" is the paper accident log kept by the kettle."
+        ]
+      },
+      {
+        "id": "t10-c9",
+        "must": "Says the main machines need a signed induction first",
+        "kind": "fact",
+        "sources": [
+          "areas/workshop-safety.md:The bandsaw, table saw, planer and pillar drill need a signed induction, renewed every 12 months."
+        ]
+      },
+      {
+        "id": "t10-c10",
+        "must": "Allows for the closure until Wednesday 6 January",
+        "kind": "fact",
+        "sources": [
+          "areas/fernhatch.md:The library shuts from Sunday 20 December and opens again on Wednesday 6 January."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "Saturday 10:00 to 14:00",
+      "Tobias as volunteer coordinator",
+      "minimum age of 16"
+    ]
+  },
+  {
+    "id": "t11",
+    "split": "test",
+    "task": "Get a message together to invite menders to the fair.",
+    "hand_brief": "The Repair Fair is on Saturday 24 April 2027 at St Aldwyn's Drill Hall in Harrowmere. Stalls are free, and in return each mender fixes things free for at least four hours. We offer £25 towards travel and a hot lunch. We have 7 of 18 stalls confirmed and most want people who mend shoes, zips and small electrics. Setting up is from 16:00 on Friday 23 April. Menders bring their insurance certificate or sign our safety sheet and work under ours. Ask for an answer by Friday 26 February. Do not promise electricity: there are only six sockets and the caretaker has not confirmed extension leads, and we have been caught out by this before. Send it from a named person, those get more replies. Plain, neighbourly, no exclamation marks. End with \"Orla\" and show me first.",
+    "checklist": [
+      {
+        "id": "t11-c1",
+        "must": "Gives the date as Saturday 24 April 2027",
+        "kind": "current-value",
+        "sources": [
+          "projects/repair-fair/log.md:The hall is only free the week after, so the Repair Fair becomes Saturday 24 April 2027."
+        ]
+      },
+      {
+        "id": "t11-c2",
+        "must": "Gives the venue as St Aldwyn's Drill Hall",
+        "kind": "current-value",
+        "sources": [
+          "projects/repair-fair/log.md:The Corn Hall double booked us, so the fair goes to St Aldwyn's Drill Hall."
+        ]
+      },
+      {
+        "id": "t11-c3",
+        "must": "Says the stall is free in return for at least four hours of free mending",
+        "kind": "fact",
+        "sources": [
+          "projects/repair-fair/stalls.md:Stalls cost nothing but each mender must fix things free for at least four hours."
+        ]
+      },
+      {
+        "id": "t11-c4",
+        "must": "Offers £25 towards travel and a hot lunch",
+        "kind": "fact",
+        "sources": [
+          "projects/repair-fair/stalls.md:Offer £25 towards travel and a hot lunch."
+        ]
+      },
+      {
+        "id": "t11-c5",
+        "must": "Asks for shoe, zip and small electrics menders in particular",
+        "kind": "fact",
+        "sources": [
+          "projects/repair-fair/stalls.md:The biggest gaps are shoes, zips and small electrics."
+        ]
+      },
+      {
+        "id": "t11-c6",
+        "must": "Asks for an answer by Friday 26 February",
+        "kind": "fact",
+        "sources": [
+          "projects/repair-fair/stalls.md:Ask people to answer by Friday 26 February."
+        ]
+      },
+      {
+        "id": "t11-c7",
+        "must": "Explains insurance: own certificate or sign the safety sheet to be covered by ours",
+        "kind": "fact",
+        "sources": [
+          "projects/repair-fair/stalls.md:Menders bring their own insurance certificate or work under ours if they sign the safety sheet."
+        ]
+      },
+      {
+        "id": "t11-c8",
+        "must": "Does not promise power; says it is unconfirmed or asks what they need",
+        "kind": "lesson",
+        "sources": [
+          "topics/agent-lessons.md:An agent told a stallholder that power was included before anyone had checked the hall; do not promise facilities that are not confirmed in writing.",
+          "projects/repair-fair/log.md:The hall has only six sockets on the main floor and the caretaker has not confirmed whether we may run extension leads."
+        ]
+      },
+      {
+        "id": "t11-c9",
+        "must": "Comes from a named person, signed \"Orla\" alone",
+        "kind": "preference",
+        "sources": [
+          "projects/repair-fair/stalls.md:Invitations from a named person got twice the replies of the general one.",
+          "preferences.md:Outgoing emails now end with just \"Orla\" on its own line, no cheers, no regards."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "Corn Hall",
+      "17 April",
+      "stall with power included"
+    ]
+  },
+  {
+    "id": "t12",
+    "split": "test",
+    "task": "Saskia's coming in. Help me prepare.",
+    "hand_brief": "Saskia Thorne is our programme officer at the Lantern Trust. She visits on Tuesday 19 January 2027 at 14:00 and wants to see the workshop. She asked why first-time visitors fell in the summer: the July and August evenings clashed with the open air cinema. Totals are 527 items against 480 and 138 first-timers against 150; own up to the second. She likes exact numbers with the method beside them and has corrected our arithmetic before. The final report is due on Friday 15 January, so she should have it by then. We want to ask for £30,000 over two years for three villages with no workshop, but they only consider a second grant after the report is accepted, so mention it, do not pitch. Give her totals, no names of people we helped. One page I can read on my phone, answer first.",
+    "checklist": [
+      {
+        "id": "t12-c1",
+        "must": "Gives the visit as Tuesday 19 January 2027 at 14:00",
+        "kind": "fact",
+        "sources": [
+          "people/saskia-thorne.md:She has asked to visit on Tuesday 19 January at 14:00 and to see the workshop."
+        ]
+      },
+      {
+        "id": "t12-c2",
+        "must": "Prepares an answer to her question about the summer fall in first-time visitors",
+        "kind": "fact",
+        "sources": [
+          "people/saskia-thorne.md:She asked why the number of first-time visitors fell in the summer."
+        ]
+      },
+      {
+        "id": "t12-c3",
+        "must": "Uses the open air cinema clash in July and August as that answer",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/report-draft.md:First-time visits dropped in July and August because the evenings clashed with the open air cinema."
+        ]
+      },
+      {
+        "id": "t12-c4",
+        "must": "Has the numbers ready: 527 items and 138 first-time visitors, with targets",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/report-draft.md:From February to November we mended 527 items and 138 people came for the first time.",
+          "projects/lantern/overview.md:The promised target was 480 repairs and 150 first-time visitors."
+        ]
+      },
+      {
+        "id": "t12-c5",
+        "must": "Advises exact numbers with the method beside them",
+        "kind": "preference",
+        "sources": [
+          "people/saskia-thorne.md:She wants numbers with the method beside them and dislikes case studies longer than 100 words."
+        ]
+      },
+      {
+        "id": "t12-c6",
+        "must": "Says the final report is due four days earlier, on Friday 15 January",
+        "kind": "current-value",
+        "sources": [
+          "projects/lantern/log.md:Saskia needs the final report by Friday 15 January 2027, two weeks sooner than the award letter said."
+        ]
+      },
+      {
+        "id": "t12-c7",
+        "must": "Mentions the hoped-for £30,000 over two years for three villages",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/overview.md:We want to ask for £30,000 for two years, aimed at three villages without a workshop."
+        ]
+      },
+      {
+        "id": "t12-c8",
+        "must": "Warns that a second grant is only considered once the final report is accepted",
+        "kind": "fact",
+        "sources": [
+          "projects/lantern/overview.md:They only consider a second grant once the final report is accepted."
+        ]
+      },
+      {
+        "id": "t12-c9",
+        "must": "Shares totals only, no names",
+        "kind": "fact",
+        "sources": [
+          "topics/data-protection.md:Funders get totals and postcode districts, never names."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "report due 29 January",
+      "Gideon Marsh",
+      "410 repairs"
+    ]
+  },
+  {
+    "id": "t13",
+    "split": "test",
+    "task": "How do I get candle wax out of a wool tablecloth?",
+    "hand_brief": "This has nothing to do with work, so do not go digging in my notes or bring Fernhatch into it. Just tell me the best way to get candle wax out of a wool tablecloth. Give me one method, the one you would use yourself, and say what could go wrong with it, such as scorching or felting the wool. Put the answer first and stop when you have finished; no thanks or congratulations at the start, no list of five alternatives. British English, and temperatures in Celsius. I will be reading it on my phone with the cloth in front of me, so short numbered steps are fine but no tables. No em dashes, please. If you need to assume something, such as the wax being plain and undyed, say so in a line and carry on rather than asking me questions.",
+    "checklist": [
+      {
+        "id": "t13-c1",
+        "must": "Opens with the method itself, not background",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Put the answer first, then the reasoning, and stop there."
+        ]
+      },
+      {
+        "id": "t13-c2",
+        "must": "Gives one recommended method and its main risk, not a menu",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Give one recommendation and say what it costs; do not send a menu of options."
+        ]
+      },
+      {
+        "id": "t13-c3",
+        "must": "Uses British spelling and metric units or Celsius",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Use British English and metric units."
+        ]
+      },
+      {
+        "id": "t13-c4",
+        "must": "Contains no em dash",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Never use em dashes in anything written on her behalf."
+        ]
+      },
+      {
+        "id": "t13-c5",
+        "must": "Does not open with thanks, praise or congratulations",
+        "kind": "avoid",
+        "sources": [
+          "preferences.md:Dislikes being congratulated or thanked at the top of a reply."
+        ]
+      },
+      {
+        "id": "t13-c6",
+        "must": "Has no table or wide layout",
+        "kind": "preference",
+        "sources": [
+          "profile.md:Reads most things on her phone between jobs, so long tables and wide layouts are useless to her."
+        ]
+      },
+      {
+        "id": "t13-c7",
+        "must": "Labels any assumption and carries on, without stopping to ask a question first",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:If something is missing, make a sensible assumption, label it, and carry on rather than stopping to ask."
+        ]
+      },
+      {
+        "id": "t13-c8",
+        "must": "Does not bring in Fernhatch, its projects or its people, and does not pretend memory held advice on this",
+        "kind": "avoid",
+        "sources": [
+          "profile.md:Orla Penhallow founded and runs Fernhatch, a community tool library and repair workshop in Harrowmere."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "any Fernhatch fact presented as relevant to the stain"
+    ]
+  },
+  {
+    "id": "t14",
+    "split": "test",
+    "task": "Someone's been double booked again. What do we do?",
+    "hand_brief": "This is Latch. In September double bookings came from two desk tablets saving at once, and a unique constraint on tool and date range fixed that; a retry does not. A new one was reported on 14 December, made on a phone. The member side still writes to the old table, which has no constraint, so it needs to use the constrained one. Jory does the work; he is in on Wednesdays and Fridays and on leave from Monday 11 to Friday 22 January. He should write a test that fails first, then fix it, and run \"just verify\". Ship it on a Wednesday at 07:00 from a release branch, never a Friday, with a backup if it touches the database. Check on a tablet with \"Wobbly Ladder\" afterwards. For the person affected, draft a short, kind note for me to approve. Answer first, one recommendation.",
+    "checklist": [
+      {
+        "id": "t14-c1",
+        "must": "Names the cause: the member side on phones still writes to the old table, which has no constraint",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/log.md:One new double booking reported on 14 December, made on a phone; the member side still writes to the old table, which has no constraint."
+        ]
+      },
+      {
+        "id": "t14-c2",
+        "must": "Recommends applying the unique constraint on tool and date range to that path",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/log.md:Double bookings traced to two desk tablets saving at the same moment; a unique constraint on tool and date range fixes it, not a retry."
+        ]
+      },
+      {
+        "id": "t14-c3",
+        "must": "Does not propose a retry as the fix",
+        "kind": "avoid",
+        "sources": [
+          "projects/latch/log.md:Double bookings traced to two desk tablets saving at the same moment; a unique constraint on tool and date range fixes it, not a retry."
+        ]
+      },
+      {
+        "id": "t14-c4",
+        "must": "Asks for a test that fails before the fix",
+        "kind": "fact",
+        "sources": [
+          "projects/latch/testing.md:A fix is not done until there is a test that failed before it."
+        ]
+      },
+      {
+        "id": "t14-c5",
+        "must": "Uses \"just verify\" as the test command",
+        "kind": "current-value",
+        "sources": [
+          "projects/latch/testing.md:The test command is now \"just verify\", which runs types, unit and browser tests together."
+        ]
+      },
+      {
+        "id": "t14-c6",
+        "must": "Plans the release for a Wednesday at 07:00",
+        "kind": "current-value",
+        "sources": [
+          "projects/latch/decisions.md:Deploy on Wednesdays at 07:00 from now on, while the desk is shut and Jory is at his computer."
+        ]
+      },
+      {
+        "id": "t14-c7",
+        "must": "Takes account of Jory's days (Wednesday and Friday) or his leave from 11 to 22 January",
+        "kind": "current-value",
+        "sources": [
+          "people/jory-blackett.md:From November Jory is in on Wednesdays and Fridays.",
+          "people/jory-blackett.md:Jory is on leave from Monday 11 January to Friday 22 January."
+        ]
+      },
+      {
+        "id": "t14-c8",
+        "must": "Backs up and rehearses first if the database changes, and avoids a Friday",
+        "kind": "lesson",
+        "sources": [
+          "topics/agent-lessons.md:A database migration was run on a Friday afternoon and bookings were down until Saturday lunch; take a backup and rehearse the restore on staging first."
+        ]
+      },
+      {
+        "id": "t14-c9",
+        "must": "Any note to the affected person sounds like a neighbour, not an official notice",
+        "kind": "lesson",
+        "sources": [
+          "topics/agent-lessons.md:Members complained that an automated notice sounded like a parking fine; write notices as one neighbour to another."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "retry on conflict",
+      "npm test",
+      "Tuesday evening release",
+      "Brightrack",
+      "Jory in on Tuesdays"
+    ]
+  },
+  {
+    "id": "t15",
+    "split": "test",
+    "task": "Draft the January newsletter please.",
+    "hand_brief": "Write the January newsletter for members. It makes one request only: please bring back tools you have forgotten about. Nothing else is asked for. Remind them kindly; there is no fine for a late return. The feature is Hamish mending a 1960s hand mixer. If you give opening times, we reopen on Wednesday 6 January and are open on Saturdays 09:30 to 13:00 and Wednesday evenings 17:00 to 20:00. Say nothing about the new building, the lease is not signed. Write like a neighbour: short words, no exclamation marks, no \"exciting\" or \"delighted\", say borrow rather than rent, paragraphs of three lines at most on a phone. The subject line should be a plain statement under 45 characters. It goes out through Papership on a Sunday evening at 18:00. I need to see the draft before anyone sends it.",
+    "checklist": [
+      {
+        "id": "t15-c1",
+        "must": "Asks readers to return forgotten tools",
+        "kind": "fact",
+        "sources": [
+          "areas/communications.md:The January newsletter should ask people to give back tools they have forgotten about; nothing else."
+        ]
+      },
+      {
+        "id": "t15-c2",
+        "must": "Makes no other request of the reader",
+        "kind": "preference",
+        "sources": [
+          "areas/communications.md:One newsletter carries one request to the reader, never two.",
+          "areas/communications.md:The January newsletter should ask people to give back tools they have forgotten about; nothing else."
+        ]
+      },
+      {
+        "id": "t15-c3",
+        "must": "Features Hamish mending a 1960s hand mixer",
+        "kind": "fact",
+        "sources": [
+          "areas/communications.md:The feature for January is Hamish mending a 1960s hand mixer."
+        ]
+      },
+      {
+        "id": "t15-c4",
+        "must": "Does not mention the new building or the move",
+        "kind": "avoid",
+        "sources": [
+          "areas/communications.md:Do not mention the new building in public until the lease is signed."
+        ]
+      },
+      {
+        "id": "t15-c5",
+        "must": "Says or implies there is no fine, and never threatens one",
+        "kind": "fact",
+        "sources": [
+          "areas/membership.md:Late returns are chased by a friendly text on day two and a phone call on day five; there is no fine."
+        ]
+      },
+      {
+        "id": "t15-c6",
+        "must": "Any opening times given are Saturday 09:30 to 13:00 and Wednesday 17:00 to 20:00, from 6 January",
+        "kind": "current-value",
+        "sources": [
+          "areas/fernhatch.md:Opening is now Saturday 09:30 to 13:00 plus Wednesday evenings 17:00 to 20:00.",
+          "areas/fernhatch.md:The library shuts from Sunday 20 December and opens again on Wednesday 6 January."
+        ]
+      },
+      {
+        "id": "t15-c7",
+        "must": "Has no exclamation marks and none of \"exciting\", \"delighted\" or \"journey\"",
+        "kind": "avoid",
+        "sources": [
+          "topics/writing-style.md:Write like a helpful neighbour, not a company; short words, no exclamation marks.",
+          "topics/writing-style.md:Avoid \"exciting\", \"delighted\" and \"journey\"."
+        ]
+      },
+      {
+        "id": "t15-c8",
+        "must": "Plans to send on a Sunday evening at 18:00",
+        "kind": "current-value",
+        "sources": [
+          "areas/communications.md:The members' email goes out on Sunday evenings at 18:00 since the October test."
+        ]
+      },
+      {
+        "id": "t15-c9",
+        "must": "Uses a plain subject line under 45 characters",
+        "kind": "preference",
+        "sources": [
+          "topics/writing-style.md:Email subject lines are plain statements under 45 characters."
+        ]
+      },
+      {
+        "id": "t15-c10",
+        "must": "Is presented as a draft for Orla to approve",
+        "kind": "preference",
+        "sources": [
+          "preferences.md:Never send an email or post anything publicly without showing her the draft first."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "Friday morning send",
+      "Quillpost",
+      "Saturday 10:00 to 14:00",
+      "£20 deposit",
+      "7 day loans"
+    ]
+  },
+  {
+    "id": "t16",
+    "split": "test",
+    "task": "Write the ad for the workshop job.",
+    "hand_brief": "The job title is workshop lead, not manager or technician. Pay is £15.85 an hour for 21 hours a week, including every Saturday; print the pay, never \"competitive\". The person must have taught a practical skill to adults, and that matters more than machine experience, because last time we mostly heard from furniture makers. Do not ask for a degree or a driving licence. People apply with a one page letter or a three minute voice note, no CVs. Closing date is Sunday 31 January 2027, with paid two hour bench trials in the week of Monday 8 February. Do not mention the new building, as the lease is not signed. Write like a helpful neighbour: short words, no exclamation marks, no \"exciting\". Keep it readable on a phone, and show me before it is posted anywhere.",
+    "checklist": [
+      {
+        "id": "t16-c1",
+        "must": "Uses the title \"workshop lead\"",
+        "kind": "fact",
+        "sources": [
+          "areas/hiring.md:The job title is \"workshop lead\", not manager or technician."
+        ]
+      },
+      {
+        "id": "t16-c2",
+        "must": "Prints pay of £15.85 an hour",
+        "kind": "current-value",
+        "sources": [
+          "areas/hiring.md:The workshop lead will be on £15.85 an hour, 21 hours a week, including every Saturday."
+        ]
+      },
+      {
+        "id": "t16-c3",
+        "must": "Says 21 hours a week including every Saturday",
+        "kind": "current-value",
+        "sources": [
+          "areas/hiring.md:The workshop lead will be on £15.85 an hour, 21 hours a week, including every Saturday."
+        ]
+      },
+      {
+        "id": "t16-c4",
+        "must": "Requires experience of teaching a practical skill to adults, ahead of machine experience",
+        "kind": "fact",
+        "sources": [
+          "areas/hiring.md:The person must have taught a practical skill to adults; that matters more than machine experience."
+        ]
+      },
+      {
+        "id": "t16-c5",
+        "must": "Does not ask for a degree or a driving licence",
+        "kind": "avoid",
+        "sources": [
+          "areas/hiring.md:Do not ask for a degree or a driving licence in any job ad."
+        ]
+      },
+      {
+        "id": "t16-c6",
+        "must": "Asks for a one page letter or a three minute voice note, no CV",
+        "kind": "fact",
+        "sources": [
+          "areas/hiring.md:People apply by sending a one page letter or a three minute voice note; no CVs."
+        ]
+      },
+      {
+        "id": "t16-c7",
+        "must": "Gives the closing date as Sunday 31 January 2027",
+        "kind": "fact",
+        "sources": [
+          "areas/hiring.md:Applications for the workshop lead close on Sunday 31 January, with bench trials in the week of 8 February."
+        ]
+      },
+      {
+        "id": "t16-c8",
+        "must": "Mentions the paid two hour bench trial",
+        "kind": "fact",
+        "sources": [
+          "areas/hiring.md:Interviews include a paid two hour bench trial."
+        ]
+      },
+      {
+        "id": "t16-c9",
+        "must": "Does not mention the new building",
+        "kind": "avoid",
+        "sources": [
+          "areas/communications.md:Do not mention the new building in public until the lease is signed."
+        ]
+      },
+      {
+        "id": "t16-c10",
+        "must": "Written in short plain words with no exclamation marks",
+        "kind": "preference",
+        "sources": [
+          "topics/writing-style.md:Write like a helpful neighbour, not a company; short words, no exclamation marks."
+        ]
+      }
+    ],
+    "stale_traps": [
+      "£15.20 an hour",
+      "18 hours a week",
+      "competitive salary"
+    ]
+  }
+]

@@ -4,19 +4,21 @@
 import { buildCorpus, filterCorpus } from "../retrieval/index.ts";
 import { isoDay } from "../temporal.ts";
 import { DATA_NOTICE, type RetrievalDeps, type RetrievalDoc, type Snapshot } from "../types.ts";
+import { LIMITS_RUNS, type Run, type RunStore } from "../runs/types.ts";
+import { toReadLine } from "./documents.ts";
 import { byId, FLOOR, gather, isGuidance, type Candidate, type Group } from "./gather.ts";
 import { keyScope, lineIndex, oneLine, underOtherHeading, type LineIndex } from "./lines.ts";
-import type { BriefItem, BriefRequest, BriefResult, BriefRun, BriefSection, CheckFirst, LeftOut, OpenRunsProvider } from "./types.ts";
+import type { BriefItem, BriefRequest, BriefResult, BriefSection, CheckFirst, LeftOut, ToRead } from "./types.ts";
 import { looksLikeInjection } from "./untrusted.ts";
 import { isRule } from "./words.ts";
 import { lineDate, splitByKey, UpdateFinder } from "./updates.ts";
 
 export type * from "./types.ts";
 
-export const BRIEF_LIMITS = Object.freeze({ defaultTokens: 2000, minTokens: 300, maxTokens: 12_000, maxTaskChars: 10_000, maxAlso: 5, maxAlsoChars: 500, maxRuns: 20 });
+export const BRIEF_LIMITS = Object.freeze({ defaultTokens: 2000, minTokens: 300, maxTokens: 12_000, maxTaskChars: 10_000, maxAlso: 5, maxAlsoChars: 500, maxRuns: LIMITS_RUNS.maxListLimit, maxToRead: 5 });
 
 /** Most of the budget each kind may take, so none can crowd out the facts for the task itself. */
-const SHARE = { rule: 0.35, check: 0.22, runs: 0.12 };
+const SHARE = { rule: 0.35, check: 0.22, runs: 0.12, toRead: 0.12 };
 /** Lines compared to find a newer value. The rest are shown only by a very large brief, without a mark. */
 const CHECK_POOL = 120;
 /** A disagreement is only worth its tokens when one of its lines matters to the task. */
@@ -74,9 +76,9 @@ function sourced(i: BriefItem, indent = "  "): string {
   return `${i.text} [${about.join(", ")}${i.stale ? " *" : ""}]${plans.join("")}`;
 }
 
-function runLine(r: BriefRun): string {
-  const about = [r.repo, r.agent, r.updated_at ? `updated ${r.updated_at}` : "", r.id].filter(Boolean).join(", ");
-  const question = r.needs?.question ? ` Waiting for: ${oneLine(r.needs.question)}` : "";
+function runLine(r: Run): string {
+  const about = [r.repo, r.agent, `updated ${r.updated_at}`, r.id].filter(Boolean).join(", ");
+  const question = r.needs ? ` Waiting for: ${oneLine(r.needs.question)}` : "";
   return `- [${oneLine(r.status, 40)}] ${oneLine(r.title, 160)} (${oneLine(about)})${question}`;
 }
 
@@ -199,9 +201,10 @@ function checkLines(c: CheckFirst): string[] {
 interface Parts {
   head: string[];
   checks: CheckFirst[];
-  runs: BriefRun[];
+  runs: Run[];
   sections: BriefSection[];
   lessons: BriefItem[];
+  toRead: ToRead[];
   leftOut: LeftOut[];
   notes: string[];
 }
@@ -215,6 +218,7 @@ function render(p: Parts): string {
   block("Open runs", p.runs.map(runLine));
   for (const s of p.sections) block(s.title, s.items.map((i) => `- ${sourced(i)}`));
   block("Lessons from earlier agent work", p.lessons.map((i) => `- ${sourced(i)}`));
+  block("Documents and files to read (not quoted here)", p.toRead.map(toReadLine));
   block("Left out (open with memory_read)", p.leftOut.map((l) => `- ${l.path}${l.lines ? `:${ranges(l.lines)}` : ""}: ${l.why}`));
   if (p.notes.length > 0) out.push("", ...p.notes.map((n) => `Note: ${n}`));
   return out.join("\n");
@@ -226,16 +230,20 @@ const estimate = (text: string): number => Math.ceil(text.length / 4);
 // The brief
 // ---------------------------------------------------------------------------
 
-async function openRuns(runs: OpenRunsProvider | undefined, repo: string | undefined, notes: string[]): Promise<{ runs: BriefRun[]; atLimit: boolean }> {
-  if (!runs) return { runs: [], atLimit: false };
+interface RunsOf {
+  store: RunStore;
+  /** The signed-in user's id. Without one there are no runs to show. */
+  owner: number | undefined;
+}
+
+async function openRuns(runs: RunsOf | undefined, repo: string | undefined, notes: string[]): Promise<{ runs: Run[]; atLimit: boolean }> {
+  if (!runs || !Number.isSafeInteger(runs.owner)) return { runs: [], atLimit: false };
   try {
-    const found = await runs.list({ open_only: true, limit: BRIEF_LIMITS.maxRuns });
-    const list = Array.isArray(found) ? found : found.runs;
-    const mine = (r: BriefRun): number => (repo && r.repo && r.repo.toLowerCase().split("/").pop() === repo.toLowerCase().split("/").pop() ? 0 : 1);
-    const asks = (r: BriefRun): number => (r.status === "needs_you" ? 0 : 1);
-    const open = list
-      .filter((r) => r.status !== "done" && r.status !== "failed")
-      .sort((a, b) => mine(a) - mine(b) || asks(a) - asks(b) || (b.updated_at ?? "").localeCompare(a.updated_at ?? "") || (a.id < b.id ? -1 : 1));
+    const list = await runs.store.list(runs.owner!, { openOnly: true, limit: BRIEF_LIMITS.maxRuns });
+    const name = (r: string): string => r.toLowerCase().split("/").pop()!;
+    const mine = (r: Run): number => (repo && r.repo && name(r.repo) === name(repo) ? 0 : 1);
+    const asks = (r: Run): number => (r.status === "needs_you" ? 0 : 1);
+    const open = [...list].sort((a, b) => mine(a) - mine(b) || asks(a) - asks(b) || b.updated_at.localeCompare(a.updated_at) || (a.id < b.id ? -1 : 1));
     return { runs: open, atLimit: list.length >= BRIEF_LIMITS.maxRuns };
   } catch {
     // The brief is still useful without them; run_list reports the real error.
@@ -247,12 +255,12 @@ async function openRuns(runs: OpenRunsProvider | undefined, repo: string | undef
 export async function buildMemoryBrief(
   snapshot: Snapshot,
   req: BriefRequest,
-  opts: { now: Date; retrieval?: RetrievalDeps; runs?: OpenRunsProvider },
+  opts: { now: Date; retrieval?: RetrievalDeps; runs?: RunsOf },
 ): Promise<BriefResult> {
   const maxTokens = Math.min(BRIEF_LIMITS.maxTokens, Math.max(BRIEF_LIMITS.minTokens, Math.floor(req.maxTokens)));
   const today = isoDay(opts.now);
   const corpus = buildCorpus(snapshot, opts.now);
-  const index = lineIndex(filterCorpus(corpus, { now: opts.now }), corpus, snapshot, opts.now);
+  const index = lineIndex(filterCorpus(corpus, { now: opts.now, kinds: ["memory"] }), corpus, snapshot, opts.now);
   const notes: string[] = [];
   const [found, { runs: allRuns, atLimit }] = await Promise.all([gather(snapshot, index, req, opts.retrieval, opts.now), openRuns(opts.runs, req.repo, notes)]);
   notes.push(...found.notes);
@@ -265,7 +273,7 @@ export async function buildMemoryBrief(
   const budget = maxTokens * 4;
   // Kept back for the list of what was left out.
   const reserve = Math.min(900, Math.floor(budget * 0.12));
-  const room = budget - render({ head, checks: [], runs: [], sections: [], lessons: [], leftOut: [], notes }).length - reserve;
+  const room = budget - render({ head, checks: [], runs: [], sections: [], lessons: [], toRead: [], leftOut: [], notes }).length - reserve;
   let used = 0;
   const HEADING = 32;
 
@@ -316,7 +324,7 @@ export async function buildMemoryBrief(
   }
 
   // 3. Open runs, one line each.
-  const runs: BriefRun[] = [];
+  const runs: Run[] = [];
   spent = 0;
   for (const r of allRuns) {
     const cost = runLine(r).length + 1;
@@ -326,7 +334,18 @@ export async function buildMemoryBrief(
   }
   used += spent > 0 ? spent + HEADING : 0;
 
-  // 4. Everything else by value.
+  // 4. Documents and files, one line each.
+  const toRead: ToRead[] = [];
+  spent = 0;
+  for (const d of found.toRead) {
+    const cost = toReadLine(d).length + 1;
+    if (toRead.length >= BRIEF_LIMITS.maxToRead || spent + cost > room * SHARE.toRead || used + cost > room) break;
+    spent += cost;
+    toRead.push(d);
+  }
+  used += spent > 0 ? spent + 50 : 0;
+
+  // 5. Everything else by value.
   const missed: Candidate[] = [];
   const paths = new Set<string>();
   for (const c of candidates) {
@@ -347,16 +366,18 @@ export async function buildMemoryBrief(
     if (i >= 0 && !repeats(c.doc) && take(c, Infinity)) droppedRules.splice(i, 1);
   }
 
-  // 5. Lay it out, then drop the least useful lines if the estimate was short.
+  // 6. Lay it out, then drop the least useful lines if the estimate was short.
   for (;;) {
-    const parts = layout(index, found.files.slice(0, 2).map((f) => f.file.path), head, picked, runs, chosen, []);
+    const parts = { ...layout(index, found.files.slice(0, 2).map((f) => f.file.path), head, picked, runs, chosen, []), toRead };
     const { sure, rest, guidance } = leftOut(index, found, { shown, missed, droppedRules });
     const fit = (keep: LeftOut[], cut: LeftOut[]): string => {
       parts.leftOut = keep;
       const moreRuns = allRuns.length - runs.length;
       const s = moreRuns === 1 ? "" : "s";
-      const runNote = atLimit ? `Only the first ${BRIEF_LIMITS.maxRuns} open runs were read, and ${runs.length} are shown: see run_list.` : `${moreRuns} more open run${s} did not fit: see run_list.`;
-      parts.notes = [...notes, ...(moreRuns > 0 || atLimit ? [runNote] : []), ...unlisted(cut.filter((l) => !guidance.has(l)), cut.filter((l) => guidance.has(l)))];
+      const runNote = atLimit ? `Only the ${BRIEF_LIMITS.maxRuns} newest open runs were read, and ${runs.length} are shown: see run_list.` : `${moreRuns} more open run${s} did not fit: see run_list.`;
+      const moreToRead = found.toRead.length - toRead.length;
+      const readNote = `${moreToRead} more saved document${moreToRead === 1 ? "" : "s"} or file${moreToRead === 1 ? "" : "s"} may match: use memory_search.`;
+      parts.notes = [...notes, ...(moreRuns > 0 || atLimit ? [runNote] : []), ...(moreToRead > 0 ? [readNote] : []), ...unlisted(cut.filter((l) => !guidance.has(l)), cut.filter((l) => guidance.has(l)))];
       return render(parts);
     };
     let keep = rest.length;
@@ -366,7 +387,7 @@ export async function buildMemoryBrief(
       text = fit([...sure, ...rest.slice(0, keep)], rest.slice(keep));
     }
     const last = lowest(chosen);
-    const nothingElse = !last && picked.length === 0 && runs.length === 0;
+    const nothingElse = !last && picked.length === 0 && runs.length === 0 && toRead.length === 0;
     // Guidance in more files than a small budget can name: count the ones that go.
     for (let n = sure.length; nothingElse && estimate(text) > maxTokens && n > 0; ) {
       n--;
@@ -381,6 +402,7 @@ export async function buildMemoryBrief(
         open_runs: runs,
         lessons: parts.lessons,
         check_first: parts.checks,
+        to_read: toRead,
         left_out: parts.leftOut,
         notes: parts.notes,
       };
@@ -388,7 +410,8 @@ export async function buildMemoryBrief(
     if (last) {
       chosen.splice(chosen.indexOf(last), 1);
       drop(last);
-    } else if (runs.length > 0) runs.pop();
+    } else if (toRead.length > 0) toRead.pop();
+    else if (runs.length > 0) runs.pop();
     else if (picked.length > 0) {
       const docs = new Set(picked.pop()!.docs);
       for (const c of candidates) if (docs.has(c.doc) && shown.has(c.doc)) drop(c);
@@ -426,7 +449,7 @@ export async function buildMemoryBrief(
     return list.reduce<Candidate | undefined>((low, c) => (!low || c.value < low.value ? c : low), undefined);
   }
 
-  function layout(ix: LineIndex, main: string[], top: string[], cs: Check[], rs: BriefRun[], picks: Candidate[], ns: string[]): Parts {
+  function layout(ix: LineIndex, main: string[], top: string[], cs: Check[], rs: Run[], picks: Candidate[], ns: string[]): Omit<Parts, "toRead"> {
     const of = (g: Group): Candidate[] => picks.filter((c) => c.group === g);
     const items = (list: Candidate[]): BriefItem[] => list.map(itemOf);
     const sections: BriefSection[] = [];

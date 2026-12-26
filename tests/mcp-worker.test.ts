@@ -34,7 +34,9 @@ vi.mock("../src/worker/retrieval.ts", () => ({
   },
 }));
 
-const { apiHandler, VERSION } = await import("../src/worker/index.ts");
+const entry = await import("../src/worker/index.ts");
+const { apiHandler } = entry;
+const { VERSION } = await import("../src/worker/version.ts");
 
 function env(overrides: Record<string, string> = {}): Env {
   return {
@@ -103,6 +105,12 @@ describe("retrieval wiring", () => {
     expect((await apiHandler.fetch(call(), env(), execCtx("1001", []))).status).toBe(403);
     expect(depsCalls).toHaveLength(0);
     expect(toolCalls).toHaveLength(0);
+  });
+});
+
+describe("entry module", () => {
+  it("exports only functions and handler objects, or the Workers runtime refuses to start it", () => {
+    for (const value of Object.values(entry)) expect(["function", "object"]).toContain(typeof value);
   });
 });
 

@@ -70,10 +70,10 @@ beforeEach(async () => {
 });
 
 describe("tool definitions", () => {
-  // v2: memory_supersede, inserted after memory_str_replace (DESIGN 7.3). v3: memory_brief, first in the list.
-  it("defines the tools with zod object schemas and described fields", () => {
+  // v2: memory_supersede is a tenth tool, inserted after memory_str_replace (DESIGN 7.3).
+  // v3: new tools go after log_outcome, memory_brief behind the run tools, so the older order never changes.
+  it("defines every tool with zod object schemas and described fields", () => {
     expect(TOOLS.map((t) => t.name)).toEqual([
-      "memory_brief",
       "memory_list",
       "memory_read",
       "memory_search",
@@ -84,6 +84,19 @@ describe("tool definitions", () => {
       "memory_delete",
       "log_handback",
       "log_outcome",
+      "run_start",
+      "run_update",
+      "run_finish",
+      "run_list",
+      "memory_brief",
+      "memory_save_document",
+      "memory_read_document",
+      "memory_delete_document",
+      "memory_request_upload",
+      "memory_complete_upload",
+      "memory_get_file",
+      "memory_delete_file",
+      "memory_clean_up_files",
     ]);
     for (const t of TOOLS) {
       expect(t.inputSchema).toBeInstanceOf(z.ZodObject);

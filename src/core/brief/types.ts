@@ -1,5 +1,6 @@
 // Shapes for memory_brief (docs/v3-contracts.md, C). Runtime-agnostic.
-import type { Provenance, ToolContext } from "../types.ts";
+import type { Run } from "../runs/types.ts";
+import type { Provenance } from "../types.ts";
 
 export interface BriefItem {
   /** The whole fact: never cut. */
@@ -47,29 +48,14 @@ export interface LeftOut {
   lines?: number[];
 }
 
-/** One run as contract A defines it. Extra fields pass through. */
-export interface BriefRun {
-  id: string;
+/** A saved document or stored file that matches the task. Named, never quoted. */
+export interface ToRead {
+  kind: "document" | "file";
   title: string;
-  repo?: string | null;
-  chat_url?: string | null;
-  agent?: string | null;
-  parent_id?: string | null;
-  status: string;
-  started_at?: string | null;
-  updated_at?: string | null;
-  needs?: { question?: string | null; options?: unknown; url?: string | null } | null;
-  result?: unknown;
-}
-
-/** The one thing the brief needs from the run store. Any object with this method will do. */
-export interface OpenRunsProvider {
-  list(query: { open_only: true; limit: number }): Promise<BriefRun[] | { runs: BriefRun[] }>;
-}
-
-/** The tool context as the brief reads it: `runs` is absent when no run store is configured. */
-export interface BriefContext extends ToolContext {
-  runs?: OpenRunsProvider;
+  description: string;
+  /** For memory_read_document (with line, the passage that matched best) or memory_get_file. */
+  path: string;
+  line?: number;
 }
 
 export interface BriefRequest {
@@ -85,9 +71,10 @@ export interface BriefResult {
   brief: string;
   tokens: number;
   sections: BriefSection[];
-  open_runs: BriefRun[];
+  open_runs: Run[];
   lessons: BriefItem[];
   check_first: CheckFirst[];
+  to_read: ToRead[];
   left_out: LeftOut[];
   /** What ran with less than usual, in plain English (no vector index answer, run store down). */
   notes: string[];

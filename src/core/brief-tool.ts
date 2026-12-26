@@ -1,6 +1,6 @@
 // The memory_brief tool (docs/v3-contracts.md, C). The work is in src/core/brief/.
 import { z } from "zod";
-import { buildMemoryBrief, BRIEF_LIMITS, type BriefContext } from "./brief/index.ts";
+import { buildMemoryBrief, BRIEF_LIMITS } from "./brief/index.ts";
 import { DATA_NOTICE, MemoryError, type ToolDef } from "./types.ts";
 
 const BriefInput = z.object({
@@ -31,6 +31,7 @@ const memoryBrief: ToolDef = {
     "Call this first, once, at the start of every task, before you answer or use any other tool. It returns what the user's shared memory knows that matters for the task: " +
     "the rules and preferences the user has set, who they are, the current facts about the people and projects involved, lessons from earlier agent work, open runs, " +
     "and check_first: two or more current values recorded for one key (confirm with the user which is right). " +
+    "Saved documents and stored files that match are only named, with where to open them. " +
     "Give the user's request as task, and add also with two or three other phrasings that name the people, projects and topics involved. " +
     "The text result is complete on its own: every fact has its source as path:line, its line id and its date. The brief gives today's date: compare the dates in the lines with it. A line that starts with 'from' under a fact is a planned change that is not true yet. " +
     "'May be replaced by' on a fact is a guess from its wording, so compare both lines; rules are current unless the user has closed them. " +
@@ -46,7 +47,6 @@ const memoryBrief: ToolDef = {
     }
     const input = parsed.data;
     const snapshot = await ctx.store.snapshot();
-    const { runs } = ctx as BriefContext;
     const result = await buildMemoryBrief(
       snapshot,
       {
@@ -56,7 +56,7 @@ const memoryBrief: ToolDef = {
         ...(input.repo?.trim() ? { repo: input.repo.trim() } : {}),
         ...(input.project?.trim() ? { project: input.project.trim() } : {}),
       },
-      { now: ctx.now(), ...(ctx.retrieval ? { retrieval: ctx.retrieval } : {}), ...(runs ? { runs } : {}) },
+      { now: ctx.now(), ...(ctx.retrieval ? { retrieval: ctx.retrieval } : {}), ...(ctx.runs ? { runs: { store: ctx.runs, owner: ctx.actor.userId } } : {}) },
     );
     return { text: result.brief, data: { notice: DATA_NOTICE, head: snapshot.head, ...result } };
   },
