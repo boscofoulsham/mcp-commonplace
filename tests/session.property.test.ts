@@ -5,11 +5,14 @@
 //   C. no line stops being current without a successor, and following successors ends at a current line (seeded history aside);
 //   D. an undo straight after a change restores every byte, and a refused call changes nothing;
 //   F. a save closes no line that was not named by id, by its exact text or by key, and a tidy only one whose text is kept;
+//   G. an added fact comes back with at most 3 similar lines, each current and where it says; sending the fact again with
+//      one of them in replaces never stores it twice;
 //   E. an [inferred] line never closes a [stated] or [observed] one, and the same call twice changes nothing.
 // Each seed is fixed, so a failure reproduces; the failing sequence is printed. Fictional data only.
 import { describe, expect, it } from "vitest";
 import { parseMemoryFile } from "../src/core/format.ts";
-import { plainText } from "../src/core/session/statement.ts";
+import type { FactResult } from "../src/core/session/plan.ts";
+import { plainText } from "../src/core/session/lines.ts";
 import { runTidy } from "../src/core/session/tidy.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import { MemoryError, type FactLine, type ToolContext } from "../src/core/types.ts";
@@ -40,7 +43,7 @@ const isOpen = (f: FactLine): boolean => !f.until && !f.supersededBy;
 const SEEDS = Number(process.env.SESSION_SEEDS ?? 80);
 const STEPS = 14;
 
-async function run(seed: number): Promise<{ saves: number; undone: number; refused: number; folded: number; superseded: number }> {
+async function run(seed: number): Promise<{ saves: number; undone: number; refused: number; folded: number; superseded: number; followed: number }> {
   const next = random(seed * 7919 + 17);
   for (let i = 0; i < 5; i++) next();
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)]!;
@@ -51,9 +54,11 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
   const call = (name: string, input: Record<string, unknown>) => TOOLS.find((t) => t.name === name)!.handler(ctx, input);
   const all = async (evals = false): Promise<Files> => Object.fromEntries((await store.snapshot({ includeEvals: evals })).files.map((f) => [f.path, f.content]));
   const log: string[] = [];
-  const count = { saves: 0, undone: 0, refused: 0, folded: 0, superseded: 0 };
+  const count = { saves: 0, undone: 0, refused: 0, folded: 0, superseded: 0, followed: 0 };
   const ids: string[] = [];
   let lastSave = "";
+  /** An added fact and one of its similar lines, to follow the advice "call again with replaces". */
+  let advice = null as { fact: Record<string, unknown>; path: string; replaces: string } | null;
   /** Steps that must come next: after a copy, often a tidy that folds it and an undo of the save that wrote the first one. */
   const queued: Array<"tidy" | "undo"> = [];
   let last: { id: string; before: Files } | null = null;
@@ -77,7 +82,7 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
     return {
       text,
       tag: pick(["stated", "stated", "observed", "inferred"]),
-      ...(next() < 0.2 ? { path: pick(["areas/snoozly.md", "areas/tideglow.md", "people/dana-wray.md", "topics/new.md"]) } : {}),
+      ...(next() < 0.4 ? { path: pick(["areas/snoozly.md", "areas/tideglow.md", "people/dana-wray.md", "topics/new.md"]) } : {}),
       ...(next() < 0.2 ? { key: pick(["snoozly.launch", "snoozly.price", "tideglow.price"]) } : {}),
       ...(next() < 0.3 ? { replaces: next() < 0.3 ? "none" : pick([pick(lines).f.id, pick(lines).f.text]) } : {}),
     };
@@ -94,14 +99,34 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
     let changed: string | null = null;
     try {
       if (roll < 0.5) {
-        const facts = await Promise.all(Array.from({ length: 1 + Math.floor(next() * 3) }, fact));
+        const followed = advice && next() < 0.5 ? advice : null;
+        const facts = followed ? [{ ...followed.fact, replaces: followed.replaces }] : await Promise.all(Array.from({ length: 1 + Math.floor(next() * 3) }, fact));
+        advice = null;
         sent = facts;
         op = `save ${JSON.stringify(facts)}`;
-        const out = (await call("memory_save_session", { facts })).data as { save_id: string | null; results: Array<{ action: string }> };
+        const out = (await call("memory_save_session", { facts })).data as { save_id: string | null; results: FactResult[] };
         op += ` -> ${out.results.map((r) => r.action).join(",")}`;
         count.superseded += out.results.filter((r) => r.action === "superseded").length;
         changed = out.save_id;
         const after = await all();
+        // G. Similar lines are current lines, and following the advice does not store the fact twice.
+        out.results.forEach((r, i) => {
+          expect((r.similar ?? []).length, op).toBeLessThanOrEqual(3);
+          for (const l of r.similar ?? []) {
+            const f = parseMemoryFile(after[l.path]!).facts.find((x) => x.line === l.line);
+            expect(f && isOpen(f) && f.id === l.id && f.text === l.text, `${op}\n${JSON.stringify(l)}`).toBe(true);
+          }
+          if (r.action === "added" && r.similar) {
+            const l = pick(r.similar);
+            advice = { fact: facts[i]!, path: r.path!, replaces: `${l.path}#${l.id}` };
+          }
+        });
+        if (followed) {
+          const copies = (files: Files): number => factsIn(files).filter((x) => isOpen(x.f) && plainText(x.f.text) === plainText(followed.fact.text as string)).length;
+          // Unless the first copy was undone or closed since.
+          if (factsIn(before).some((x) => x.path === followed.path && isOpen(x.f) && plainText(x.f.text) === plainText(followed.fact.text as string))) expect(copies(after), `${op}\n${log.join("\n")}`).toBeLessThanOrEqual(copies(before));
+          if (out.results[0]!.action === "superseded") count.followed++;
+        }
         // E. The same call again changes nothing, whatever was in it.
         const again = (await call("memory_save_session", { facts })).data as { commit: string | null; results: Array<{ action: string }> };
         expect(again.commit, `${op} then ${again.results.map((r) => r.action).join(",")}\n${log.join("\n")}`).toBeNull();
@@ -158,7 +183,7 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
       if (total(now_, x) < total(was, x) && !(undo && records.includes(JSON.stringify(x.f.text).slice(1, -1)))) problems.push(`lost: ${x.path} ${x.f.raw}`);
       const y = now_.find((z) => z.path === x.path && z.f.id === x.f.id);
       if (isOpen(x.f) && y && !isOpen(y.f)) {
-        const named = roll < 0.5 ? sent.some((s) => s.replaces === y.f.id || (s.replaces !== undefined && plainText(s.replaces as string) === plainText(y.f.text)) || (s.key !== undefined && s.key === x.f.key)) : undo || now_.some((z) => z.f.id === y.f.supersededBy && plainText(z.f.text) === plainText(y.f.text));
+        const named = roll < 0.5 ? sent.some((s) => s.replaces === y.f.id || s.replaces === `${y.path}#${y.f.id}` || (s.replaces !== undefined && plainText(s.replaces as string) === plainText(y.f.text)) || (s.key !== undefined && s.key === x.f.key)) : undo || now_.some((z) => z.f.id === y.f.supersededBy && plainText(z.f.text) === plainText(y.f.text));
         if (!named) problems.push(`closed without being named: ${y.f.raw}`);
         const successor = now_.filter((z) => z.f.id === y.f.supersededBy && !(z.path === y.path && z.f.line === y.f.line));
         if (successor.length === 0) problems.push(`closed without a successor: ${y.f.raw}`);
@@ -175,8 +200,8 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
 }
 
 describe("random saves, tidies and undos", () => {
-  it(`keep the rules over ${SEEDS} sequences of ${STEPS} steps`, { timeout: 120_000 }, async () => {
-    const total = { saves: 0, undone: 0, refused: 0, folded: 0, superseded: 0 };
+  it(`keep the rules over ${SEEDS} sequences of ${STEPS} steps`, { timeout: Math.max(120_000, SEEDS * 200) }, async () => {
+    const total = { saves: 0, undone: 0, refused: 0, folded: 0, superseded: 0, followed: 0 };
     for (let seed = 1; seed <= SEEDS; seed++) {
       const c = await run(seed);
       for (const k of Object.keys(total) as Array<keyof typeof total>) total[k] += c[k];

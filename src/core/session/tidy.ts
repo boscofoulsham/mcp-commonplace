@@ -1,13 +1,12 @@
-// The nightly tidy: the same comparison and the same write path as a session save, run over the whole memory. It folds
-// identical lines and nothing else. Lines that disagree or look alike are listed for a decision, never guessed. A folded line stays in its file, closed and pointing at the line that was kept.
+// The nightly tidy: the same write path as a session save, run over the whole memory. It folds identical lines and
+// nothing else. The most similar lines are listed as candidates for an agent to look at; the tidy does not know whether
+// they disagree. A folded line stays in its file, closed and pointing at the line that was kept.
 import { scanPrivacy } from "../privacy.ts";
 import { errorCode } from "../tool-kit.ts";
 import type { Actor, FileChange, MemoryStore } from "../types.ts";
-import { compareStatements } from "./compare.ts";
 import { sameSection } from "./lines.ts";
-import { closeInto, lineKey, lineView, pairKey, sameScope, standsAlone, worthListing, type LineView } from "./plan.ts";
+import { closeInto, lineKey, lineView, namesFile, otherProject, pairKey, type LineView } from "./plan.ts";
 import { commitChange, fileRecord, newSaveId, SAVE_SCHEMA_ID } from "./record.ts";
-import { roughKeys } from "./statement.ts";
 import { MemoryView, rank, type StoredLine } from "./view.ts";
 
 export const TIDY_TOOL = "nightly_tidy";
@@ -19,12 +18,14 @@ export const TIDY_QUIET_MINUTES = 30;
  */
 export const KEEP_PATH = "evals/tidy/keep.json";
 const MAX_DECISIONS = 20;
-/** Lines compared with each other within one group; more alike lines than this are a list, not a mistake. */
-const MAX_GROUP = 12;
+/** A line is in at most this many listed pairs, so that one list of look-alikes does not fill the log. */
+const MAX_PER_LINE = 3;
+/** Pairs less alike than this are not listed; 1 means the same words. Chosen on invented pairs, see docs/session-saving.md. */
+const ALIKE = 0.45;
 const MORE = ", more to do";
 
 export interface TidyDecision {
-  kind: "same_key" | "probable_update";
+  kind: "same_key" | "similar";
   key?: string;
   lines: LineView[];
   why: string;
@@ -46,91 +47,6 @@ export interface TidyLogEntry {
 }
 
 export const tidyLogPath = (now: Date): string => `evals/tidy/${now.toISOString().slice(0, 7)}.jsonl`;
-
-const MONTH = /^(?:jan(?:uary|uari)?|feb(?:ruary|ruari)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|one|two|three|four|five|six|seven|eight|nine|ten)$/;
-
-/** The common other ways to write a value, so that "£4 per month" and "4 pounds a month" are looked at together. */
-function plainValues(text: string): string {
-  return /[£$€%]|\d(?:st|nd|rd|th)\b|\d,\d/.test(text)
-    ? text
-        .replace(/(\d),(?=\d{3})/g, "$1")
-        .replace(/([£$€])\s?(\d[\d.]*)/g, (_, c: string, n: string) => `${n} ${c === "£" ? "pounds" : c === "$" ? "dollars" : "euros"}`)
-        .replace(/%/g, " percent")
-        .replace(/(\d)(?:st|nd|rd|th)\b/g, "$1")
-    : text;
-}
-
-/** Comparing a pair costs far more than finding it, so a night has a limit on pairs. */
-const MAX_PAIRS = 1500;
-
-/**
- * Finds the pairs of lines worth comparing in full, without comparing every line with every other. Two lines meet when
- * their words are the same, numbers and months aside, after leaving out up to two neighbouring words of either ("uses
- * Stripe for", "uses Paddle for"; "supports", "no longer supports"), or when they name the same attribute ("Snoozly's
- * CEO is ..."). Word sets are sums of one random-looking number per word, which is much cheaper than joining text.
- */
-class AlikeLines {
-  private readonly lines: StoredLine[] = [];
-  /** By how much the lines of a group have in common: all words, or the attribute; one word left out; two. */
-  private readonly groups = [new Map<number, number[]>(), new Map<number, number[]>(), new Map<number, number[]>()] as const;
-  private readonly numbers = new Map<string, number>();
-
-  private numberOf(word: string): number {
-    let n = this.numbers.get(word);
-    if (n === undefined) {
-      n = 2166136261;
-      for (let i = 0; i < word.length; i++) n = Math.imul(n ^ word.charCodeAt(i), 16777619);
-      // Two mixes side by side: 45 bits, so that a sum over any line stays exact and rarely meets another by accident.
-      n = (Math.imul(n ^ (n >>> 15), 2246822519) >>> 0) * 8192 + ((Math.imul(n ^ (n >>> 13), 3266489917) >>> 0) & 8191);
-      this.numbers.set(word, n);
-    }
-    return n;
-  }
-
-  add(l: StoredLine): void {
-    const text = plainValues(l.fact.text);
-    const all = roughKeys(text);
-    if (all.length < 2) return;
-    const words = all.filter((w) => !/\d/.test(w) && !MONTH.test(w)).map((w) => this.numberOf(w));
-    if (words.length === 0) return;
-    const at = this.lines.push(l) - 1;
-    const put = (level: 0 | 1 | 2, key: number): void => {
-      const g = this.groups[level].get(key);
-      if (!g) this.groups[level].set(key, [at]);
-      else if (g[g.length - 1] !== at) g.push(at);
-    };
-    const sum = words.reduce((a, b) => a + b, 0);
-    // A line that is another with one or two words left out has to meet it too, so whole lines are in every level.
-    for (const level of [0, 1, 2] as const) put(level, sum);
-    for (let i = 0; i < words.length && words.length > 2; i++) {
-      put(1, sum - words[i]!);
-      put(2, sum - words[i]!);
-      if (words.length > 3 && i + 1 < words.length) put(2, sum - words[i]! - words[i + 1]!);
-    }
-    const verb = /\s(?:is|are|was|were)\s/i.exec(text);
-    const subject = verb ? roughKeys(text.slice(0, verb.index)) : [];
-    if (subject.length > 1) put(0, -subject.reduce((a, w) => a + this.numberOf(w), 0));
-  }
-
-  /** Pairs that share the most first, each once. */
-  *pairs(): Iterable<[StoredLine, StoredLine]> {
-    const seen = new Set<number>();
-    for (const groups of this.groups) {
-      for (const g of groups.values()) {
-        if (g.length < 2 || g.length > MAX_GROUP) continue;
-        for (let i = 0; i < g.length; i++) {
-          for (let j = i + 1; j < g.length; j++) {
-            const id = g[i]! * this.lines.length + g[j]!;
-            if (seen.has(id)) continue;
-            if (seen.size >= MAX_PAIRS) return;
-            seen.add(id);
-            yield [this.lines[g[i]!]!, this.lines[g[j]!]!];
-          }
-        }
-      }
-    }
-  }
-}
 
 const BOTH_TRUE = 'If both are true, send one of them to memory_save_session with replaces "none", and this is not listed again.';
 
@@ -157,11 +73,10 @@ function prefer(a: StoredLine, b: StoredLine): number {
   );
 }
 
-/** One fact in two places means the same only if the line names its subject, or both sit under the same heading of one file. */
+/** One fact in two places means the same only if the text names a file, or both sit under the same heading of one file. */
 function sameMeaningHere(a: StoredLine, b: StoredLine, view: MemoryView): boolean {
-  const [x, y] = [view.statement(a.fact), view.statement(b.fact)];
-  if (a.path !== b.path) return sameScope(x, a.path, y, b.path);
-  return sameSection(a.fact, b.fact) || (standsAlone(x) && standsAlone(y));
+  if (otherProject(a.path, b.path)) return false;
+  return (a.path === b.path && sameSection(a.fact, b.fact)) || namesFile(a.fact.text, view);
 }
 
 /** Plans the tidy on the view's drafts. */
@@ -169,13 +84,11 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
   const maxEdits = opts.maxEdits ?? TIDY_MAX_EDITS;
   const plan: TidyPlan = { folded: [], decisions: [], more: false };
   const repeats = new Map<string, StoredLine[]>();
-  const alike = new AlikeLines();
   const keys = new Map<string, StoredLine[]>();
   const push = (m: Map<string, StoredLine[]>, k: string, l: StoredLine): void => void (m.get(k)?.push(l) ?? m.set(k, [l]));
   for (const l of view.all()) {
     if (!l.open) continue;
     push(repeats, view.plainOf(l.fact), l);
-    alike.add(l);
     if (l.fact.key) push(keys, l.fact.key, l);
   }
 
@@ -216,24 +129,22 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
     const lines = group.filter((l) => !lost(l)).sort(prefer);
     const first = lines[0];
     if (!first) continue;
-    const others = lines.filter((l) => l !== first && sameScope(view.statement(l.fact), l.path, view.statement(first.fact), first.path));
+    const others = lines.filter((l) => l !== first && !otherProject(l.path, first.path));
     if (others.length > 0) list("same_key", [first, ...others].slice(0, 5), `More than one current line has the key ${key}. Keep the right one with memory_supersede, or change the key of a line that is about something else. ${BOTH_TRUE}`, key);
   }
-  const found: Array<{ lines: [StoredLine, StoredLine]; score: number }> = [];
-  for (const pair of alike.pairs()) {
-    if (lost(pair[0]) || lost(pair[1])) continue;
-    const [newer, older] = dateOf(pair[0]) < dateOf(pair[1]) ? [pair[1], pair[0]] : pair;
+  // The most alike first, because the list has a limit; what is settled makes room for the rest.
+  const times = new Map<StoredLine, number>();
+  for (const { a, b } of view.similar().pairs(ALIKE)) {
+    if (plan.decisions.length >= MAX_DECISIONS) break;
+    const [newer, older] = dateOf(a) < dateOf(b) ? [b, a] : [a, b];
+    // Two different keys are two attributes; the same key is listed above.
     if (newer.fact.key && older.fact.key) continue;
-    if (opts.keep?.has(pairKey(lineKeyed(newer), lineKeyed(older)))) continue;
-    if (!sameMeaningHere(newer, older, view)) continue;
-    // The same text twice is here only because someone undid folding it.
+    if (otherProject(newer.path, older.path) || opts.keep?.has(pairKey(lineKeyed(newer), lineKeyed(older)))) continue;
+    // The same text twice may be here because someone undid folding it.
     if (view.plainOf(newer.fact) === view.plainOf(older.fact) && [newer, older].some((l) => opts.keep?.has(lineKey(lineKeyed(l))))) continue;
-    const rel = compareStatements(view.statement(newer.fact), view.statement(older.fact));
-    if (worthListing(rel)) found.push({ lines: [newer, older], score: rel.kind === "ask" ? rel.score : 1 });
-  }
-  // The likeliest first, because the list has a limit; what is settled makes room for the rest.
-  for (const { lines } of found.sort((a, b) => b.score - a.score)) {
-    list("probable_update", lines, `They may be two answers to the same thing, or say it twice. If one is out of date or a repeat, close it with memory_supersede. ${BOTH_TRUE}`);
+    if ([newer, older].some((l) => (times.get(l) ?? 0) >= MAX_PER_LINE)) continue;
+    for (const l of [newer, older]) times.set(l, (times.get(l) ?? 0) + 1);
+    list("similar", [newer, older], `These lines are similar. They are only candidates: the tidy cannot tell whether one is out of date, a repeat, or both are true. If one should go, close it with memory_supersede. ${BOTH_TRUE}`);
   }
   return plan;
 }

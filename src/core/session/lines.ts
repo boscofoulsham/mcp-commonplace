@@ -1,7 +1,7 @@
 // Line-level edits to memory files. A save never rewrites a file: it changes, adds or (when undone) removes single
 // lines and keeps every other byte, so the record of a change is small and undo can restore the file exactly.
 import { bodyStartLine, computeLineId, droppedCommentWords, FENCE, formatFactLine, parseFactLine, parseMemoryFile } from "../format.ts";
-import type { FactLine, Frontmatter } from "../types.ts";
+import type { FactLine } from "../types.ts";
 
 /** One changed line. `old` null means it was added, `new` null that it was removed, both equal that the change relies on it. */
 export interface LineChange {
@@ -31,11 +31,15 @@ export function factsOf(content: string): FactLine[] {
   return parseMemoryFile("\n".repeat(start - 1) + lines.slice(start - 1).join("\n")).facts;
 }
 
-/** Name, description and aliases as written on plain one-line fields; anything fancier falls back to the YAML parser. */
-export function headOf(content: string): Pick<Frontmatter, "name" | "description" | "aliases"> {
+/** Name and aliases as written on plain one-line fields; anything fancier falls back to the YAML parser. */
+export function headOf(content: string): { name: string; aliases: string[] } {
   const start = bodyStartLine(content);
-  const out = { name: "", description: "", aliases: [] as string[] };
+  const out = { name: "", aliases: [] as string[] };
   if (start === 1) return out;
+  const parsed = (): typeof out => {
+    const { name, aliases } = parseMemoryFile(content).frontmatter;
+    return { name, aliases };
+  };
   const plain = (v: string): string | null => {
     const s = v.trim();
     const q = /^"([^"\\]*)"$|^'([^']*)'$/.exec(s);
@@ -43,24 +47,25 @@ export function headOf(content: string): Pick<Frontmatter, "name" | "description
     return /^[[{&*!|>%@`"']/.test(s) || /\s#|:\s/.test(s) ? null : s;
   };
   for (const raw of content.split("\n", start - 1)) {
-    const m = /^(name|description|aliases):(.*)$/.exec(raw.replace(/\r$/, ""));
+    const m = /^(name|aliases):(.*)$/.exec(raw.replace(/\r$/, ""));
     if (!m) continue;
     const value = m[2]!.trim();
-    if (m[1] !== "aliases") {
+    if (m[1] === "name") {
       const v = plain(value);
-      if (v === null) return pick(parseMemoryFile(content).frontmatter);
-      out[m[1] as "name" | "description"] = v;
+      if (v === null) return parsed();
+      out.name = v;
       continue;
     }
     const list = /^\[(.*)\]$/.exec(value);
     const parts = list ? (list[1]!.trim() === "" ? [] : list[1]!.split(",").map(plain)) : null;
-    if (!parts || parts.some((p) => p === null)) return pick(parseMemoryFile(content).frontmatter);
+    if (!parts || parts.some((p) => p === null)) return parsed();
     out.aliases = parts as string[];
   }
   return out;
 }
 
-const pick = (fm: Frontmatter): Pick<Frontmatter, "name" | "description" | "aliases"> => ({ name: fm.name, description: fm.description, aliases: fm.aliases });
+/** The text without what never matters: case, spacing, the final full stop and curly quotes. Everything else counts. */
+export const plainText = (s: string): string => s.trim().replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s?\.$/, "").toLowerCase();
 
 /** The line rewritten as closed on `until` and replaced by `by`. Null when its comment holds words the rewrite would lose. */
 export function closedLine(fact: FactLine, until: string, by: string, key?: string): string | null {

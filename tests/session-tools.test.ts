@@ -26,42 +26,27 @@ const SEED: Record<string, string> = {
   "people/priya-example.md": `${head("Priya Example", "Head of support at Snoozly", ["Priya"])}- [stated] Priya Example leads support. <!-- by:claude-work at:2026-11-02 -->\n`,
 };
 
-/** Pairs that once were taken for a repeat or an update. The server asks about each, either way round, and writes nothing. */
-const LOOK_ALIKE: Array<[string, string]> = [
-  ["Snoozly costs 5 pounds a month.", "Snoozly costs 6 pounds a month."],
-  ["Snoozly launches on 14 April 2027.", "Snoozly launches on 5 May 2027."],
-  ["Snoozly's launch moved from 5 May 2027 to 6 June 2027.", "Snoozly launches on 5 May 2027."],
+/**
+ * An update or a contradiction, however it is worded: [stored line, new fact]. Each is saved, and the stored line has to
+ * come back as similar. The first ones are sentences that word lists missed in review.
+ */
+const UPDATES: Array<[string, string]> = [
+  ["The database for Snoozly is Postgres.", "The database for Snoozly is MySQL."],
+  ["Snoozly's payments go through Stripe.", "Snoozly's payments go through Paddle."],
+  ["Snoozly's servers run on Fly.", "Snoozly's servers run on AWS."],
+  ["Snoozly stores data in Postgres.", "Snoozly stores data in MySQL."],
+  ["Snoozly deploys with GitHub Actions.", "Snoozly deploys with CircleCI."],
+  ["Priya Example runs marketing at Snoozly.", "Dana Wray runs marketing at Snoozly."],
+  ["The user works at Tideglow.", "The user previously worked at Tideglow."],
+  ["The user prefers dark mode.", "The user strongly prefers light mode."],
+  ["Snoozly uses Stripe.", "Snoozly uses Paddle."],
   ["Snoozly runs on C++.", "Snoozly runs on C#."],
-  ["Snoozly has a CTO in Leeds.", "Snoozly has the CTO in Leeds."],
-  ["Snoozly opens at 9am!", "Snoozly opens at 9am."],
-  ["Priya Example has a daughter aged 7.", "Priya Example has a daughter aged 4."],
-  ["Snoozly has a plan at 9 pounds a month.", "Snoozly has a plan at 4 pounds a month."],
-  ["Snoozly has a paid plan for 9 pounds a month.", "Snoozly has a paid plan for 4 pounds a month."],
-  ["Snoozly supports iOS 17.", "Snoozly supports iOS 16."],
-  ["Snoozly uses port 9090.", "Snoozly uses port 8080."],
-  ["Snoozly sells gift cards for 25 pounds.", "Snoozly sells gift cards for 10 pounds."],
-  ["Snoozly ships from warehouse 5.", "Snoozly ships from warehouse 3."],
-  ["Snoozly has a flat in Leeds with 3 bedrooms.", "Snoozly has a flat in Leeds with 2 bedrooms."],
-  ["Snoozly works with 9 pound notes.", "Snoozly works with 5 pound notes."],
-  ["Snoozly has 5 year contracts.", "Snoozly has 3 year contracts."],
-  ["A gift card costs 25 pounds.", "A gift card costs 10 pounds."],
-  ["The school fair is on 9 June 2027.", "The school fair is on 3 March 2027."],
-  ["Snoozly is in building 5.", "Snoozly is in building 3."],
+  ["Snoozly costs 5 pounds a month.", "Snoozly costs 6 pounds a month."],
+  ["Snoozly supports Android.", "Snoozly no longer supports Android."],
   ["Priya Example is a manager.", "Priya Example has a manager."],
-  ["Priya Example is a manager in Leeds.", "Priya Example has a manager."],
-  ["Snoozly supports iOS or Android.", "Snoozly supports iOS and Android."],
-  ["Priya Example is trained in first aid.", "Priya Example trains in first aid."],
-  ["Priya Example leads IT.", "Priya Example leads."],
-  ["Priya Example's coach is Sam Okoro.", "Priya Example coach is Sam Okoro."],
-  ["Snoozly has 40+ testers.", "Snoozly has 40 testers."],
-  ["The freezer runs at -5 degrees.", "The freezer runs at 5 degrees."],
-  ["The user likes coffee ice cream.", "The user likes coffee."],
-  ["The user likes coffee with milk.", "The user likes coffee."],
-  ["Priya Example manages support contracts.", "Priya Example manages support."],
-  ["Snoozly uses Google Docs.", "Snoozly uses Google."],
-  ["Priya Example runs marketing tests.", "Priya Example runs marketing."],
-  ["Snoozly is hosted on Azure Germany until 2028.", "Snoozly is hosted on Azure."],
-  ["Snoozly is hosted on Azure in Germany until 2028.", "Snoozly is hosted on Azure."],
+  ["Priya Example leads support.", "Priya Example has moved from support to design."],
+  ["Snoozly is hosted on Azure.", "Snoozly is hosted on Azure in Germany until 2028."],
+  ["Snoozly\u2019s motto is sleep well.", "Snoozly's motto is rest easy."],
 ];
 
 interface Saved {
@@ -70,6 +55,7 @@ interface Saved {
   dry_run: boolean;
   results: FactResult[];
   undo: { tool: string; save_id: string } | null;
+  note?: string;
 }
 
 async function setup(seed: Record<string, string> = SEED, store = new InMemoryStore()) {
@@ -101,9 +87,9 @@ describe("memory_save_session", () => {
       { text: "Snoozly launches on 14 April 2027.", key: "snoozly.launch-date" },
       "Priya Example speaks Welsh.",
       "Alex prefers British English.",
-      "The user asked for a summary of the launch plan.",
+      "Thanks!",
       "Priya Example works at Globex and lives in York.",
-      "Dana Wray designs the onboarding for Tideglow.",
+      "Dana Wray designs lamps.",
     ]);
     expect(r.results.map((x) => x.action)).toEqual(["superseded", "added", "already_known", "dropped", "added", "needs_decision"]);
     expect(t.store.commits).toHaveLength(1);
@@ -143,51 +129,33 @@ describe("memory_save_session", () => {
   it("never closes a [stated] or [observed] line for an [inferred] fact, even when told to", async () => {
     const t = await setup();
     const line = await t.fact("areas/snoozly.md", "3 March");
-    for (const extra of [{}, { key: "snoozly.launch-date" }, { replaces: line!.id }]) {
+    for (const extra of [{ key: "snoozly.launch-date" }, { replaces: line!.id }]) {
       const r = await t.save([{ text: "Snoozly launches on 14 April 2027.", tag: "inferred", ...extra }]);
       expect(r.results[0]!.action).toBe("needs_decision");
     }
     expect(await t.all()).toEqual(SEED);
+    // Without a line to close it is only added.
+    expect((await t.save([{ text: "Snoozly launches on 14 April 2027.", tag: "inferred" }], { dry_run: true })).results[0]!.action).toBe("added");
     // The other way round is fine.
     expect((await t.save([{ text: "Snoozly has 55 beta testers.", replaces: (await t.fact("areas/snoozly.md", "40 beta"))!.id }])).results[0]!.action).toBe("superseded");
   });
 
-  it("strengthens a tag or takes a fuller line only for a line that is named", async () => {
+  it("strengthens a tag only for a line that is named", async () => {
     const t = await setup();
-    const unasked = await t.save(["Snoozly has 40 beta testers.", "Priya Example leads support in Leeds."]);
-    expect(unasked.results.map((x) => x.action)).toEqual(["already_known", "needs_decision"]);
-    expect(unasked.results[0]!.reason).toContain(`replaces "${unasked.results[0]!.id}"`);
+    const known = (await t.save(["Snoozly has 40 beta testers."])).results[0]!;
+    expect(known.action).toBe("already_known");
+    expect(known.reason).toContain(`replaces "${known.id}"`);
     expect(await t.all()).toEqual(SEED);
-    const r = await t.save([{ text: "Snoozly has 40 beta testers.", replaces: unasked.results[0]!.id! }, unasked.results[1]!.next![0]!.send]);
-    expect(r.results.map((x) => x.action)).toEqual(["merged", "merged"]);
+    expect((await t.save([{ text: "Snoozly has 40 beta testers.", replaces: known.id! }])).results[0]!.action).toBe("merged");
     expect((await t.fact("areas/snoozly.md", "40 beta"))!.tag).toBe("stated");
-    expect(await t.fact("people/priya-example.md", "leads support.")).toMatchObject({ until: TODAY });
-  });
-
-  it("asks with candidates, and takes replaces, none or path as the answer", async () => {
-    const t = await setup();
-    const text = "Priya Example no longer leads support.";
-    const asked = await t.save([text]);
-    const c = asked.results[0]!;
-    expect(c.action).toBe("needs_decision");
-    expect(c.candidates![0]).toMatchObject({ path: "people/priya-example.md", text: "Priya Example leads support." });
-    expect(asked.text).toContain(c.candidates![0]!.id);
-    expect((await t.save([{ text, replaces: c.candidates![0]!.id }])).results[0]!.action).toBe("superseded");
-
-    expect((await t.save([{ text: "Snoozly costs $5 a month.", replaces: "none" }])).results[0]!.action).toBe("added");
-    expect((await t.fact("areas/snoozly.md", "£4"))!.until).toBeUndefined();
-
-    const placed = await t.save([{ text: "Dana Wray designs the onboarding for Tideglow.", path: "people/dana-wray.md" }]);
-    expect(placed.results[0]).toMatchObject({ action: "added", path: "people/dana-wray.md" });
-    expect(parseMemoryFile((await t.text("people/dana-wray.md"))!).frontmatter.name).toBe("Dana Wray");
   });
 
   it("does not take a wrong or outdated id", async () => {
     const t = await setup();
     const old = (await t.fact("areas/snoozly.md", "3 March"))!.id;
     await t.save([{ text: "Snoozly launches on 14 April 2027.", key: "snoozly.launch-date" }]);
-    const r = await t.save([{ text: "Snoozly launches on 1 May 2027.", replaces: old }, { text: "Snoozly launches on 2 May 2027.", replaces: "Ldeadbeef" }]);
-    expect(r.results.map((x) => x.action)).toEqual(["needs_decision", "needs_decision"]);
+    const r = await t.save([{ text: "Snoozly launches on 1 May 2027.", replaces: old }, { text: "Snoozly launches on 2 May 2027.", replaces: "Ldeadbeef" }, { text: "Snoozly costs £4 a month.", replaces: "Ldeadbeef" }]);
+    expect(r.results.map((x) => x.action)).toEqual(["needs_decision", "needs_decision", "needs_decision"]);
     expect(r.results[0]!.candidates![0]!.text).toBe("Snoozly launches on 14 April 2027.");
   });
 
@@ -198,38 +166,100 @@ describe("memory_save_session", () => {
     expect(r.results[2]!.reason).toContain("ended on 2026-11-02");
   });
 
-  it.each(LOOK_ALIKE)("asks and writes nothing: %s / %s", async (a, b) => {
-    for (const [fresh, stored] of [[a, b], [b, a]] as const) {
-      const t = await setup({ ...SEED, "areas/snoozly.md": `${head("Snoozly", "The sleep app")}- [inferred] ${stored} <!-- by:x at:2026-11-02 -->\n`, "people/priya-example.md": head("Priya Example", "Head of support", ["Priya"]) });
-      const before = await t.all();
-      const r = await t.save([fresh]);
-      expect(r.results[0], fresh).toMatchObject({ action: "needs_decision", existing: { text: stored } });
-      expect(await t.all()).toEqual(before);
-      // Each way out is ready to send, and works.
-      const [replace, both] = r.results[0]!.next!;
-      expect(both!.send).toEqual({ text: fresh, tag: "stated", replaces: "none" });
-      expect((await t.save([both!.send], { dry_run: true })).results[0]!.action).toMatch(/^added$/);
-      expect((await t.save([replace!.send])).results[0]!.action).toMatch(/^(?:superseded|merged)$/);
-      expect((await t.fact("areas/snoozly.md", stored))!.until).toBe(TODAY);
+  it.each(UPDATES)("saves an update and shows the line it may replace: %s / %s", async (stored, fresh) => {
+    const path = stored.startsWith("The user") ? "profile.md" : stored.startsWith("Priya") ? "people/priya-example.md" : "areas/snoozly.md";
+    const t = await setup({ ...SEED, [path]: SEED[path]!.replace("\n---\n", `\n---\n- [stated] ${stored} <!-- by:x at:2026-11-02 -->\n`) });
+    const seeded = await t.all();
+    const old = (await t.fact(path, stored))!;
+    const fact = { text: fresh, path };
+    const first = await t.save([fact]);
+    expect(first.results[0]).toMatchObject({ action: "added", path });
+    const similar = first.results[0]!.similar!;
+    expect(similar.length).toBeLessThanOrEqual(3);
+    expect(similar).toContainEqual({ id: old.id, path, line: old.line, text: stored, date: "2026-11-02" });
+    expect(first.note).toBe("Saved. If one of these is now out of date, call again with replaces.");
+    expect(first.text).toContain(first.note!);
+    // Following that advice closes the old line and does not store the fact twice.
+    const added = await t.all();
+    const second = await t.save([{ ...fact, replaces: old.id }]);
+    expect(second.results[0]).toMatchObject({ action: "superseded", id: first.results[0]!.id, path });
+    const facts = parseMemoryFile((await t.text(path))!).facts;
+    expect(facts.filter((f) => f.text === fresh)).toHaveLength(1);
+    expect(facts.find((f) => f.id === old.id)).toMatchObject({ until: TODAY, supersededBy: first.results[0]!.id });
+    expect(await t.save([{ ...fact, replaces: old.id }])).toMatchObject({ commit: null, results: [{ action: "already_known" }] });
+    expect(t.store.commits).toHaveLength(2);
+    // Each step can be undone, the newer one first.
+    expect((await failure(t.undo(first.save_id))).code).toBe("VERSION_CONFLICT");
+    await t.undo(second.save_id);
+    expect(await t.all()).toEqual(added);
+    await t.undo(first.save_id);
+    expect(await t.all()).toEqual(seeded);
+  });
+
+  it("finds the stale line in another file too, and never returns closed lines or facts of the same call", async () => {
+    const t = await setup({ ...SEED, "topics/costs.md": `${head("Costs", "Costs")}- [stated] The Snoozly newsletter costs 20 pounds. <!-- by:x at:2026-10-01 -->\n` });
+    const r = await t.save(["Snoozly's newsletter costs 35 pounds.", "Snoozly's newsletter costs nothing in May."]);
+    for (const x of r.results) {
+      expect(x.action).toBe("added");
+      expect(x.similar!.map((l) => l.text)).toContain("The Snoozly newsletter costs 20 pounds.");
+      expect(x.similar!.map((l) => l.text).join()).not.toMatch(/35 pounds|in May|£3/);
     }
+    // The line numbers are those after the save.
+    for (const l of r.results.flatMap((x) => x.similar!)) expect((await t.text(l.path))!.split("\n")[l.line - 1]).toContain(l.text);
+    // Naming a line in another file closes it there; the fact stays where it is.
+    const old = r.results[0]!.similar!.find((l) => l.path === "topics/costs.md")!;
+    const again = await t.save([{ text: "Snoozly's newsletter costs 35 pounds.", replaces: old.id }]);
+    expect(again.results[0]).toMatchObject({ action: "superseded", path: "areas/snoozly.md", id: r.results[0]!.id });
+    expect(Object.values(await t.all()).join("").split("newsletter costs 35 pounds")).toHaveLength(2);
+    expect(await t.fact("topics/costs.md", "20 pounds")).toMatchObject({ until: TODAY, supersededBy: r.results[0]!.id });
+  });
+
+  it("gives the stored fact the closed line's key, and a stronger tag sent with replaces", async () => {
+    const t = await setup();
+    const text = "Snoozly goes live on 14 April 2027.";
+    const old = (await t.fact("areas/snoozly.md", "3 March"))!;
+    const first = await t.save([{ text, tag: "inferred" }]);
+    const added = await t.all();
+    expect((await t.save([{ text, tag: "inferred", replaces: old.id }])).results[0]!.action).toBe("needs_decision");
+    expect(await t.all()).toEqual(added);
+    const second = await t.save([{ text, replaces: old.id }]);
+    expect(second.results[0]).toMatchObject({ action: "superseded", id: first.results[0]!.id });
+    expect(await t.fact("areas/snoozly.md", "goes live")).toMatchObject({ tag: "stated", key: "snoozly.launch-date" });
+    await t.undo(second.save_id);
+    expect(await t.all()).toEqual(added);
+  });
+
+  it("closes one line only when the same text is in two files, also on the second call", async () => {
+    const line = "- [stated] The rent is 400 pounds. <!-- by:x at:2026-11-02 -->\n";
+    const t = await setup({ ...SEED, "areas/shop.md": head("Shop", "Shop") + line, "areas/barn.md": head("Barn", "Barn") + line });
+    const fact = { text: "The rent is 500 pounds.", replaces: "The rent is 400 pounds." };
+    expect((await t.save([fact])).results[0]!.reason).toContain("More than one");
+    expect((await t.save([{ ...fact, path: "areas/shop.md" }])).results[0]!.action).toBe("superseded");
+    expect(await t.save([{ ...fact, path: "areas/shop.md" }])).toMatchObject({ commit: null, results: [{ action: "already_known" }] });
+    expect((await t.fact("areas/barn.md", "400"))!.until).toBeUndefined();
+    // The same words in another file are about something else, so the line is not closed in favour of them.
+    const u = await setup({ ...SEED, "areas/shop.md": head("Shop", "Shop") + line, "areas/barn.md": head("Barn", "Barn") + line.replace("400", "500") });
+    expect((await u.save([{ ...fact, replaces: "The rent is 400 pounds." }])).results[0]).toMatchObject({ action: "superseded", path: "areas/shop.md" });
+    expect((await u.fact("areas/shop.md", "500"))!.until).toBeUndefined();
   });
 
   it("knows a line only by the same text, apart from case, spacing, quotes and the full stop", async () => {
     const t = await setup({ ...SEED, "topics/app.md": `${head("App", "The app")}- [stated] Snoozly's motto is "sleep well". <!-- by:x at:2026-11-02 -->\n` });
     const before = await t.all();
     expect((await t.save(["snoozly\u2019s  motto is \u201csleep well\u201d"])).results[0]!.action).toBe("already_known");
-    expect((await t.save(["Snoozly costs 4 pounds per month."])).results[0]!.action).toBe("needs_decision");
+    expect((await t.save(["Snoozly costs 4 pounds per month."], { dry_run: true })).results[0]).toMatchObject({ action: "added", similar: [{ text: "Snoozly costs £4 a month." }, {}, {}] });
     expect(await t.all()).toEqual(before);
   });
 
-  it("closes the line with the same key, in the same file, unless they plainly do not match", async () => {
-    const t = await setup();
+  it("closes the line with the same key, and asks only for exact reasons", async () => {
+    const t = await setup({ ...SEED, "areas/tideglow.md": head("Tideglow", "A partner") });
     const key = "snoozly.launch-date";
-    const ask = async (f: { text: string; path?: string }) => (await t.save([{ ...f, key }])).results[0]!;
-    expect(await ask({ text: "Snoozly does not launch on 3 March 2027." })).toMatchObject({ action: "needs_decision" });
-    expect(await ask({ text: "Snoozly's launch costs 400 pounds." })).toMatchObject({ action: "needs_decision" });
-    expect(await ask({ text: "Snoozly launches on 14 April 2027.", path: "topics/launch.md" })).toMatchObject({ action: "needs_decision" });
-    expect(await t.all()).toEqual(SEED);
+    const ask = async (f: { text: string; path?: string; tag?: string }) => (await t.save([{ ...f, key }])).results[0]!;
+    // In another file, given or named; and a weaker tag.
+    expect(await ask({ text: "Snoozly launches on 14 April 2027.", path: "topics/launch.md" })).toMatchObject({ action: "needs_decision", candidates: [{ path: "areas/snoozly.md" }] });
+    expect(await ask({ text: "Tideglow launches on 14 April 2027." })).toMatchObject({ action: "needs_decision" });
+    expect(await ask({ text: "Snoozly launches on 14 April 2027.", tag: "observed" })).toMatchObject({ action: "needs_decision" });
+    expect(await t.all()).toEqual({ ...SEED, "areas/tideglow.md": head("Tideglow", "A partner") });
     expect(await ask({ text: "Snoozly goes live on 14 April 2027." })).toMatchObject({ action: "superseded", existing: { text: "Snoozly launches on 3 March 2027." } });
   });
 
@@ -245,7 +275,7 @@ describe("memory_save_session", () => {
     const t = await setup();
     const facts = [
       { text: "Snoozly has 55 beta testers.", replaces: "Snoozly has 40 beta testers." },
-      "Snoozly has 60 beta testers.",
+      { text: "Snoozly has 60 beta testers.", replaces: "Snoozly has 55 beta testers.", tag: "inferred" },
       "Dana Wray speaks Welsh.",
       { text: "Dana Wray designs Tideglow.", path: "people/dana-wray.md" },
       { text: "Tideglow costs 4 pounds a month.", key: "tideglow.price", path: "areas/tideglow.md" },
@@ -273,74 +303,71 @@ describe("memory_save_session", () => {
     expect(everything).toContain("withheld by the privacy filter");
   });
 
-  it("drops noise with a reason and keeps standing rules", async () => {
+  it("drops only a bare reply, exactly, and saves everything else", async () => {
     const t = await setup();
-    const noise = ["Thanks, that is great.", "Ran the tests and they all passed.", "I fixed a typo in the README.", "The user has a meeting with Globex today.", "Should Snoozly support Android?", "The user is tired.", "The build is green.", "Checked that the tests pass."];
-    const lessons = ["Snoozly build fails on Node 18 because of the sharp package.", "Snoozly CI passes only when the cache is cleared.", "Checked that Snoozly tests must run with a local D1."];
-    expect((await t.save(lessons)).results.map((x) => x.action)).toEqual(["added", "added", "added"]);
-    const r = await t.save([...noise, "The user asked me to always answer in bullet points."]);
-    expect(r.results.map((x) => x.action)).toEqual([...noise.map(() => "dropped"), "added"]);
-    for (const x of r.results) expect(x.reason.length).toBeGreaterThan(10);
-    expect(r.results.at(-1)!.path).toBe("preferences.md");
+    const path = "topics/notes.md";
+    const replies = ["OK", "okay.", "Yes!", "no", "Done.", "Thanks!", "thank you", "Hello", "hi", "   "];
+    const r = await t.save(replies.map((text) => ({ text, path })));
+    expect(r.results.map((x) => x.action)).toEqual(replies.map(() => "dropped"));
+    const facts = [
+      "The user ran the London Marathon in 2024.",
+      "The user fixed the pricing at 5 pounds a month.",
+      "No calls before 10am.",
+      "Thanks, that is great.",
+      "Snoozly CI passes only when the cache is cleared.",
+      "The user asked for a summary.",
+      "Should Snoozly support Android?",
+    ];
+    expect((await t.save(facts.map((text) => ({ text, path })))).results.map((x) => x.action)).toEqual(facts.map(() => "added"));
+  });
+
+  const named = { ...SEED, "areas/tideglow.md": head("Tideglow", "A partner of Snoozly", ["TG"]), "topics/launch.md": head("Launch", "Launch plans") };
+
+  it.each([
+    ["Snoozly has a web app.", "areas/snoozly.md"],
+    ["Snoozly Ltd is VAT registered.", "areas/snoozly.md"],
+    ["The launch of TG is on 4 May 2027.", "areas/tideglow.md"],
+    ["Priya speaks Welsh.", "people/priya-example.md"],
+    ["User-friendly forms matter to Tideglow.", null],
+    ["Users of Snoozly get reminders.", "areas/snoozly.md"],
+  ])("picks the only file a fact names: %s -> %s", async (text, path) => {
+    const r = (await (await setup(named)).save([text])).results[0]!;
+    if (path) expect(r).toMatchObject({ action: "added", path });
+    else expect(r.action).toBe("needs_decision");
+    if (path) expect(r.reason).toContain("the only file it names");
   });
 
   it.each([
-    "The user told me their company is called Snoozly.",
-    "The user told us that Snoozly is VAT registered.",
-    "No calls before 10am.",
-    "Snoozly is hiring two engineers right now.",
-  ])("does not drop a lasting fact: %s", async (text) => {
-    expect((await (await setup()).save([text])).results[0]!.action).not.toBe("dropped");
+    // About the user or a product's users: the server does not try to tell, whatever the words around it.
+    ["The user previously worked at Tideglow.", ["profile.md", "preferences.md", "areas/tideglow.md"]],
+    ["The user primarily works on Snoozly.", ["profile.md", "preferences.md", "areas/snoozly.md"]],
+    ["The user first met Priya Example in 2019.", ["profile.md", "preferences.md", "people/priya-example.md"]],
+    ["The user strongly prefers TypeScript.", ["profile.md", "preferences.md"]],
+    ["The user always has breakfast at 7am.", ["profile.md", "preferences.md"]],
+    ["The user typically works from home on Fridays.", ["profile.md", "preferences.md"]],
+    ["The user interface of Snoozly is dark blue.", ["profile.md", "preferences.md", "areas/snoozly.md"]],
+    ["User sketches ideas on paper.", ["profile.md", "preferences.md"]],
+    // Two files, or none.
+    ["Priya Example leads support at Tideglow.", ["people/priya-example.md", "areas/tideglow.md"]],
+    ["Dana Wray designs lamps.", ["profile.md", "preferences.md"]],
+    ["The launch is on 4 May 2027.", ["profile.md", "preferences.md"]],
+    // Another Priya, perhaps.
+    ["Priya Marsh speaks Welsh.", ["people/priya-example.md"]],
+  ])("asks which file, and takes the answer: %s", async (text, paths) => {
+    const t = await setup(named);
+    const r = (await t.save([text])).results[0]!;
+    expect(r).toMatchObject({ action: "needs_decision", path: null });
+    expect(r.paths).toEqual(expect.arrayContaining(paths));
+    expect(r.next!.map((n) => n.send.path)).toEqual(r.paths);
+    expect(await t.all()).toEqual(named);
+    for (const n of r.next!) expect((await t.save([n.send], { dry_run: true })).results[0]).toMatchObject({ action: "added", path: n.send.path });
   });
 
-  it.each(["The user told me to open the Snoozly plan.", "No thanks, all good.", "No, not that one.", "The user is busy right now.", "Right now the staging site is down."])("still drops: %s", async (text) => {
-    expect((await (await setup()).save([text])).results[0]!.action).toBe("dropped");
-  });
-
-  it.each([
-    ["User accounts in Snoozly are deleted after 90 days.", "areas/snoozly.md"],
-    ["User retention at Snoozly is 40 percent.", "areas/snoozly.md"],
-    ["User research shows that Snoozly customers want dark mode.", "areas/snoozly.md"],
-    ["User research for Snoozly is run by Dana Wray.", "areas/snoozly.md"],
-    ["User interviews for Tideglow start on 4 May 2027.", "areas/tideglow.md"],
-    ["The user interface of Snoozly is dark blue.", "areas/snoozly.md"],
-    ["The user guide for Tideglow has 40 pages.", "areas/tideglow.md"],
-    ["User-generated content in Snoozly is reviewed weekly.", "areas/snoozly.md"],
-    ["User needs in Snoozly are reviewed weekly.", "areas/snoozly.md"],
-    ["The user lives in Leeds.", "profile.md"],
-    ["The user's sister lives in York.", "profile.md"],
-    ["User works four days a week.", "profile.md"],
-    ["The user never works on Fridays.", "preferences.md"],
-    ["The user reports to Dana Wray.", "profile.md"],
-    ["The user left Globex in 2024.", "profile.md"],
-    ["The user doesn't eat fish.", "profile.md"],
-    ["User prefers tabs.", "preferences.md"],
-    // Nouns and verbs that are in no list.
-    ["User passwords in Snoozly are hashed with argon2.", "areas/snoozly.md"],
-    ["User devices are paired with Snoozly over Bluetooth.", "areas/snoozly.md"],
-    ["User invites in Snoozly expire after 7 days.", "areas/snoozly.md"],
-    ["User locations in Snoozly are never stored.", "areas/snoozly.md"],
-    ["User wallets on Snoozly hold credits.", "areas/snoozly.md"],
-    ["User uploaded photos in Snoozly are scanned.", "areas/snoozly.md"],
-    ["The user avatars in Snoozly are stored in R2.", "areas/snoozly.md"],
-    ["The user badges are drawn by Tideglow.", "areas/tideglow.md"],
-    ["The user works at Tideglow.", "profile.md"],
-    ["The user runs Tideglow.", "profile.md"],
-    ["The user mentors the Tideglow team.", "profile.md"],
-    ["The user sketches ideas on paper.", "profile.md"],
-    ["The user sold Tideglow in 2024.", "profile.md"],
-  ])("tells the user from a product's users: %s -> %s", async (text, path) => {
-    const t = await setup({ ...SEED, "areas/tideglow.md": head("Tideglow", "A partner of Snoozly") });
-    expect((await t.save([text])).results[0]).toMatchObject({ action: "added", path });
-  });
-
-  it.each([
-    ["The user invites for Snoozly expire after 7 days.", ["areas/snoozly.md", "profile.md"]],
-    ["The user shops at Tideglow.", ["areas/tideglow.md", "profile.md"]],
-    ["User sketches ideas on paper.", ["profile.md"]],
-  ])("asks which file when it cannot tell: %s", async (text, paths) => {
-    const t = await setup({ ...SEED, "areas/tideglow.md": head("Tideglow", "A partner of Snoozly") });
-    expect((await t.save([text])).results[0]).toMatchObject({ action: "needs_decision", paths });
+  it("shows similar lines with a question about the file, so that one answer settles both", async () => {
+    const t = await setup({ ...SEED, "profile.md": `${SEED["profile.md"]!}- [stated] The user lives in Leeds. <!-- by:x at:2026-11-02 -->\n` });
+    const r = (await t.save(["The user lives in York."])).results[0]!;
+    expect(r).toMatchObject({ action: "needs_decision", similar: [{ path: "profile.md", text: "The user lives in Leeds." }] });
+    expect((await t.save([{ text: r.text, replaces: r.similar![0]!.id }])).results[0]).toMatchObject({ action: "superseded", path: "profile.md" });
   });
 
   it("does not put a fact in the file of someone else it was compared with", async () => {
@@ -348,13 +375,9 @@ describe("memory_save_session", () => {
     const fact = { text: "Dana Wray leads support.", replaces: "none" };
     const r = (await t.save([fact])).results[0]!;
     expect(r).toMatchObject({ action: "needs_decision", path: null });
-    expect(r.reason).toContain('replaces "none"');
+    for (const n of r.next!) expect(n.send).toMatchObject({ replaces: "none", path: expect.any(String) as string });
     expect(await t.all()).toEqual(SEED);
     expect((await t.save([{ ...fact, path: "people/dana-wray.md" }])).results[0]!.action).toBe("added");
-    // With files to choose from, each choice keeps the answer already given.
-    const two = await setup({ ...SEED, "areas/sites.md": `${head("Sites", "Sites")}- [stated] Moonmug sells lamps. <!-- by:x at:2026-11-02 -->\n`, "topics/shops.md": `${head("Shops", "Shops")}- [stated] Moonmug sells mugs. <!-- by:x at:2026-11-02 -->\n` });
-    const asked = (await two.save([{ text: "Moonmug sells tea.", replaces: "none" }])).results[0]!;
-    if (asked.action === "needs_decision") for (const n of asked.next!) expect(n.send).toMatchObject({ replaces: "none", path: expect.any(String) as string });
   });
 
   it("says that a fact has not started yet, not that it ended", async () => {
@@ -364,9 +387,6 @@ describe("memory_save_session", () => {
     const r = (await t.save(["Tideglow costs 6 pounds a month."])).results[0]!;
     expect(r).toMatchObject({ action: "already_known", path });
     expect(r.reason).toContain("2027-02-01");
-    const other = (await t.save(["Tideglow costs £6 a month."])).results[0]!;
-    expect(other.action).toBe("needs_decision");
-    expect(other.reason).toContain("starts on 2027-02-01");
     const named = (await t.save([{ text: "Tideglow costs 7 pounds a month.", replaces: r.id! }])).results[0]!;
     expect(named.reason).toContain("starts on 2027-02-01");
     expect(await t.all()).toEqual(before);

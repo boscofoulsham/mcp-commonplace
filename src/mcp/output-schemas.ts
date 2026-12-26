@@ -31,6 +31,9 @@ const channelScore = z.looseObject({ rank: lineNumber, score: z.number() });
 /** A stored fact line quoted by memory_save_session. */
 const storedLine = z.looseObject({ path: z.string(), id: z.string(), line: lineNumber, text: z.string(), tag: provenance, at: z.string().nullable() });
 
+/** A stored line close to a fact of memory_save_session: a candidate to compare, nothing more. */
+const similarLine = z.looseObject({ id: z.string(), path: z.string(), line: lineNumber, text: z.string(), date: z.string().nullable() });
+
 const fileEntry = z.looseObject({
   /**
    * "memory" for fact files; "document" and "file" entries carry their own fields too (title, source_url, mime_type...).
@@ -272,12 +275,17 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
         id: z.string().nullable(),
         reason: z.string(),
         existing: storedLine.optional(),
+        similar: z.array(similarLine).max(3).optional(),
         candidates: z.array(storedLine).optional(),
         paths: z.array(z.string()).optional(),
         next: z.array(z.looseObject({ when: z.string(), send: z.looseObject({ text: z.string(), tag: provenance }) })).optional(),
       }),
     ),
+    /** There when an added fact has similar lines: what to do if one is out of date. */
+    note: z.string().optional(),
     undo: z.looseObject({ tool: z.literal("memory_undo"), save_id: z.string() }).nullable(),
+    /** Similar lines or shared keys the last nightly tidy listed and nobody has settled. */
+    open_decisions: z.array(z.looseObject({ kind: z.string(), key: z.string().optional(), lines: z.array(storedLine), why: z.string() })).optional(),
   }),
   memory_undo: z.looseObject({
     save_id: z.string(),

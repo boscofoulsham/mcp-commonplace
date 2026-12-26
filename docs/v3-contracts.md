@@ -63,18 +63,23 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 
 ```text
 fact in:  { text, tag: stated | inferred | observed, path?, key?, replaces? }
-out:      { save_id, commit, results: [{ text, action, path, id, reason, existing? }], undo }
+out:      { save_id, commit, results: [{ text, action, path, id, reason, existing?, similar?, candidates?, paths?, next? }], note?, undo, open_decisions? }
+similar:  [{ id, path, line, text, date }], at most 3
 action:   added | merged | superseded | already_known | dropped | needs_decision
 ```
 
-**What the server may decide by itself** (changed by the lead on 26 December 2026, after review: word overlap cannot tell "same thing, new value" from "another true fact", and six earlier rounds on this repo failed the same way. Do not tune wording rules; the calling agent is a language model and makes this judgement.)
+**What the server may decide by itself** (narrowed by the lead on 26 December 2026, after a fourth review: rules made of word lists were asked to be complete, and never were. Do not add one. The calling agent is a language model and makes these judgements.)
 
-- It closes a line ONLY when the caller names it in `replaces` (line id or exact text), or when the new fact carries the same explicit `key:` as exactly one current line in the same file. It still refuses `[inferred]` over `[stated]`, and still asks when a keyed pair has different units or one side is negated.
-- It answers `already_known` without asking ONLY when the text is identical after trivial normalisation (case, spacing, final full stop, curly quotes). Symbols and small words count. `merged` needs `replaces` too.
-- Everything that looks similar is `needs_decision`, with the candidate lines (id, path:line, text, date) and the exact values to send next. The similarity code only finds candidates. Unambiguous facts in the same call are saved, not held back.
-- `replaces: "none"` always saves the fact, and records that the pair was judged separate, so no later save or nightly tidy asks about it again.
-- The nightly tidy folds only identical lines and lists everything else.
-- An identical second call changes nothing: stored text is checked before anything else.
+- **Closing a line.** Only when the caller names it in `replaces` (line id or exact text), or when the new fact carries the same `key` as exactly one current line in the same file. `[inferred]` never closes `[stated]` or `[observed]`. The server trusts the key: it does not compare subjects, units or negation.
+- **Which file.** The one in `path`; or, without `path`, the only existing file the fact names by its name or an alias. Otherwise, and whenever a fact without `path` says "the user", it is `needs_decision` with file options. The server never guesses whom a sentence is about. The tool description tells the agent to pass `path` for facts about the user (`profile.md`, `preferences.md`).
+- **Similar lines.** The server never says that two lines contradict each other. Every added fact comes back with the closest current lines, at most 3, ranked by shared words (rarer words count more, and lines in the same file come first when equally close), and the sentence "Saved. If one of these is now out of date, call again with replaces."
+- **`replaces` after the fact.** It closes the named line and stores the fact in one call, also when the fact was stored a moment ago: then the stored line takes the old one's place and the fact is not stored twice. Undo covers it.
+- **`already_known`** only when the text is identical after trivial normalisation (case, spacing, final full stop, curly quotes). `merged` needs `replaces` too.
+- **`needs_decision`** only for what the code can state exactly: no file, a `replaces` or `key` that cannot be followed, or a text that is stored as history. The other facts of the call are saved, not held back.
+- **`dropped`** only for private data or an instruction (the existing filter), a text that is not one plain line, an empty one, or a bare reply from a fixed list of nine.
+- `replaces: "none"` always saves the fact, and records that it is separate from the lines shown as similar and from those the last tidy listed with it.
+- The nightly tidy folds only identical lines. It lists the most similar pairs as candidates, says that they are only that, and leaves out pairs recorded as separate.
+- An identical second call changes nothing. Facts of one call never close each other.
 - Property to test: no line is ever closed unless it was named by id, by text or by key.
 
 `memory_undo { save_id }` reverses one automatic change with a new commit, unless a later edit touched the same lines, in which case it says which. The nightly tidy uses the same write path and the same undo.

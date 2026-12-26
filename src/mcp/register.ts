@@ -26,7 +26,7 @@ While working:
 
 Documents and files: never leave a document only as a link other accounts cannot open. Save its text with memory_save_document (you extract it: export the Google Doc, run pdftotext, transcribe the call), and read it back with memory_read_document. For binary files (PDFs, images, .docx), memory_request_upload gives a signed URL to PUT the bytes with curl, then memory_complete_upload records it; memory_get_file gives a download URL. Pass extracted text where you can: it is privacy-checked and searchable.
 
-At the end of a session, use memory_save_session to save the durable facts in one go; it skips what is stored, asks you about lines that look alike, and memory_undo reverses it.
+At the end of a session, use memory_save_session to save the durable facts in one go; pass path for each fact ("profile.md" or "preferences.md" for facts about the user). It skips what is stored and shows the closest stored lines for each new fact: if one is out of date, call again with replaces. memory_undo reverses a save.
 
 At the end of a task, call log_handback with what you did, the claims you made, the tests you ran and the files you changed. Be accurate: handbacks are scored later against real outcomes.
 

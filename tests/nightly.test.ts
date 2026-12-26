@@ -41,7 +41,7 @@ describe("runTidy", () => {
     const out = await runTidy({ store: t.store, now: NIGHT });
     if (out.status !== "done") throw new Error(out.why);
     expect(out.plan.folded.map((f) => f.path).sort()).toEqual(["areas/snoozly.md", "topics/pricing.md"]);
-    expect(out.plan.decisions.map((d) => d.kind).sort()).toEqual(["probable_update", "same_key"]);
+    expect(out.plan.decisions.map((d) => d.kind).sort()).toEqual(["same_key", "similar", "similar"]);
     expect(t.store.commits).toHaveLength(1);
     const after = await t.all();
     const facts = Object.values(after).flatMap((c) => parseMemoryFile(c).facts);
@@ -63,8 +63,8 @@ describe("runTidy", () => {
     expect(t.store.commits).toHaveLength(1);
     const save = TOOLS.find((x) => x.name === "memory_save_session")!;
     const out = await save.handler(t.ctx, { facts: [{ text: "Snoozly has a web app.", tag: "stated" }] });
-    expect(out.data!.open_decisions).toHaveLength(2);
-    expect(out.text).toContain("lines that disagree");
+    expect(out.data!.open_decisions).toHaveLength(3);
+    expect(out.text).toContain("They are only candidates");
   });
 
   it("folds only lines that say exactly the same", async () => {
@@ -78,17 +78,17 @@ describe("runTidy", () => {
 
   it.each([
     ["Snoozly launches on 3 March 2027.", "Snoozly launches on 5 May 2027."],
-    ["Snoozly is based in Leeds.", "Snoozly is based in York."],
-    ["Snoozly's CEO is Dana Wray.", "Snoozly's CEO is Lee Marsh."],
-    ["Snoozly's CEO is Dana Wray.", "Snoozly's CEO is a former banker called Lee Marsh."],
     ["Snoozly uses Stripe for payments.", "Snoozly uses Paddle for payments."],
-    ["Snoozly supports Android.", "Snoozly no longer supports Android."],
-    ["Snoozly offers a free trial.", "Snoozly does not offer a free trial."],
-    ["Snoozly deploys on Fridays.", "Snoozly never deploys on Fridays."],
-    ["Snoozly's database is Postgres.", "Snoozly's database is MySQL."],
-    ["The user lives in Leeds.", "The user lives in York."],
-    ["Priya Example is head of support at Snoozly.", "Dana Wray is head of support at Snoozly."],
-  ])("lists a conflict in words, once: %s / %s", async (a, b) => {
+    ["Snoozly no longer supports Android.", "Snoozly supports Android."],
+    ["The database for Snoozly is Postgres.", "The database for Snoozly is MySQL."],
+    ["Snoozly's payments go through Stripe.", "Snoozly's payments go through Paddle."],
+    ["Snoozly's servers run on Fly.", "Snoozly's servers run on AWS."],
+    ["Snoozly stores data in Postgres.", "Snoozly stores data in MySQL."],
+    ["Snoozly deploys with GitHub Actions.", "Snoozly deploys with CircleCI."],
+    ["Priya Example runs marketing at Snoozly.", "Dana Wray runs marketing at Snoozly."],
+    ["The user works at Tideglow.", "The user previously worked at Tideglow."],
+    ["The user prefers dark mode.", "The user strongly prefers light mode."],
+  ])("lists similar lines as candidates, once: %s / %s", async (a, b) => {
     const t = await setup({ "areas/snoozly.md": head("Snoozly") + line("stated", a, "2026-11-02") + line("stated", "Snoozly has a web app.", "2026-11-02") + line("stated", b, "2026-11-03") });
     const out = await runTidy({ store: t.store, now: NIGHT });
     if (out.status !== "done") throw new Error(out.why);
@@ -100,7 +100,7 @@ describe("runTidy", () => {
     const [a, b] = ["Snoozly has a plan at 4 pounds a month.", "Snoozly has a plan at 9 pounds a month."];
     const t = await setup({ "areas/snoozly.md": head("Snoozly") + line("stated", a, "2026-11-02") + line("stated", b, "2026-11-03") });
     const tidy = async (day: string) => runTidy({ store: t.store, now: new Date(`${day}T03:17:00Z`) });
-    expect(await tidy("2026-12-10")).toMatchObject({ status: "done", plan: { decisions: [{ kind: "probable_update" }] } });
+    expect(await tidy("2026-12-10")).toMatchObject({ status: "done", plan: { decisions: [{ kind: "similar", why: expect.stringContaining("only candidates") as string }] } });
     const save = async (facts: unknown[]) => (await TOOLS.find((x) => x.name === "memory_save_session")!.handler(t.ctx, { facts })).data!;
     expect((await save([{ text: "Snoozly has a web app.", tag: "stated" }])).open_decisions).toHaveLength(1);
     const answered = await save([{ text: a, tag: "stated", replaces: "none" }]);
@@ -108,7 +108,7 @@ describe("runTidy", () => {
     expect(answered.commit).not.toBeNull();
     expect(answered).not.toHaveProperty("open_decisions");
     expect((await save([{ text: a, tag: "stated", replaces: "none" }])).commit).toBeNull();
-    expect(await save([{ text: "Snoozly has a watch app.", tag: "stated" }])).not.toHaveProperty("open_decisions");
+    expect(await save([{ text: "Tideglow opened in Leeds.", tag: "stated", path: "topics/plans.md" }])).not.toHaveProperty("open_decisions");
     expect(await tidy("2026-12-11")).toEqual({ status: "skipped", why: "nothing to tidy" });
     // The pair is settled, not the lines: a third plan is a new question.
     await save([{ text: "Snoozly has a plan at 20 pounds a month.", tag: "stated", replaces: "none" }]);
@@ -175,7 +175,7 @@ describe("nightly", () => {
     const t = await setup();
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     expect((await nightly({}, t.store, NIGHT)).status).toBe("done");
-    expect(log.mock.calls.flat().join(" ")).toMatch(/nightly tidy sv_\S+: 2 folded, 2 to decide/);
+    expect(log.mock.calls.flat().join(" ")).toMatch(/nightly tidy sv_\S+: 2 folded, 3 to decide/);
     expect(log.mock.calls.flat().join(" ")).not.toContain("Snoozly");
   });
 
