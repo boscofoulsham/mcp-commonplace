@@ -71,7 +71,7 @@ beforeEach(async () => {
 
 describe("tool definitions", () => {
   // v2: memory_supersede is a tenth tool, inserted after memory_str_replace (DESIGN 7.3).
-  it("defines the ten tools with zod object schemas and described fields", () => {
+  it("defines the memory and run tools with zod object schemas and described fields", () => {
     expect(TOOLS.map((t) => t.name)).toEqual([
       "memory_list",
       "memory_read",
@@ -83,6 +83,10 @@ describe("tool definitions", () => {
       "memory_delete",
       "log_handback",
       "log_outcome",
+      "run_start",
+      "run_update",
+      "run_finish",
+      "run_list",
     ]);
     for (const t of TOOLS) {
       expect(t.inputSchema).toBeInstanceOf(z.ZodObject);

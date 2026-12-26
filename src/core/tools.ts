@@ -35,6 +35,7 @@ import {
 import { isMemoryPath, normalisePath, slugOf, VALID_ROOTS_HINT } from "./paths.ts";
 import { assertNoPrivateData } from "./privacy.ts";
 import { searchMemory } from "./retrieval/index.ts";
+import { RUN_TOOLS } from "./run-tools.ts";
 import { snippetAround, tokenise } from "./search.ts";
 import { isFileStale } from "./staleness.ts";
 import { currentByKey, isCurrentAt, isIsoDate, isLiveAt } from "./temporal.ts";
@@ -1640,4 +1641,5 @@ export const TOOLS: ToolDef[] = [
   memoryDelete,
   logHandback,
   logOutcome,
+  ...RUN_TOOLS,
 ];

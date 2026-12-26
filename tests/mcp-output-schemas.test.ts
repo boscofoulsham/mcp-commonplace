@@ -9,6 +9,7 @@ import { DATA_NOTICE, type ToolContext, type ToolDef } from "../src/core/types.t
 import { GENERIC_OUTPUT_SCHEMA, OUTPUT_SCHEMAS, outputSchemaFor } from "../src/mcp/output-schemas.ts";
 import { runTool } from "../src/mcp/register.ts";
 import type { InMemoryStore } from "../src/store/memory.ts";
+import { InMemoryRunStore } from "../src/store/runs-memory.ts";
 import { LEGACY, MODERN, resultOf, rpc, seededContext } from "./mcp-rpc.ts";
 
 interface RunState {
@@ -24,6 +25,8 @@ async function versionOf(s: RunState, path: string): Promise<string> {
   if (!file) throw new Error(`test setup: ${path} is missing`);
   return file.version;
 }
+
+const runId = (s: RunState): string => (s.last.get("run_start")?.run as { id: string }).id;
 
 /**
  * Sample calls per tool, run in TOOLS order against one store, so later tools can use what earlier
@@ -63,6 +66,15 @@ const SAMPLE_CALLS: Record<string, SampleInput[]> = {
     }),
   ],
   log_outcome: [(s) => ({ handback_id: String(s.last.get("log_handback")?.id), kind: "accepted" })],
+  run_start: [
+    () => ({ title: "Snoozly pricing page", repo: "snoozly/web", needs: { question: "Ship it?", options: ["yes", "no"], url: "https://example.com/q" } }),
+  ],
+  run_update: [
+    (s) => ({ id: runId(s), status: "running" }),
+    (s) => ({ id: runId(s), event: { kind: "check", data: { claim: "tests pass", verdict: "verified" } } }),
+  ],
+  run_finish: [(s) => ({ id: runId(s), status: "done", result: "Shipped" })],
+  run_list: [() => ({}), () => ({ status: ["queued"] }), (s) => ({ id: runId(s) })],
 };
 
 describe("output schema coverage", () => {
@@ -112,7 +124,8 @@ describe.each([LEGACY, MODERN])("every tool through the real server (%s)", (vers
   });
 
   it("returns structuredContent that matches the tool's schema for every sample call", async () => {
-    const { store, ctx } = await seededContext();
+    const { store, ctx: memoryCtx } = await seededContext();
+    const ctx: ToolContext = { ...memoryCtx, actor: { ...memoryCtx.actor, userId: 1001 }, runs: new InMemoryRunStore() };
     const state: RunState = { store, last: new Map() };
     const calls: string[] = [];
     for (const def of TOOLS) {
