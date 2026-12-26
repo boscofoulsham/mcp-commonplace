@@ -85,7 +85,7 @@ Create the resource first, then add a build variable under **Settings > Builds >
 
 If a variable names a different resource from the live binding, the deploy stops.
 
-The token Cloudflare creates has no D1, Vectorize or Workers AI permission. If Cloudflare refuses the deploy for that reason, nothing changes on the live Worker. Add the missing permission to the build token under **My Profile > API Tokens** and retry the build.
+The token Cloudflare creates was enough to add D1, KV, Vectorize and Workers AI bindings in real builds on 26 December 2026, with no extra permissions. An R2 bucket (`FILES_BUCKET`) has not been tried. If Cloudflare refuses a deploy for lack of permission, nothing changes on the live Worker: add the missing permission to the build token under **My Profile > API Tokens** and retry the build.
 
 ## Go back to an earlier version
 
@@ -115,14 +115,19 @@ If the log says `ROLLBACK FAILED`, the Worker may be broken: use the dashboard s
 
 `npx wrangler dev`, `npx wrangler deploy --dry-run` and `npx wrangler deploy -c wrangler.local.toml` work as before on Linux and macOS. Run them from the top folder of the repo. On Windows the guard cannot see which flags you used, so it refuses the last two: delete the `[build]` block from your `wrangler.local.toml` and use `-c wrangler.local.toml` for both. (Windows behaviour is from reading the code; it has not been run there.)
 
-## What Cloudflare's docs do not say
+## What is known from real builds
 
-Checked on 26 December 2026 against the Workers Builds [configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) and [troubleshooting](https://developers.cloudflare.com/workers/ci-cd/builds/troubleshoot/) pages. None of these has been tried on a real build yet.
+Seen on real Workers Builds on 26 December 2026:
 
-- **How the token reaches the command.** The docs say a token is created and used, but not under which name. Wrangler reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, so the script does too. With no token it stops. With no account id it looks through the accounts the token can see.
-- **Whether a token without D1, Vectorize or AI permission may keep or add such a binding.** If not, the upload is refused and the live version stays.
-- **Whether the guard on `npx wrangler deploy` runs in a build.** The configuration page says two things. One paragraph: "The deploy command can still trigger a build: `wrangler deploy` runs `build.command` if configured." A note further down: "Currently, Workers Builds does not honor the configurations set in Custom Builds within your Wrangler configuration file." The first describes exactly what the guard needs, and the second may mean only Cloudflare's own build step, but no real build has settled it.
+- The build token reaches the deploy command, and `npm run deploy:live` works.
+- Cloudflare's own build token added D1, KV, Vectorize and Workers AI bindings without extra permissions.
+- The cron trigger was created.
+
+## What is not confirmed
+
+Cloudflare's [configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) and [troubleshooting](https://developers.cloudflare.com/workers/ci-cd/builds/troubleshoot/) pages do not settle these, and we have no record of them from a real build:
+
+- **Whether the guard on `npx wrangler deploy` runs in a build.** The configuration page says two things. One paragraph: "The deploy command can still trigger a build: `wrangler deploy` runs `build.command` if configured." A note further down: "Currently, Workers Builds does not honor the configurations set in Custom Builds within your Wrangler configuration file." The first describes exactly what the guard needs, and the second may mean only Cloudflare's own build step.
 - **What the settings call returns after a rollback.** The script takes it to be the newest upload, and uses it only to check secret names and for script-level settings such as limits and placement.
-- **Whether the build token may create a Durable Object class.** The docs name no permission beyond editing Workers scripts.
 - **How long a new version takes to reach every location.** That is why the check wants three clean rounds. A location that still serves the old version could, in theory, hide a fault in the new one.
 - Two of the API calls used (Worker settings and the workers.dev setting) are marked deprecated. If Cloudflare removes them, the script stops before deploying.

@@ -1,5 +1,5 @@
 // Worker wiring for v2 (src/worker/index.ts): retrieval dependencies per request, built only after
-// the allowlist and scope checks, and the 2.0.0 server version. Synthetic values only.
+// the allowlist and scope checks, and the 3.0.0 server version. Synthetic values only.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { RetrievalDeps, ToolContext } from "../src/core/types.ts";
@@ -115,8 +115,8 @@ describe("entry module", () => {
 });
 
 describe("server version", () => {
-  it("reports 2.0.0 in serverInfo", async () => {
-    expect(VERSION).toBe("2.0.0");
+  it("reports 3.0.0 in serverInfo", async () => {
+    expect(VERSION).toBe("3.0.0");
     const res = await apiHandler.fetch(
       call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } }),
       env(),
@@ -124,7 +124,7 @@ describe("server version", () => {
     );
     const text = await res.text();
     const data = JSON.parse(text.split("\n").find((l) => l.startsWith("data: "))!.slice(6)) as { result: { serverInfo: unknown } };
-    expect(data.result.serverInfo).toEqual({ name: "mcp-commonplace", version: "2.0.0" });
+    expect(data.result.serverInfo).toEqual({ name: "mcp-commonplace", version: "3.0.0" });
   });
 });
 

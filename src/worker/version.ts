@@ -3,4 +3,4 @@
  * It is not exported from index.ts: the Workers runtime refuses to start a Worker whose entry module has a named
  * export that is not a function or a handler object.
  */
-export const VERSION = "2.0.0";
+export const VERSION = "3.0.0";

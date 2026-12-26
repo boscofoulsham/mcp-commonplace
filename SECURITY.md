@@ -10,7 +10,7 @@ Please do not open a public issue. Use GitHub's private vulnerability reporting:
 
 ## What this protects
 
-A deployment holds your personal memory (fact files and saved documents) in a private GitHub repo, a storage token for that repo and a small amount of OAuth state in Cloudflare KV. With file storage switched on, it also holds stored files' bytes in a private R2 bucket and a URL signing key (see "Documents and stored files" below). With v2's optional hybrid search switched on, it also holds embeddings of your memory in Vectorize and index manifests in a second KV namespace (see "v2: hybrid search and consolidation" below). The main assets are the memory contents and the ability to write to them. The server is built for one person (or a very small allowlist), not as a multi-tenant service.
+A deployment holds your personal memory (fact files and saved documents) in a private GitHub repo, a storage token for that repo and a small amount of OAuth state in Cloudflare KV. With live runs on, it also holds run records in Cloudflare D1. With file storage switched on, it also holds stored files' bytes in a private R2 bucket and a URL signing key (see "Documents and stored files" below). With v2's optional hybrid search switched on, it also holds embeddings of your memory in Vectorize and index manifests in a second KV namespace (see "v2: hybrid search and consolidation" below). The main assets are the memory contents and the ability to write to them. The server is built for one person (or a very small allowlist), not as a multi-tenant service.
 
 ## Threat model and mitigations
 
@@ -54,6 +54,13 @@ Hybrid search is opt-in: a Worker without the `AI`, `VECTORIZE` and `INDEX_KV` b
 - **The consolidation CLI runs locally on a clone** and never writes to the base branch: it validates the branch name, refuses a branch that exists locally or on the remote, refuses unless HEAD is exactly the tip of the base branch (and, with `--open-pr`, that tip is already on origin), cuts the branch from that commit and pushes with an explicit refspec, so the pull request holds only the tidy-up. Without `--dense` no model is used; with it, the embedding model only compares lines, and the report and commit message name it. With `--open-pr` the report, which quotes memory lines, becomes the body of a pull request in your private memory repo; keep that repo private.
 - **Local mode** (stdio, `reindex` and `consolidate --dense`) downloads a pinned revision of the embedding model from Hugging Face on first use and keeps the model and embeddings in `~/.cache/mcp-commonplace` (or `$MCP_COMMONPLACE_CACHE`), created readable only by you. `--lexical` skips the download. The benchmark and tests, which also load a pinned reranker, use the git-ignored `.cache/` folder inside the repo instead.
 - **CI** pins every action it calls to a commit SHA and gives `contents: write` only to the badge job on pushes to `main`. Two residual risks there: that job runs `npm ci`, so a compromised dependency could reach the token; and the markscheme action is a composite action whose own steps (`actions/setup-node`, `actions/upload-artifact`) are pinned by tag inside it, not by SHA.
+
+## Live runs, session saving, the nightly tidy and builds
+
+- **Live runs** (`run_*` tools, `GET /api/runs`) are stored in D1, not in Git, so they have no commit trail and `memory_undo` does not reach them. The server never deletes them. Each run belongs to one GitHub user id, and every text field goes through the privacy filter. `/api/runs` is read only and needs a token from this server with the allowlist checked on every request. A dashboard's token is the same kind `/mcp` takes, so it can also write memory. Browser origins must be listed in `DASHBOARD_ORIGINS` (default none) ([docs/runs.md](docs/runs.md)).
+- **Session saves and the nightly tidy** write to the memory repo's branch directly; the tidy does so with nobody watching. It folds only identical lines in one place, at most 20 a night, in one commit that `memory_undo` can reverse. `TIDY = "off"` stops it.
+- **Records keep memory text.** Each save, undo and tidy writes the changed lines to `evals/saves/`. Removing something for good means removing it from the file, that record and the Git history.
+- **Builds from GitHub** ([docs/deploy.md](docs/deploy.md)): whoever can push to `main` can deploy code that reads your memory and uses your secrets. Protect the branch. Cloudflare holds the build token.
 
 ## Documents and stored files
 

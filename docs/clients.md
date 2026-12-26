@@ -1,10 +1,10 @@
 # Connecting clients
 
-Every client uses the same connector URL: `https://<worker>/mcp`. Each client does its own OAuth sign-in with GitHub, and the consent page shows the client name and the exact redirect host. Check the host before you approve, and approve only a sign-in you have just started yourself.
+The tools work from any app that can add a remote MCP server; the apps below are the ones with written steps. Every client uses the same connector URL: `https://<worker>/mcp`. Each client does its own OAuth sign-in with GitHub, and the consent page shows the client name and the exact redirect host. Check the host before you approve, and approve only a sign-in you have just started yourself.
 
 Every feature is a plain MCP tool, so nothing needs a hook or a plugin. An app with hooks may use one as a shortcut (for example to remind the agent to call `memory_brief`), never as the only way.
 
-**Nothing on this page has been tested live** against this server. The connect script was tested with fake files and fake commands.
+**ChatGPT, Codex, Gemini and Grok have not been signed in to** from this server: their steps come from the sources below. The connect script has only been run with fake files and fake commands.
 
 ## Connect script
 
@@ -164,7 +164,7 @@ Tags, metadata comments and wikilinks are stripped, and lines with contact detai
 
 ## Documents and files
 
-What a client can do depends on whether its agent can run a command, not on which app it is.
+What a client can do depends on whether its agent can run a command, not on which app it is. Documents work out of the box. Binary files need an R2 bucket ([setup.md](setup.md#13-optional-file-storage-r2)), which has not been switched on or tried on hosted R2: until then the file tools answer `NOT_CONFIGURED`, and the file rows below do not apply.
 
 | | Agent with a shell (Claude Code, Codex) | Chat app in a browser, no shell (ChatGPT, Gemini, Claude without code execution) |
 |---|---|---|
