@@ -4,7 +4,7 @@ Fourteen invented sessions that test "save what matters at the end of a session"
 
 **Hold it out.** Tune on the 4 `dev` sessions. Run the 10 `test` sessions once per release candidate and publish what comes out. Do not read a `test` file while working on saving, and do not change its gold after seeing a result unless the gold is wrong; if so, say so next to the new number.
 
-Check every file with:
+Score with `bench/v3/score-sessions.ts` ([how](../README.md#running-it)). Check every file with:
 
 ```bash
 node bench/v3/sessions/check.ts
