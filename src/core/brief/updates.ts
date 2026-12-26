@@ -103,13 +103,24 @@ interface Side {
   topic: Set<string>;
   values: Values;
   changed: boolean;
+  /** Worked out once per line: score() runs for every pair, and matching these per pair took most of a brief's CPU. */
+  names: string[][];
+  reports: RegExpExecArray | null;
+  leads: ReturnType<typeof leads>;
 }
 
 const NOT_NAMES = new RegExp(`^(?:${MONTH}|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)$`, "i");
 
 /** Whether `a` names someone or something `b` does not mention. The first word is skipped: it is a capital in any line. */
 function hasOwnName(a: Side, b: Side): boolean {
-  return [...a.doc.text.matchAll(/(?<=[\p{L}\p{N},;:'\u2019)]\s+)\p{Lu}[\p{L}\p{N}]+/gu)].some(([w]) => !NOT_NAMES.test(w) && tokenise(w).some((t) => !b.prep.set.has(t) && !CHANGE.has(t) && !UNITS.has(t)));
+  return a.names.some((w) => w.some((t) => !b.prep.set.has(t)));
+}
+
+/** The telling words of each name in a line. */
+function namesOf(text: string): string[][] {
+  return [...text.matchAll(/(?<=[\p{L}\p{N},;:'\u2019)]\s+)\p{Lu}[\p{L}\p{N}]+/gu)]
+    .filter(([w]) => !NOT_NAMES.test(w))
+    .map(([w]) => tokenise(w).filter((t) => !CHANGE.has(t) && !UNITS.has(t)));
 }
 
 const REPORTS_TO = /^(\p{Lu}[\p{L}'-]+)\b.*?\b(?:reports|moved|reporting)\b.*?\b(?:to|under)\s+(\p{Lu}[\p{L}'-]+)/u;
@@ -146,7 +157,7 @@ export class UpdateFinder {
     const prep = this.index.prepared.get(doc);
     if (!prep) return null;
     const topic = new Set([...prep.content].filter((t) => !CHANGE.has(t) && !UNITS.has(t)));
-    const side: Side = { doc, prep, topic, values: valuesOf(doc.text), changed: [...prep.set].some((t) => CHANGE.has(t)) };
+    const side: Side = { doc, prep, topic, values: valuesOf(doc.text), changed: [...prep.set].some((t) => CHANGE.has(t)), names: namesOf(doc.text), reports: REPORTS_TO.exec(doc.text), leads: leads(doc.text) };
     this.sides.set(doc, side);
     return side;
   }
@@ -161,13 +172,17 @@ export class UpdateFinder {
     const a = this.side(dx < dy ? x : y);
     const b = this.side(dx < dy ? y : x);
     if (!a || !b) return 0;
-    const ra = REPORTS_TO.exec(a.doc.text);
-    const rb = REPORTS_TO.exec(b.doc.text);
+    const ra = a.reports;
+    const rb = b.reports;
     if (ra && rb && ra[1] === rb[1] && ra[2] !== rb[2]) return 0.9;
 
-    const oa = leads(a.doc.text);
-    const ob = oa && leads(b.doc.text);
+    const oa = a.leads;
+    const ob = oa && b.leads;
     if (oa && ob && [...oa.what].every((t) => ob.what.has(t)) && oa.what.size === ob.what.size && ![...ob.who].some((n) => oa.who.has(n))) return 0.8;
+
+    // Every score below needs two values that differ, so check that before the slower word comparisons.
+    const kinds = disjointKinds(a.values, b.values);
+    if (kinds.length === 0) return 0;
 
     for (const [name, la] of a.values.labels) {
       const lb = b.values.labels.get(name);
@@ -218,9 +233,8 @@ export class UpdateFinder {
     const smallWeight = [...small.topic].reduce((n, t) => n + idf(t), 0);
     if (writtenWeight < 0.4 * smallWeight) return 0;
 
-    const kinds = disjointKinds(a.values, b.values);
     const changed = b.changed;
-    if (kinds.length > 0 && (changed || a.prep.negated === b.prep.negated)) {
+    if (changed || a.prep.negated === b.prep.negated) {
       // "joined in June" and "grew to five agents in October": the date only says when the other thing happened.
       if (kinds.length === 1 && kinds[0] === "date" && [...b.values.kinds.keys()].some((k) => !a.values.kinds.has(k))) return 0;
       if (!best.keyShared && !changed) return 0;
