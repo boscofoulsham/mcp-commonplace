@@ -44,6 +44,22 @@ describe("setup.sh", () => {
     expect(cfg).not.toMatch(/^\[ai\]/m);
   });
 
+  it("adds the memory object to a config written before there was one, once", () => {
+    expect(setup(...MAIN).status).toBe(0);
+    const path = join(box.repo, "wrangler.local.toml");
+    const blocksOf = (t: string): string[] => t.split("\n").filter((l) => /^\[\[(durable_objects\.bindings|migrations)\]\]/.test(l));
+    expect(blocksOf(box.config())).toHaveLength(2);
+    const old = box.config().replace(/^\[\[durable_objects\.bindings\]\][^]*?new_sqlite_classes = .*\n/m, "");
+    expect(blocksOf(old)).toEqual([]);
+    writeFileSync(path, old);
+    for (let i = 0; i < 2; i++) {
+      expect(setup().status).toBe(0);
+      expect(blocksOf(box.config())).toEqual(["[[durable_objects.bindings]]", "[[migrations]]"]);
+      expect(box.config()).toContain('name = "MEMORY_ENGINE"\nclass_name = "MemoryEngine"');
+      expect(box.config()).toContain('tag = "v1"\nnew_sqlite_classes = ["MemoryEngine"]');
+    }
+  });
+
   it("is safe to run again: nothing new is created, secrets are not asked twice, edits survive", () => {
     expect(setup(...MAIN).status).toBe(0);
     appendFileSync(join(box.repo, "wrangler.local.toml"), "\n# my own note\n");

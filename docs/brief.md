@@ -6,6 +6,8 @@ One call that gives an agent what it needs to start a task. It replaces "search,
 memory_brief { task, also?, max_tokens?, repo?, project? }
 ```
 
+On Cloudflare the tool is offered only when the memory object does the work, because on a large memory it needs far more CPU than a Workers Free request may use ([architecture.md](architecture.md#where-the-work-runs)). Local servers always offer it.
+
 - `task`: what the user asked for, in their words, up to 10,000 characters.
 - `also`: up to 5 other ways to say it, written by the calling agent. This is where a language model helps, and the server never needs one. It is the input that makes the most difference on a vague task (see the numbers).
 - `max_tokens`: 300 to 12,000, default 2,000. `tokens` in the result is characters / 4, rounded up, and never exceeds it.

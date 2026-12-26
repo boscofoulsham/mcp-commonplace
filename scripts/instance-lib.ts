@@ -9,7 +9,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_REDIRECT_HOSTS } from "../src/worker/config.ts";
 import { parseHosts } from "../src/worker/allowlist.ts";
-import { allValues, getNote, getValue, real, removeBinding, setNote, setTop, setVar, upsertBinding } from "./toml-config.ts";
+import { allValues, getNote, getValue, real, removeBinding, setNote, setTop, setVar, upsertBinding, withObjects } from "./toml-config.ts";
 
 export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export const MAIN_WORKER = "mcp-commonplace";
@@ -94,12 +94,14 @@ export class ConfigFile {
   readonly name: string;
   readonly existed: boolean;
   text: string;
+  readonly #template: string;
 
   constructor(root: string, name: string) {
     this.name = name;
     this.path = join(root, name);
     this.existed = existsSync(this.path);
-    this.text = readFileSync(this.existed ? this.path : join(root, "wrangler.toml"), "utf8");
+    this.#template = join(root, "wrangler.toml");
+    this.text = readFileSync(this.existed ? this.path : this.#template, "utf8");
   }
 
   update(change: (text: string) => string): void {
@@ -127,6 +129,11 @@ export class ConfigFile {
 
   note(key: string, value: string): void {
     this.update((t) => setNote(t, key, value));
+  }
+
+  /** Add the memory object to a config written before there was one (src/worker/engine.ts). */
+  addObjects(): void {
+    this.update((t) => withObjects(t, readFileSync(this.#template, "utf8")));
   }
 
   /** Take out template bindings that were never filled in, so Wrangler does not see placeholders. */
@@ -278,6 +285,7 @@ export function provision(w: Wrangler, cfg: ConfigFile, plan: Plan, opts: { kvId
     cfg.update((t) => upsertBinding(t, { table: "ai", binding: "AI", values: {} }));
   }
   cfg.dropUnfilled();
+  cfg.addObjects();
 }
 
 /** The Worker's URL: given, already in the config, or learnt from a first deploy. */

@@ -17,8 +17,11 @@ const HEADING_LIKE = /^#{1,6}\s/;
 /** Line id used by file-level docs, whose doc id is "<path>#file". */
 export const FILE_LINE_ID = "file";
 
-/** How many snapshots (per day) keep a built corpus. Small: the Worker usually serves one head. */
-const CORPUS_CACHE_SIZE = 4;
+/**
+ * How many snapshots (per day) keep a built corpus. Small: a server serves one head, and each one costs about 15 MB
+ * for a memory of 800 KB, out of the 128 MB a Worker or Durable Object has.
+ */
+const CORPUS_CACHE_SIZE = 2;
 
 interface CacheEntry {
   files: { path: string; version: string; content: string }[];

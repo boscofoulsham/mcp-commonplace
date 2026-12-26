@@ -12,7 +12,7 @@ import {
   type ConsentDescription,
   type ResumedUpstream,
 } from "@cloudflare/workers-oauth-provider";
-import { isAllowed, isRedirectAllowed, isValidClientLabel, normaliseClientLabel } from "./allowlist.ts";
+import { DEFAULT_CLIENT_LABEL, isAllowed, isRedirectAllowed, isValidClientLabel, normaliseClientLabel } from "./allowlist.ts";
 import { loadConfig, NOT_CONFIGURED_MESSAGE, type WorkerConfig } from "./config.ts";
 import { errorResponse, htmlResponse, pageHeaders, renderConsentPage, renderLandingPage } from "./consent-page.ts";
 
@@ -22,6 +22,15 @@ export interface Props {
   login: string;
   /** Client label chosen on the consent page, e.g. "claude-work". */
   client: string;
+}
+
+/** Props from the token, checked for shape. Older or malformed grants are refused. */
+export function readProps(raw: unknown): Props | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.githubId !== "string" || typeof p.login !== "string") return null;
+  const client = isValidClientLabel(p.client) ? p.client : DEFAULT_CLIENT_LABEL;
+  return { githubId: p.githubId, login: p.login, client };
 }
 
 /** Saved by beginUpstream, returned by finishUpstream; encrypted at rest by the library. */

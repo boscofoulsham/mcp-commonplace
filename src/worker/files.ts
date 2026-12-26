@@ -13,7 +13,7 @@
 //   received at a time in an isolate; across isolates two racing PUTs can only write the same bytes.
 // - Downloads are always attachments, with nosniff and a sandboxing CSP, so a stored file never runs
 //   as a page on the Worker's origin.
-import { ALLOWED_MIME_TYPES, baseMime, MAX_FILE_BYTES, MIN_URL_SECRET_CHARS, tombstoneKey, verifyToken, type TokenProblem } from "../core/files.ts";
+import { ALLOWED_MIME_TYPES, baseMime, MAX_FILE_BYTES, MIN_URL_SECRET_CHARS, tombstoneKey, verifyToken, type TokenProblem, type UploadClaims } from "../core/files.ts";
 import { sha256Hex } from "../core/documents.ts";
 import { MemoryError, type BlobInfo, type BlobStore, type FileDeps } from "../core/types.ts";
 import { R2BlobStore, type R2Like } from "../store/r2.ts";
@@ -106,30 +106,47 @@ function storageFailed(err: unknown): Response {
   return json(502, "storage_error", "File storage failed; try again shortly.");
 }
 
-/** Handles a request under /files/. Callers route only that prefix here. */
-export async function handleFileRequest(request: Request, deps: FileRouteDeps): Promise<Response> {
+/** The operation and token in the URL, or null for any other path. */
+function fileRoute(request: Request): { action: "upload" | "download"; token: string } | null {
   const url = new URL(request.url);
   const match = /^\/files\/(upload|download)\/([A-Za-z0-9_.-]{1,4096})$/.exec(url.pathname);
-  if (!match || url.search !== "") return json(404, "not_found", "Not found.");
-  const [, action, token] = match as unknown as [string, "upload" | "download", string];
-  const nowSeconds = Math.floor((deps.now ?? Date.now)() / 1000);
+  return match && url.search === "" ? { action: match[1] as "upload" | "download", token: match[2] as string } : null;
+}
+
+const clock = (deps: FileRouteDeps): number => Math.floor((deps.now ?? Date.now)() / 1000);
+
+/** Everything about a PUT that its URL and headers decide: the claims of a good signed URL, or the refusal. */
+export async function checkUpload(request: Request, deps: FileRouteDeps): Promise<Response | UploadClaims> {
+  const route = fileRoute(request);
+  if (!route) return json(404, "not_found", "Not found.");
+  if (route.action !== "upload") return json(405, "method_not_allowed", "Download with GET.");
+  const checked = await verifyToken(deps.urlSecret, route.token, "put", clock(deps));
+  if (!checked.ok) {
+    const [status, message] = REFUSALS[checked.problem];
+    return json(status, "refused", message);
+  }
+  const c = checked.claims;
+  if (!deps.allowedGithubIds.has(c.gid)) return json(403, "forbidden", "This GitHub account is not allowed on this server.");
+  if (baseMime(request.headers.get("content-type")) !== c.mime || !Object.hasOwn(ALLOWED_MIME_TYPES, c.mime)) {
+    return json(415, "wrong_content_type", `Send the file with Content-Type: ${c.mime}, as requested.`);
+  }
+  const lengthHeader = request.headers.get("content-length");
+  if (lengthHeader !== null && lengthHeader.trim() !== String(c.size)) {
+    return json(413, "wrong_size", `This URL accepts exactly ${c.size} bytes; the request says ${lengthHeader.trim().slice(0, 20)}.`);
+  }
+  return c;
+}
+
+/** Handles a request under /files/. Callers route only that prefix here. */
+export async function handleFileRequest(request: Request, deps: FileRouteDeps): Promise<Response> {
+  const route = fileRoute(request);
+  if (!route) return json(404, "not_found", "Not found.");
+  const { action, token } = route;
 
   if (action === "upload") {
     if (request.method !== "PUT") return json(405, "method_not_allowed", "Upload with PUT.", {});
-    const checked = await verifyToken(deps.urlSecret, token, "put", nowSeconds);
-    if (!checked.ok) {
-      const [status, message] = REFUSALS[checked.problem];
-      return json(status, "refused", message);
-    }
-    const c = checked.claims;
-    if (!deps.allowedGithubIds.has(c.gid)) return json(403, "forbidden", "This GitHub account is not allowed on this server.");
-    if (baseMime(request.headers.get("content-type")) !== c.mime || !Object.hasOwn(ALLOWED_MIME_TYPES, c.mime)) {
-      return json(415, "wrong_content_type", `Send the file with Content-Type: ${c.mime}, as requested.`);
-    }
-    const lengthHeader = request.headers.get("content-length");
-    if (lengthHeader !== null && lengthHeader.trim() !== String(c.size)) {
-      return json(413, "wrong_size", `This URL accepts exactly ${c.size} bytes; the request says ${lengthHeader.trim().slice(0, 20)}.`);
-    }
+    const c = await checkUpload(request, deps);
+    if (c instanceof Response) return c;
     if (uploadsInFlight.has(c.key)) return json(409, "upload_in_progress", "This upload URL is already receiving a file.");
     const held = [...uploadsInFlight.values()].reduce((a, b) => a + b, 0);
     if (held + c.size > MAX_BYTES_IN_FLIGHT) {
@@ -174,7 +191,7 @@ export async function handleFileRequest(request: Request, deps: FileRouteDeps): 
   }
 
   if (request.method !== "GET" && request.method !== "HEAD") return json(405, "method_not_allowed", "Download with GET.");
-  const checked = await verifyToken(deps.urlSecret, token, "get", nowSeconds);
+  const checked = await verifyToken(deps.urlSecret, token, "get", clock(deps));
   if (!checked.ok) {
     const [status, message] = REFUSALS[checked.problem];
     return json(status, "refused", message);
