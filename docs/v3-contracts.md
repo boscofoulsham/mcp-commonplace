@@ -67,4 +67,14 @@ out:      { save_id, commit, results: [{ text, action, path, id, reason, existin
 action:   added | merged | superseded | already_known | dropped | needs_decision
 ```
 
+**What the server may decide by itself** (changed by the lead on 26 December 2026, after review: word overlap cannot tell "same thing, new value" from "another true fact", and six earlier rounds on this repo failed the same way. Do not tune wording rules; the calling agent is a language model and makes this judgement.)
+
+- It closes a line ONLY when the caller names it in `replaces` (line id or exact text), or when the new fact carries the same explicit `key:` as exactly one current line in the same file. It still refuses `[inferred]` over `[stated]`, and still asks when a keyed pair has different units or one side is negated.
+- It answers `already_known` without asking ONLY when the text is identical after trivial normalisation (case, spacing, final full stop, curly quotes). Symbols and small words count. `merged` needs `replaces` too.
+- Everything that looks similar is `needs_decision`, with the candidate lines (id, path:line, text, date) and the exact values to send next. The similarity code only finds candidates. Unambiguous facts in the same call are saved, not held back.
+- `replaces: "none"` always saves the fact, and records that the pair was judged separate, so no later save or nightly tidy asks about it again.
+- The nightly tidy folds only identical lines and lists everything else.
+- An identical second call changes nothing: stored text is checked before anything else.
+- Property to test: no line is ever closed unless it was named by id, by text or by key.
+
 `memory_undo { save_id }` reverses one automatic change with a new commit, unless a later edit touched the same lines, in which case it says which. The nightly tidy uses the same write path and the same undo.
