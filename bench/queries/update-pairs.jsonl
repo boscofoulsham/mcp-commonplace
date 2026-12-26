@@ -311,3 +311,39 @@
 {"id":"new-up-10","kind":"name","older":"The archive is stored on Coldstore.","newer":"The archive was moved to Vaultly.","update":true}
 {"id":"new-up-11","kind":"number","older":"Ivo earns 31,000 pounds.","newer":"Ivo earns 34,000 pounds.","update":true}
 {"id":"new-up-12","kind":"number","older":"Fee: 40 pounds.","newer":"Fee: 55 pounds.","update":true}
+{"id":"raw-no-01","kind":"small words","older":"The pillow costs 29 pounds.","newer":"The pillow costs 12 pounds to make.","update":false}
+{"id":"raw-no-02","kind":"small words","older":"The van costs 9,000 pounds.","newer":"The van costs 40 pounds to run.","update":false}
+{"id":"raw-no-03","kind":"small words","older":"The rent is 900 pounds.","newer":"The rent goes up by 50 pounds.","update":false}
+{"id":"raw-no-04","kind":"small words","older":"The machine takes 20 minutes to set up.","newer":"The machine takes 5 minutes to use.","update":false}
+{"id":"raw-no-05","kind":"small words","older":"The bus to work takes 20 minutes.","newer":"The bus from work takes 35 minutes.","update":false}
+{"id":"raw-no-06","kind":"small words","older":"The walk to the station takes 10 minutes.","newer":"The walk from the station takes 15 minutes.","update":false}
+{"id":"raw-no-07","kind":"small words","older":"The stall costs 60 pounds.","newer":"The stall costs 25 pounds to set up.","update":false}
+{"id":"raw-no-08","kind":"small words","older":"The price is 29 pounds.","newer":"The price will drop by 4 pounds.","update":false}
+{"id":"raw-no-09","kind":"small words","older":"The office is open before 9am.","newer":"The office is open after 6pm.","update":false}
+{"id":"raw-no-10","kind":"small words","older":"Refunds take 5 days.","newer":"Refunds can take up to 14 days.","update":false}
+{"id":"raw-no-11","kind":"small words","older":"The pillow is 60 cm long.","newer":"The pillow is 40 cm.","update":false}
+{"id":"raw-no-12","kind":"small words","older":"The website costs 40 pounds to keep up.","newer":"The website costs 3,000 pounds.","update":false}
+{"id":"raw-no-13","kind":"small words","older":"The machine takes 4 hours to set up.","newer":"The machine takes 2 hours.","update":false}
+{"id":"raw-no-14","kind":"small words","older":"Dana is in at 9am.","newer":"Dana is out at 5pm.","update":false}
+{"id":"raw-no-15","kind":"small words","older":"The shop is open from 9am.","newer":"The shop is open until 5pm.","update":false}
+{"id":"raw-no-16","kind":"small words","older":"The shop opens at 9am.","newer":"The shop is open until 5pm.","update":false}
+{"id":"raw-no-17","kind":"small words","older":"The heating is on at 6am.","newer":"The heating is off at 9pm.","update":false}
+{"id":"raw-no-18","kind":"small words","older":"The alarm goes on at 10pm.","newer":"The alarm goes off at 6am.","update":false}
+{"id":"raw-no-19","kind":"small words","older":"The gym costs 30 pounds with a card.","newer":"The gym costs 40 pounds without a card.","update":false}
+{"id":"raw-no-20","kind":"small words","older":"Delivery is 3 days before a holiday.","newer":"Delivery is 5 days after a holiday.","update":false}
+{"id":"raw-no-21","kind":"small words","older":"Dana works 3 days.","newer":"Dana gets 25 days.","update":false}
+{"id":"raw-no-22","kind":"small words","older":"The team has 5 people.","newer":"The team needs 8 people.","update":false}
+{"id":"raw-no-23","kind":"small words","older":"The team is 5 people.","newer":"The team will be 8 people.","update":false}
+{"id":"raw-no-24","kind":"small words","older":"The flat is 10 minutes away.","newer":"The flat is 80 pounds.","update":false}
+{"id":"raw-no-25","kind":"small words","older":"The budget is 40,000 pounds.","newer":"The budget goes over by 5,000 pounds.","update":false}
+{"id":"raw-no-26","kind":"small words","older":"Snoozly has 12 staff.","newer":"Snoozly needs 15 staff.","update":false}
+{"id":"raw-no-27","kind":"small words","older":"The room holds 40 people.","newer":"The room needs 10 people.","update":false}
+{"id":"raw-no-28","kind":"small words","older":"Rina earns 40,000 pounds.","newer":"Rina pays 900 pounds.","update":false}
+{"id":"raw-no-29","kind":"small words","older":"The house costs 300,000 pounds.","newer":"The house needs 20,000 pounds.","update":false}
+{"id":"raw-no-30","kind":"small words","older":"The course costs 200 pounds.","newer":"The course costs 50 pounds if you are a member.","update":false}
+{"id":"raw-no-31","kind":"small words","older":"Rina is 40.","newer":"Rina has 3.","update":false}
+{"id":"raw-no-32","kind":"small words","older":"The bin goes out at 7am.","newer":"The bin comes in at 6pm.","update":false}
+{"id":"raw-no-33","kind":"small words","older":"The app costs 5 pounds.","newer":"The app costs 3 pounds to run.","update":false}
+{"id":"raw-no-34","kind":"small words","older":"The van takes 6 people.","newer":"The van takes 2 people to move.","update":false}
+{"id":"raw-no-35","kind":"small words","older":"The sofa is 900 pounds.","newer":"The sofa is 120 pounds to move.","update":false}
+{"id":"raw-no-36","kind":"small words","older":"The pillow weighs 900 grams.","newer":"The pillow weighs 1200 grams when it is wet.","update":false}
