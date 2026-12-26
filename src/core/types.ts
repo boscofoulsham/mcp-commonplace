@@ -71,8 +71,11 @@ export interface Snapshot {
 }
 
 export interface MemoryStore {
-  /** Whole tree in one call (GitHub: one GraphQL request). Includes evals/ files only if includeEvals. */
-  snapshot(opts?: { includeEvals?: boolean }): Promise<Snapshot>;
+  /**
+   * Whole tree in one call (GitHub: one GraphQL request). Includes evals/ files only if includeEvals. With fresh, a
+   * store that caches snapshots reads again; for multi-file writes, whose expectedHead must be the current one.
+   */
+  snapshot(opts?: { includeEvals?: boolean; fresh?: boolean }): Promise<Snapshot>;
   /** Returns null if the file does not exist. */
   get(path: string): Promise<StoredFile | null>;
   /**
@@ -219,8 +222,8 @@ export interface BlobStore {
    */
   put(key: string, bytes: Uint8Array, opts: { contentType: string; sha256: string; metadata?: Record<string, string> }): Promise<BlobInfo>;
   get(key: string): Promise<{ info: BlobInfo; body: ReadableStream<Uint8Array> } | null>;
-  /** Deleting a missing key is not an error. */
-  delete(key: string): Promise<void>;
+  /** Deletes one key or several. Deleting a missing key is not an error. */
+  delete(keys: string | string[]): Promise<void>;
   /** One page of keys, oldest first not guaranteed; for memory_clean_up_files. */
   list(cursor?: string): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; cursor?: string }>;
 }

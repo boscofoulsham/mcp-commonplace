@@ -1,7 +1,7 @@
 // MemoryStore.commitMany (several changes in one commit, only on the expected head) for the in-memory,
 // filesystem and GitHub stores. The GitHub store uses one createCommitOnBranch mutation. Synthetic values only.
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -80,6 +80,17 @@ describe("FsStore.commitMany", () => {
     expect(await readFile(join(root, "docs/a/index.md"), "utf8")).toBe("v2");
     expect((await caught(s.commitMany([{ path: "../escape.md", content: "x" }], (await s.snapshot()).head, info, "x"))).code).toBe("INVALID_PATH");
     expect((await caught(s.commitMany([{ path: "profile.md", content: "x" }], (await s.snapshot()).head, info, "x"))).code).toBe("INVALID_PATH");
+  });
+
+  it("puts every file back when a write fails part-way", async () => {
+    const s = new FsStore({ root });
+    await s.commitMany([{ path: "docs/a/index.md", content: "v1" }, { path: "docs/a/part-002.md", content: "old" }], (await s.snapshot()).head, info, "docs/a");
+    // A folder where a part should go makes the last write fail, whatever user runs the test.
+    await mkdir(join(root, "docs/a/part-003.md"), { recursive: true });
+    const changes = [{ path: "docs/a/part-001.md", content: "new" }, { path: "docs/a/index.md", content: "v2" }, { path: "docs/a/part-002.md", content: null }, { path: "docs/a/part-003.md", content: "new" }];
+    const err = await s.commitMany(changes, (await s.snapshot()).head, info, "docs/a").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((await s.snapshot()).files.map((f) => [f.path, f.content])).toEqual([["docs/a/index.md", "v1"], ["docs/a/part-002.md", "old"]]);
   });
 
   it.skipIf(!gitAvailable())("makes one git commit for all the changes", async () => {

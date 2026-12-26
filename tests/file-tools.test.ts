@@ -514,3 +514,107 @@ describe("signing key", () => {
     expect(JSON.stringify(req)).not.toContain(TEST_URL_SECRET);
   });
 });
+
+describe("clean-up never touches bytes it cannot account for", () => {
+  const old = new Date(NOW_MS - 5 * 3600 * 1000);
+  const hex = "0123456789abcdef".repeat(2);
+
+  it("leaves other objects in a shared bucket alone", async () => {
+    const env = await setup();
+    await store(env, pdfBytes(), PDF, "deck.pdf");
+    env.files.blobs.seed("backups/site.zip", pdfBytes("x"), PDF, old);
+    env.files.blobs.seed("notes.deleted", pdfBytes("x"), PDF, old);
+    env.files.blobs.seed(`files/lost/${hex}`, pdfBytes("x"), PDF, old);
+    const out = await call(env.ctx, "memory_clean_up_files", { dry_run: false });
+    expect(out.data.orphans).toEqual([`files/lost/${hex}`]);
+    expect(env.files.blobs.has("backups/site.zip")).toBe(true);
+    expect(env.files.blobs.has("notes.deleted")).toBe(true);
+  });
+
+  it("keeps the bytes of a file whose metadata can no longer be parsed", async () => {
+    const env = await setup();
+    env.files.blobs.now = () => old;
+    const kept = await store(env, pdfBytes(), PDF, "deck.pdf");
+    const other = await store(env, pdfBytes("other"), PDF, "other.pdf");
+    expect(other.data.path).toBe("files/other.md");
+    const meta = (await env.store.get("files/deck.md"))!;
+    await env.store.put("files/deck.md", meta.content.replace("---\n", "---\nbroken: [\n"), String(kept.data.version), { tool: "test", actor: env.ctx.actor });
+    env.clock.advance(5 * 3600 * 1000);
+    const out = await call(env.ctx, "memory_clean_up_files", { dry_run: false });
+    expect(out.data.orphans).toEqual([]);
+  });
+
+  it("refuses to remove anything when the memory names no stored file at all", async () => {
+    const env = await setup();
+    env.files.blobs.seed(`files/deck/${hex}`, pdfBytes("x"), PDF, old);
+    expect((await call(env.ctx, "memory_clean_up_files", {})).data.orphans).toHaveLength(1);
+    expect((await refusal(env.ctx, "memory_clean_up_files", { dry_run: false })).code).toBe("FORBIDDEN");
+    expect(env.files.blobs.has(`files/deck/${hex}`)).toBe(true);
+  });
+
+  it("carries on from its cursor, so keys past the first 5,000 are reached", async () => {
+    const env = await setup();
+    await store(env, pdfBytes(), PDF, "deck.pdf");
+    for (let i = 0; i < 5200; i++) env.files.blobs.seed(`files/a/${i.toString(16).padStart(32, "0")}`, new Uint8Array(1), PDF, new Date(NOW_MS));
+    env.files.blobs.seed(`files/z/${hex}`, new Uint8Array(1), PDF, old);
+    const first = await call(env.ctx, "memory_clean_up_files", {});
+    expect(first.data).toMatchObject({ more: true, orphans: [] });
+    expect(first.text).toContain(String(first.data.cursor));
+    const second = await call(env.ctx, "memory_clean_up_files", { cursor: first.data.cursor });
+    expect(second.data).toMatchObject({ more: false, orphans: [`files/z/${hex}`] });
+  });
+});
+
+describe("clients without a shell, and names from one", () => {
+  it("gives a plain download link and pages through all the extracted text", async () => {
+    const env = await setup();
+    const text = Array.from({ length: 1500 }, (_, i) => `Line ${i} of the board deck.`).join("\n");
+    await store(env, pdfBytes(), PDF, "deck.pdf", { extracted_text: text });
+    let read = "";
+    let offset: number | undefined = 0;
+    while (offset !== undefined) {
+      const page: { text: string; data: Record<string, unknown> } = await call(env.ctx, "memory_get_file", { slug: "deck", offset });
+      expect(page.text).toContain(`open this link in a browser: ${String(page.data.download_url)}`);
+      read += page.data.extracted_text as string;
+      offset = page.data.next_offset as number | undefined;
+      if (offset !== undefined) expect(page.text).toContain(`offset ${offset}`);
+    }
+    expect(read).toBe(text);
+  });
+
+  it("keeps only the last part of a file name that is a path", async () => {
+    const env = await setup();
+    const out = await store(env, pdfBytes(), PDF, "../../home/alex/deck.pdf");
+    expect(out.data).toMatchObject({ filename: "deck.pdf", path: "files/deck.md" });
+    expect((await store(env, pdfBytes("b"), PDF, "C:\\Users\\alex\\plan.pdf")).data.filename).toBe("plan.pdf");
+  });
+});
+
+describe("memory held by uploads", () => {
+  it("answers 503 with Retry-After when uploads already in progress would fill the isolate, then accepts again", async () => {
+    const env = await setup();
+    const size = 25 * 1024 * 1024;
+    const urls: string[] = [];
+    for (const name of ["a.pdf", "b.pdf", "c.pdf"]) {
+      const req = await call(env.ctx, "memory_request_upload", { filename: name, mime_type: PDF, size, sha256: "0".repeat(64) });
+      urls.push(String(req.data.upload_url));
+    }
+    const finish: Array<() => void> = [];
+    const send = (url: string): Promise<Response> => {
+      const body = new ReadableStream<Uint8Array>({ start: (c) => void finish.push(() => c.close()) });
+      const init = { method: "PUT", body, duplex: "half", headers: { "Content-Type": PDF } } as RequestInit;
+      return handleFileRequest(new Request(url, init), routeDeps(env.files, { now: env.clock.get }));
+    };
+    const slow = [send(urls[0]!), send(urls[1]!)];
+    await new Promise((r) => setTimeout(r, 20));
+    const refused = await send(urls[2]!);
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("retry-after")).toBeTruthy();
+    finish.forEach((f) => f());
+    for (const r of await Promise.all(slow)) expect(r.status).toBe(413);
+    const last = send(urls[2]!);
+    await new Promise((r) => setTimeout(r, 20));
+    finish.at(-1)!();
+    expect((await last).status).toBe(413);
+  });
+});

@@ -134,7 +134,7 @@ Client registration at `/oauth/register` is open, as MCP clients require, and ea
 
 ## 13. Optional: file storage (R2)
 
-Saved documents (`memory_save_document`) need nothing extra: they live in the memory repo. Storing the actual bytes of PDFs, images and Office files needs an R2 bucket and a signing key. Without both, the four file tools answer `NOT_CONFIGURED` and everything else works as before. R2 has its own free allowance and prices; check Cloudflare's R2 pricing page before you rely on it.
+Saved documents (`memory_save_document`) need nothing extra: they live in the memory repo. Storing the actual bytes of PDFs, images and Office files needs an R2 bucket and a signing key. Without both, the five file tools answer `NOT_CONFIGURED` and everything else works as before. R2 has its own free allowance and prices; check Cloudflare's R2 pricing page before you rely on it.
 
 1. Create a private bucket (any name; this one matches the template):
 
@@ -142,7 +142,7 @@ Saved documents (`memory_save_document`) need nothing extra: they live in the me
    npx wrangler r2 bucket create mcp-commonplace-files
    ```
 
-   Leave public access off: do not turn on the `r2.dev` URL or attach a custom domain to the bucket. The Worker is the only way in.
+   Use a bucket of its own for each deployment. Leave public access off: do not turn on the `r2.dev` URL or attach a custom domain to the bucket. The Worker is the only way in.
 
 2. In `wrangler.local.toml`, uncomment the `[[r2_buckets]]` block at the end. The binding must be named `FILES`; `bucket_name` is the name from step 1.
 
@@ -157,6 +157,8 @@ Saved documents (`memory_save_document`) need nothing extra: they live in the me
 4. Deploy: `npx wrangler deploy -c wrangler.local.toml`.
 
 5. Check it: ask an agent to store a small PDF ("store this file in commonplace"). It calls `memory_request_upload`, runs the `curl` PUT it is given, then `memory_complete_upload`; `memory_list` then shows the file with type `file`. `curl -i -X PUT https://<worker>/files/upload/x` should answer `404` with `"error":"refused"` and "not a valid file URL" (storage is on and the URL is malformed). `"error":"not_found"` with "File storage is not set up" means the binding or the secret is missing.
+
+To check the code first without a Cloudflare account, run `node scripts/files-check/run.ts`: it starts the real Worker in local workerd with Cloudflare's R2 simulation and exercises uploads, downloads, refusals, deletion, clean-up and documents, with storage on and off. It does not reach Cloudflare's hosted R2 or GitHub; step 5 is what proves those.
 
 Rotating `FILE_URL_SECRET` invalidates every upload and download URL already handed out (they last 15 and 10 minutes); stored files are not affected. Removing someone from `ALLOWED_GITHUB_IDS` also stops their URLs working at once.
 

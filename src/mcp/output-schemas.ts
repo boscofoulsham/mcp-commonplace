@@ -199,6 +199,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     ...documentMeta,
     replaced: z.boolean(),
     unchanged: z.boolean(),
+    appended: z.literal(true).optional(),
     previous_captured_at: z.string().optional(),
     cleanup_failed: z.array(z.string()).optional(),
   }),
@@ -242,6 +243,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     privacy_note: z.string(),
     extracted_text: z.string(),
     extracted_text_truncated: z.boolean(),
+    next_offset: count.optional(),
   }),
   memory_delete_file: z.looseObject({
     path: z.string(),
@@ -255,6 +257,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     orphan_bytes: count,
     markers: count,
     more: z.boolean(),
+    cursor: z.string().optional(),
   }),
   log_handback: z.looseObject(evalLogResult),
   log_outcome: z.looseObject({ ...evalLogResult, handback_id: z.string() }),

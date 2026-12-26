@@ -85,8 +85,9 @@ const SAMPLE_CALLS: Record<string, SampleInput[]> = {
     (s) => ({ upload_id: String(s.last.get("memory_request_upload")!.upload_id), description: "A test scan" }),
   ],
   memory_get_file: [() => ({ path: "files/scan.md" })],
+  // Reports only: removing anything needs a stored file, and the sample above has just been deleted.
+  memory_clean_up_files: [() => ({})],
   memory_delete_file: [async (s) => ({ path: "files/scan.md", version: await versionOf(s, "files/scan.md") })],
-  memory_clean_up_files: [() => ({}), () => ({ dry_run: false })],
 };
 
 describe("output schema coverage", () => {

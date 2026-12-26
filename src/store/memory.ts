@@ -32,7 +32,7 @@ export class InMemoryStore implements MemoryStore {
     }
   }
 
-  async snapshot(opts: { includeEvals?: boolean } = {}): Promise<Snapshot> {
+  async snapshot(opts: { includeEvals?: boolean; fresh?: boolean } = {}): Promise<Snapshot> {
     const files = [...this.files.values()]
       .filter((f) => opts.includeEvals || !f.path.startsWith("evals/"))
       .sort((a, b) => a.path.localeCompare(b.path));

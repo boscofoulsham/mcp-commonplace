@@ -150,8 +150,8 @@ function fakeBucket(opts: { failPut?: Error } = {}): R2Like & { objects: Map<str
       objects.set(key, { bytes: value, type: options.httpMetadata.contentType, sha: actual, ...(options.customMetadata ? { custom: options.customMetadata } : {}) });
       return toObj(key);
     },
-    async delete(key) {
-      objects.delete(key);
+    async delete(keys) {
+      for (const key of [keys].flat()) objects.delete(key);
     },
     async list(options) {
       const keys = [...objects.keys()].sort();

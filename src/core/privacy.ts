@@ -8,6 +8,11 @@ import { MemoryError, type PrivacyCategory, type PrivacyContext, type PrivacyFin
 import * as R from "./privacy-rules.ts";
 
 const MAX_FINDINGS = 200;
+/**
+ * Flagged spans on one line after which its secret scan stops: the text is refused by then, and checking every
+ * candidate against every earlier span would make a long hostile line quadratic.
+ */
+const MAX_SPANS = 1000;
 
 type Span = readonly [number, number];
 
@@ -190,6 +195,7 @@ function scanSecrets(line: string, prev: string, lineNo: number, out: Collector)
 
   for (const rule of R.TOKEN_RULES) {
     for (const m of matchesOf(rule.re, line)) {
+      if (covered.length > MAX_SPANS) return;
       if (overlaps(covered, m.index, m.index + m[0].length)) continue;
       if (rule.valid && !rule.valid(m[0])) continue;
       out.add("secret", rule.rule, lineNo, redact(m[0]));
@@ -223,6 +229,7 @@ function scanSecrets(line: string, prev: string, lineNo: number, out: Collector)
   }
 
   for (const m of matchesOf(R.ASSIGNMENT, line)) {
+    if (covered.length > MAX_SPANS) return;
     const key = m[1] ?? "";
     const sep = m[2] ?? "";
     let value = m[3] ?? "";
@@ -326,6 +333,7 @@ function scanFinancial(line: string, prev: string, lineNo: number, inPeople: boo
   }
 
   for (const m of matchesOf(R.CARD_CANDIDATE, line)) {
+    if (covered.length > MAX_SPANS) break;
     const raw = m[0];
     if (overlaps(covered, m.index, m.index + raw.length)) continue;
     if (!groupingOk(raw)) continue;
@@ -544,9 +552,67 @@ const HINTS: Record<PrivacyCategory, string> = {
   injection: "remove invisible control characters, script tags, role tags and instruction-override phrases",
 };
 
+/** Characters of each line looked at around a line break. */
+const WRAP_WINDOW = 160;
+
+/** The end of a line, starting at a word boundary, or "" when its last word is longer than the window. */
+function lineTail(line: string): string {
+  const t = line.trimEnd();
+  if (t.length <= WRAP_WINDOW) return t;
+  const cut = t.slice(-WRAP_WINDOW);
+  const at = cut.search(/\s/);
+  return at < 0 ? "" : cut.slice(at + 1);
+}
+
+function lineHead(line: string): string {
+  const t = line.trimStart();
+  if (t.length <= WRAP_WINDOW) return t;
+  const cut = t.slice(0, WRAP_WINDOW);
+  const at = cut.search(/\s\S*$/);
+  return at < 0 ? "" : cut.slice(0, at);
+}
+
+/**
+ * Finds what the line-by-line scan cannot see because a line break falls inside it: text extracted from a PDF is
+ * wrapped at the page width. Each pair of neighbouring lines is joined and checked for known token formats, card
+ * numbers, bank details and override phrases; a value cut over three lines or more is not found. Two lines of
+ * digits only are left alone, because tables of numbers would match by chance. For documents, whose lines are
+ * not one fact each. Only meaningful for text scanPrivacy has already passed.
+ */
+export function scanWraps(text: string): PrivacyFinding[] {
+  const lines = text.split("\n");
+  const out = new Collector();
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const a = lineTail(lines[i] ?? "");
+    const b = lineHead(lines[i + 1] ?? "");
+    if (!a || !b) continue;
+    const spaced = `${a} ${b}`;
+    for (const r of R.INJECTION_RULES) if (r.re.test(spaced)) out.add("injection", r.rule, i + 1, `[${r.label}]`);
+
+    const word = `${/\S+$/.exec(a)?.[0] ?? ""}${/^\S+/.exec(b)?.[0] ?? ""}`;
+    for (const rule of R.TOKEN_RULES) {
+      for (const m of matchesOf(rule.re, word)) {
+        if (!rule.valid || rule.valid(m[0])) out.add("secret", rule.rule, i + 1, redact(m[0]));
+      }
+    }
+
+    if (!/\d/.test(a) || !/\d/.test(b) || !/[^\d\s.,-]/.test(a + b)) continue;
+    const money = new Collector();
+    scanFinancial(spaced, "", i + 1, false, money);
+    // A card or IBAN cut inside a group has no space at the break.
+    if (/\d$/.test(a) && /^\d/.test(b)) scanFinancial(a + b, "", i + 1, false, money);
+    for (const f of money.findings) if (f.category === "payment_card" || f.category === "bank_details") out.add(f.category, f.rule, f.line, f.excerpt);
+  }
+  return out.findings;
+}
+
 /** Throws PRIVACY_REFUSED if the text contains private or unsafe data. Never echoes the values. */
 export function assertNoPrivateData(text: string, ctx: PrivacyContext): void {
-  const findings = scanPrivacy(text, ctx);
+  refuseFindings(scanPrivacy(text, ctx));
+}
+
+/** Throws PRIVACY_REFUSED for any findings, naming categories and lines but never the values. */
+export function refuseFindings(findings: PrivacyFinding[]): void {
   if (findings.length === 0) return;
   const byCategory = new Map<PrivacyCategory, number[]>();
   for (const f of findings) {

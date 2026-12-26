@@ -8,19 +8,19 @@ import {
   documentBody,
   listDocuments,
   MAX_DESCRIPTION_CHARS,
+  assertDocumentPrivacy,
   assertDocumentSize,
   MAX_DOCUMENT_BYTES,
   MAX_TITLE_CHARS,
   normaliseDocumentText,
   oneLine,
-  privacyView,
   readDocumentMeta,
   SOURCE_TYPES,
   type BuiltDocument,
   type DocumentMeta,
 } from "./documents.ts";
 import { checkProject, documentDir, documentFile, isSlug, MAX_DOCUMENT_PARTS, parseDocumentPath, slugify } from "./paths.ts";
-import { assertNoPrivateData, assertNoPrivateFields } from "./privacy.ts";
+import { assertNoPrivateFields } from "./privacy.ts";
 import { commitInfo, defineTool, errorCode, notifyWrite } from "./tool-kit.ts";
 import { DATA_NOTICE, MemoryError, type Snapshot, type StoredFile, type ToolContext, type ToolOutput } from "./types.ts";
 
@@ -55,7 +55,16 @@ const SaveInput = z.object({
     .string()
     .min(1)
     .max(MAX_DOCUMENT_BYTES)
-    .describe(`The full plain text or Markdown, up to ${MAX_DOCUMENT_BYTES} bytes. You do the extraction: export the Doc as text, run pdftotext, and so on.`),
+    .describe(`The full plain text or Markdown, up to ${MAX_DOCUMENT_BYTES} bytes. You do the extraction: export the Doc as text, run pdftotext, and so on. Too long to write in one call: see append_to_version.`),
+  append_to_version: z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      "For a text too long to write in one call. Save the first piece without this; then send each next piece as text, with the same source_url and the version the last call returned. " +
+        "The piece is added to the end, on a new line, so cut the text at line breaks.",
+    ),
   slug: z.string().max(64).optional().describe("Optional folder name; by default it comes from the title."),
   project: projectField,
 });
@@ -173,9 +182,11 @@ export const memorySaveDocument = defineTool({
     "Save a long text document (a Google Doc export, text extracted from a PDF, a call transcript, a web page) so any agent on any account can read it later. " +
     "You extract the text; the server stores it as Markdown under docs/<slug>/ (or projects/<project>/docs/<slug>/), splits text over 64 KB into numbered parts, and makes it searchable with memory_search. " +
     "Saving again with the same source_url replaces the earlier snapshot (Git keeps the old one); identical text is left as it is. " +
+    "If the text is too long for you to write in one call, save it in pieces with append_to_version; no shell or upload is needed. " +
     "Use this instead of a link that other accounts cannot open. Live Google Docs are not synced: save a fresh snapshot when you have changed or re-read one. " +
     "The privacy filter checks every line, as for memory files. A save is one commit; if the memory changes during it, the server retries. " +
-    `Errors: PRIVACY_REFUSED, INVALID_FORMAT, TOO_LARGE (over ${MAX_DOCUMENT_BYTES} bytes), ALREADY_EXISTS (slug taken by another source), VERSION_CONFLICT (a save ran at the same time; retry).`,
+    `Errors: PRIVACY_REFUSED, INVALID_FORMAT, TOO_LARGE (over ${MAX_DOCUMENT_BYTES} bytes), ALREADY_EXISTS (slug taken by another source), ` +
+    "NOT_FOUND (append_to_version with nothing saved from that source_url), VERSION_CONFLICT (a save ran at the same time: retry; or append_to_version is not the current version: details.current).",
   schema: SaveInput,
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   run: async (ctx, input) => {
@@ -193,15 +204,16 @@ export const memorySaveDocument = defineTool({
     // title, description and source_url. It does not read the frontmatter the server adds (sha256, snapshot),
     // whose hex digits can look like a card number to the Luhn check.
     const where = documentFile(documentDir(input.slug ?? slugify(title), project), 0);
-    assertNoPrivateData(privacyView(text), { path: where });
+    assertDocumentPrivacy(text, { path: where });
     assertNoPrivateFields({ title, description, source_url: sourceUrl, slug: input.slug, project }, { path: where });
-    const req: SaveRequest = { title, description, sourceUrl, sourceType: input.source_type, project, ...(input.slug ? { slug: input.slug } : {}), text };
+    const req: SaveRequest = { title, description, sourceUrl, sourceType: input.source_type, project, ...(input.slug ? { slug: input.slug } : {}), text, ...(input.append_to_version ? { appendTo: input.append_to_version } : {}) };
     // A multi-file commit fails if anything else was written since the snapshot was read; read again and retry.
     for (let attempt = 1; ; attempt++) {
       try {
         return await saveOnce(ctx, req);
       } catch (err) {
-        if (attempt < SAVE_ATTEMPTS && errorCode(err) === "VERSION_CONFLICT") continue;
+        const stalePiece = err instanceof MemoryError && err.details?.current !== undefined; // The caller must decide.
+        if (attempt < SAVE_ATTEMPTS && errorCode(err) === "VERSION_CONFLICT" && !stalePiece) continue;
         throw err;
       }
     }
@@ -219,6 +231,59 @@ interface SaveRequest {
   project: string | undefined;
   slug?: string;
   text: string;
+  /** Add `text` to the end of the stored document, if this is still its version. */
+  appendTo?: string;
+  /** SHA-256 of the whole text the last attempt tried to store: an append whose commit landed but whose answer was lost. */
+  attempted?: string;
+}
+
+/** The whole text of a stored document. */
+function storedText(meta: DocumentMeta, files: StoredFile[]): string {
+  if (meta.parts === 0) return documentBody(files.find((f) => f.path === meta.path)!).text;
+  const parts = partsIn(files, meta.dir);
+  if (!isWhole(meta, parts)) {
+    throw new MemoryError("VERSION_CONFLICT", `${meta.dir} is only partly saved, so nothing can be added to it.`, {
+      hint: "Save the whole document again from its first piece, without append_to_version.",
+      details: { path: meta.path },
+    });
+  }
+  let text = "";
+  for (let n = 1; n <= meta.parts; n++) {
+    const body = documentBody(parts.get(n)!);
+    text += body.text + (n < meta.parts && !body.continues ? "\n" : "");
+  }
+  return text;
+}
+
+/** The text an append stores: the existing document, a line break if it does not end with one, then the new piece. */
+function appendedText(req: SaveRequest, existing: DocumentMeta | undefined, files: StoredFile[]): string {
+  if (!existing) {
+    throw new MemoryError("NOT_FOUND", "There is no saved document from this source_url to add to.", {
+      hint: "Save the first piece without append_to_version, with the same source_url and project.",
+    });
+  }
+  if (existing.version !== req.appendTo) {
+    throw new MemoryError("VERSION_CONFLICT", `${existing.path} is not at that version.`, {
+      hint: "An earlier call may already have added this piece. Read the end of the document with memory_read_document; if the piece is there go on to the next, otherwise send it again, with the current version.",
+      details: { path: existing.path, current: existing.version },
+    });
+  }
+  const before = storedText(existing, files);
+  const joined = before === "" || before.endsWith("\n") ? before + req.text : `${before}\n${req.text}`;
+  assertDocumentSize(joined);
+  // Both sides passed the filter on their own; what is new is the line break where they meet.
+  const last = before.trimEnd().slice(before.trimEnd().lastIndexOf("\n") + 1);
+  const first = req.text.split("\n", 1)[0] ?? "";
+  try {
+    assertDocumentPrivacy(`${last}\n${first}`, { path: existing.path });
+  } catch (err) {
+    if (!(err instanceof MemoryError)) throw err;
+    throw new MemoryError(err.code, `Where this piece joins the saved text (line 1 is the last saved line, line 2 your first): ${err.message}`, {
+      ...(err.hint ? { hint: err.hint } : {}),
+      ...(err.details ? { details: err.details } : {}),
+    });
+  }
+  return joined;
 }
 
 /** The slug a save writes to: the existing one for this source, the one asked for, or a fresh one from the title. */
@@ -315,16 +380,20 @@ function indexBudget(ctx: ToolContext): (path: string, saved: StoredFile | null)
 }
 
 async function saveOnce(ctx: ToolContext, req: SaveRequest): Promise<ToolOutput> {
-  const snap = await ctx.store.snapshot();
+  // Fresh: a snapshot cached from before another agent's save would make this one conflict, or call a deleted document unchanged.
+  const snap = await ctx.store.snapshot({ fresh: true });
   const docs = listDocuments(snap.files).filter((m) => (m.project ?? undefined) === req.project);
   const existing = docs.find((m) => m.sourceUrl === req.sourceUrl);
+  const landed = req.appendTo !== undefined && req.attempted !== undefined && existing?.sha256 === req.attempted;
+  const text = req.appendTo === undefined ? req.text : landed ? storedText(existing!, snap.files) : appendedText(req, existing, snap.files);
   const slug = resolveSlug(snap, req, existing, docs);
   const dir = documentDir(slug, req.project);
   const built = await buildDocument(
     dir,
     { slug, title: req.title, description: req.description, sourceUrl: req.sourceUrl, sourceType: req.sourceType, capturedAt: ctx.now().toISOString(), savedBy: ctx.actor.client },
-    req.text,
+    text,
   );
+  req.attempted = built.sha256;
   const oldParts = partsIn(snap.files, dir);
 
   // Unchanged only if the stored copy is whole: every part from the index's snapshot and no leftovers. Otherwise
@@ -347,8 +416,10 @@ async function saveOnce(ctx: ToolContext, req: SaveRequest): Promise<ToolOutput>
   const { index, cleanupFailed } = await writeDocument(ctx, snap, built, leftover, dir);
   const meta = readDocumentMeta(index)!;
   const where = built.parts.length > 0 ? `${built.parts.length} parts` : "one file";
+  const appended = req.appendTo !== undefined;
   const lines = [
-    `${existing ? "Replaced" : "Saved"} ${index.path} (version ${index.version}): "${req.title}", ${built.bytes} bytes in ${where}.`,
+    `${appended ? "Added to the end of" : existing ? "Replaced" : "Saved"} ${index.path} (version ${index.version}): "${req.title}", ${built.bytes} bytes in ${where}.`,
+    ...(appended ? ["If there is more to add, pass that version as append_to_version."] : []),
     ...(existing ? [`The earlier snapshot (captured ${existing.capturedAt}) stays in Git history.`] : []),
     ...(cleanupFailed.length > 0 ? [`Could not remove ${cleanupFailed.length} old part file(s); search ignores them, and the next save of this document removes them.`] : []),
   ];
@@ -357,6 +428,7 @@ async function saveOnce(ctx: ToolContext, req: SaveRequest): Promise<ToolOutput>
     data: {
       ...metaData(meta),
       replaced: Boolean(existing),
+      ...(appended ? { appended: true } : {}),
       unchanged: false,
       ...(existing ? { previous_captured_at: existing.capturedAt } : {}),
       ...(cleanupFailed.length > 0 ? { cleanup_failed: cleanupFailed } : {}),
@@ -469,50 +541,64 @@ export const memoryDeleteDocument = defineTool({
   run: async (ctx, input) => {
     const { dir } = resolveDir(input);
     const indexPath = documentFile(dir, 0);
-    const snap = await ctx.store.snapshot();
-    const index = snap.files.find((f) => f.path === indexPath) ?? (await ctx.store.get(indexPath));
-    if (!index) throw missing(dir);
-    if (index.version !== input.version) {
-      throw new MemoryError("VERSION_CONFLICT", `${indexPath} has changed since you read it.`, {
-        hint: "Read the document again and pass its new version.",
-        details: { path: indexPath, current: index.version },
-      });
-    }
     const info = commitInfo("memory_delete_document", ctx);
-    const parts = [...partsIn(snap.files, dir).values()];
-    if (ctx.store.commitMany && snap.head && snap.files.some((f) => f.path === indexPath && f.version === input.version)) {
+    const done = (parts: number): ToolOutput => ({
+      text: `Deleted ${dir} (${parts} part file${parts === 1 ? "" : "s"} and index.md).`,
+      data: { path: indexPath, deleted: true, parts_deleted: parts },
+    });
+    let tried = 0;
+    for (let attempt = 1; ; attempt++) {
+      const snap = await ctx.store.snapshot({ fresh: true });
+      const index = snap.files.find((f) => f.path === indexPath) ?? (await ctx.store.get(indexPath));
+      if (!index) {
+        // Gone after an attempt that reported a conflict: its commit landed and only the answer was lost.
+        if (attempt > 1) return done(tried);
+        throw missing(dir);
+      }
+      if (index.version !== input.version) {
+        throw new MemoryError("VERSION_CONFLICT", `${indexPath} has changed since you read it.`, {
+          hint: "Read the document again and pass its new version.",
+          details: { path: indexPath, current: index.version },
+        });
+      }
+      const parts = [...partsIn(snap.files, dir).values()];
+      tried = parts.length;
+      if (!ctx.store.commitMany || !snap.head) {
+        await deleteOneByOne(ctx, parts, index, dir);
+        return done(parts.length);
+      }
       try {
         await ctx.store.commitMany([...parts, index].map((f) => ({ path: f.path, content: null })), snap.head, info, dir);
       } catch (err) {
-        if (errorCode(err) === "VERSION_CONFLICT") {
-          throw new MemoryError("VERSION_CONFLICT", `${dir} changed while it was being deleted.`, { hint: "Read the document again and retry with its version.", details: { path: indexPath } });
-        }
-        throw err;
+        if (errorCode(err) !== "VERSION_CONFLICT") throw err;
+        // Something else was written meanwhile; the document's own version is checked again above.
+        if (attempt < SAVE_ATTEMPTS) continue;
+        throw new MemoryError("VERSION_CONFLICT", `The memory kept changing while ${dir} was being deleted.`, { hint: "Try again shortly with the same version.", details: { path: indexPath } });
       }
       const notify = indexBudget(ctx);
       for (const f of [index, ...parts]) await notify(f.path, null);
-    } else {
-      // Parts first, index last: an interrupted delete leaves an index whose missing parts are reported, and deleting again finishes it.
-      const notify = indexBudget(ctx);
-      for (const f of parts) {
-        try {
-          await ctx.store.delete(f.path, f.version, info);
-        } catch (err) {
-          if (errorCode(err) !== "NOT_FOUND") throw err;
-        }
-        await notify(f.path, null);
-      }
-      try {
-        await ctx.store.delete(indexPath, input.version, info);
-      } catch (err) {
-        if (errorCode(err) === "NOT_FOUND") throw missing(dir);
-        throw err;
-      }
-      await notifyWrite(ctx, indexPath, null);
+      return done(parts.length);
     }
-    return {
-      text: `Deleted ${dir} (${parts.length} part file${parts.length === 1 ? "" : "s"} and index.md).`,
-      data: { path: indexPath, deleted: true, parts_deleted: parts.length },
-    };
   },
 });
+
+/** One commit per file: parts first, index last, so an interrupted delete is reported as missing parts and deleting again finishes it. */
+async function deleteOneByOne(ctx: ToolContext, parts: StoredFile[], index: StoredFile, dir: string): Promise<void> {
+  const info = commitInfo("memory_delete_document", ctx);
+  const notify = indexBudget(ctx);
+  for (const f of parts) {
+    try {
+      await ctx.store.delete(f.path, f.version, info);
+    } catch (err) {
+      if (errorCode(err) !== "NOT_FOUND") throw err;
+    }
+    await notify(f.path, null);
+  }
+  try {
+    await ctx.store.delete(index.path, index.version, info);
+  } catch (err) {
+    if (errorCode(err) === "NOT_FOUND") throw missing(dir);
+    throw err;
+  }
+  await notifyWrite(ctx, index.path, null);
+}

@@ -77,9 +77,11 @@ export class InMemoryBlobStore implements BlobStore {
     return { info: this.info(key, e), body };
   }
 
-  async delete(key: string): Promise<void> {
-    this.ops.push({ op: "delete", key });
-    this.objects.delete(key);
+  async delete(keys: string | string[]): Promise<void> {
+    for (const key of typeof keys === "string" ? [keys] : keys) {
+      this.ops.push({ op: "delete", key });
+      this.objects.delete(key);
+    }
   }
 
   async list(cursor?: string): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; cursor?: string }> {

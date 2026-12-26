@@ -32,7 +32,7 @@ export class FsStore implements MemoryStore {
     this.gitCommit = opts.gitCommit ?? false;
   }
 
-  async snapshot(opts: { includeEvals?: boolean } = {}): Promise<Snapshot> {
+  async snapshot(opts: { includeEvals?: boolean; fresh?: boolean } = {}): Promise<Snapshot> {
     const files: StoredFile[] = [];
     await this.walk(this.root, "", opts.includeEvals === true, files);
     files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -88,7 +88,10 @@ export class FsStore implements MemoryStore {
     });
   }
 
-  /** Applies every change, then one commit (with gitCommit), if the directory's head is still expectedHead. */
+  /**
+   * Applies every change, then one commit (with gitCommit), if the directory's head is still expectedHead. When a
+   * write fails part-way the files already changed are put back; only a crash can leave the directory mixed.
+   */
   commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
     return this.exclusive(async () => {
       assertDocumentChanges(changes.map((c) => c.path));
@@ -99,14 +102,23 @@ export class FsStore implements MemoryStore {
       // Resolve every path before touching any file, so a bad path stops the whole commit.
       const targets = await Promise.all(changes.map(async (c) => ({ c, abs: await this.resolveSafe(c.path) })));
       const out: StoredFile[] = [];
-      for (const { c, abs } of targets) {
-        if (c.content === null) {
-          await rm(abs, { force: true });
-          continue;
+      const before: Array<{ abs: string; content: string | null }> = [];
+      try {
+        for (const { c, abs } of targets) {
+          before.push({ abs, content: await readIfFile(abs, c.path) });
+          if (c.content === null) {
+            await rm(abs, { force: true });
+            continue;
+          }
+          await this.mkdirSafe(c.path);
+          await atomicWrite(abs, c.content);
+          out.push({ path: c.path, content: c.content, version: await gitBlobSha(c.content) });
         }
-        await this.mkdirSafe(c.path);
-        await atomicWrite(abs, c.content);
-        out.push({ path: c.path, content: c.content, version: await gitBlobSha(c.content) });
+      } catch (err) {
+        for (const { abs, content } of before.reverse()) {
+          await (content === null ? rm(abs, { force: true }) : atomicWrite(abs, content)).catch(() => undefined);
+        }
+        throw err;
       }
       if (this.gitCommit) {
         const paths = changes.map((c) => c.path);

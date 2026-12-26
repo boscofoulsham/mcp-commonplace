@@ -14,8 +14,9 @@
 import YAML from "yaml";
 import { asString, parseFrontmatterAndBody } from "./format.ts";
 import { documentFile, MAX_DOCUMENT_PARTS, parseDocumentPath } from "./paths.ts";
+import { assertNoPrivateData, refuseFindings, scanWraps } from "./privacy.ts";
 import { byteLength } from "./tool-kit.ts";
-import { LIMITS, MemoryError, type Frontmatter, type StoredFile } from "./types.ts";
+import { LIMITS, MemoryError, type Frontmatter, type PrivacyContext, type StoredFile } from "./types.ts";
 
 export const SOURCE_TYPES = ["gdoc", "pdf", "transcript", "web", "other"] as const;
 export type SourceType = (typeof SOURCE_TYPES)[number];
@@ -74,10 +75,27 @@ export function normaliseDocumentText(text: string): string {
  * (same length, so line numbers hold); a joiner anywhere else, the zero-width space, word joiners,
  * bidirectional overrides and isolates, and tag characters are still refused. The text is stored as sent.
  */
-export function privacyView(text: string): string {
+function privacyView(text: string): string {
   return text
     .replace(/(?<=\p{Extended_Pictographic}(?:[\u{1F3FB}-\u{1F3FF}]|\uFE0F)?)\u200D(?=\p{Extended_Pictographic})/gu, " ")
     .replace(/[\u200C\u200E\u200F]/g, " ");
+}
+
+/** Characters that show nothing and may sit inside a word: the joiners and marks privacyView allows, and the soft hyphen. */
+const INVISIBLE_IN_WORDS = /[\u00AD\u200C\u200E\u200F]/g;
+
+/**
+ * The privacy filter for text that is not one fact per line (documents, a file's extracted text). Three passes, so
+ * a value cannot be hidden by splitting it: every line as it reads, every line with the invisible characters taken
+ * out, and every line break with the lines around it joined (see scanWraps for what that covers). Throws
+ * PRIVACY_REFUSED naming lines of `text`. Runs on the whole text, before it is cut into parts.
+ */
+export function assertDocumentPrivacy(text: string, ctx: PrivacyContext): void {
+  const view = privacyView(text);
+  assertNoPrivateData(view, ctx);
+  const joined = text.search(INVISIBLE_IN_WORDS) < 0 ? view : privacyView(text.replace(INVISIBLE_IN_WORDS, ""));
+  if (joined !== view) assertNoPrivateData(joined, ctx);
+  refuseFindings(scanWraps(joined));
 }
 
 /** A one-line frontmatter value: trimmed, no line breaks or control characters, at most `max` characters. */
@@ -88,7 +106,7 @@ export function oneLine(value: string, field: string, max: number): string {
     throw new MemoryError("INVALID_FORMAT", `${field} is ${v.length} characters; the limit is ${max}.`, { hint: `Shorten the ${field}.` });
   }
   // eslint-disable-next-line no-control-regex -- finding control characters is the point
-  if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(v)) {
+  if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(v) || BAD_CHAR.test(v)) {
     throw new MemoryError("INVALID_FORMAT", `${field} must be one line with no control characters.`, { hint: `Write the ${field} on one line.` });
   }
   return v;
@@ -101,6 +119,9 @@ export function checkSourceUrl(value: string): string {
     throw new MemoryError("INVALID_FORMAT", "source_url must be an absolute URL or URI with no spaces.", {
       hint: 'Pass where the text came from, e.g. "https://docs.google.com/document/d/..." or, for a call with no link, "urn:call:2026-12-13-stackfix".',
     });
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*:[^/?#]*@/i.test(v)) {
+    throw new MemoryError("INVALID_FORMAT", "source_url has a user name and password in it.", { hint: "Remove the part before the @ and pass the plain URL." });
   }
   return v;
 }
@@ -171,15 +192,9 @@ export function splitText(text: string, budget: number): Chunk[] {
 
 /** The longest prefix of `line` within `budget` UTF-8 bytes that does not split a surrogate pair. */
 function prefixWithin(line: string, budget: number): string {
-  let bytes = 0;
-  let end = 0;
-  for (const ch of line) {
-    const b = byteLength(ch);
-    if (bytes + b > budget) break;
-    bytes += b;
-    end += ch.length;
-  }
-  return line.slice(0, end);
+  // encodeInto stops before a character that does not fit and reports how far it read. A prefix never needs more
+  // than `budget` characters, so the rest of a very long line is not copied each time.
+  return line.slice(0, new TextEncoder().encodeInto(line.slice(0, budget + 1), new Uint8Array(budget)).read);
 }
 
 /** Joins chunks back into the text they were split from. */

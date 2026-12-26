@@ -20,7 +20,7 @@ export interface R2Like {
     value: Uint8Array,
     options: { httpMetadata: { contentType: string }; sha256: string; customMetadata?: Record<string, string> },
   ): Promise<R2ObjectLike | null>;
-  delete(key: string): Promise<void>;
+  delete(keys: string | string[]): Promise<void>;
   list(options: { cursor?: string; limit?: number }): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; truncated: boolean; cursor?: string }>;
 }
 
@@ -94,9 +94,11 @@ export class R2BlobStore implements BlobStore {
     }
   }
 
-  async delete(key: string): Promise<void> {
+  async delete(keys: string | string[]): Promise<void> {
     try {
-      await this.bucket.delete(key);
+      if (typeof keys === "string") await this.bucket.delete(keys);
+      // One R2 call takes at most 1,000 keys.
+      else for (let i = 0; i < keys.length; i += 1000) await this.bucket.delete(keys.slice(i, i + 1000));
     } catch (err) {
       throw upstream("delete the file", err);
     }

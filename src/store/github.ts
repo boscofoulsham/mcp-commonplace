@@ -192,10 +192,10 @@ export class GitHubStore implements MemoryStore {
 
   // -- MemoryStore ----------------------------------------------------------
 
-  async snapshot(opts: { includeEvals?: boolean } = {}): Promise<Snapshot> {
+  async snapshot(opts: { includeEvals?: boolean; fresh?: boolean } = {}): Promise<Snapshot> {
     const includeEvals = opts.includeEvals === true;
     const key = includeEvals ? "evals:1" : "evals:0";
-    const cached = this.cache.get(key);
+    const cached = opts.fresh ? undefined : this.cache.get(key);
     if (cached) return cloneSnapshot(cached);
 
     const generation = this.cache.generation;
