@@ -70,9 +70,10 @@ beforeEach(async () => {
 });
 
 describe("tool definitions", () => {
-  // v2: memory_supersede is a tenth tool, inserted after memory_str_replace (DESIGN 7.3).
-  it("defines the ten tools with zod object schemas and described fields", () => {
+  // v2: memory_supersede, inserted after memory_str_replace (DESIGN 7.3). v3: memory_brief, first in the list.
+  it("defines the tools with zod object schemas and described fields", () => {
     expect(TOOLS.map((t) => t.name)).toEqual([
+      "memory_brief",
       "memory_list",
       "memory_read",
       "memory_search",

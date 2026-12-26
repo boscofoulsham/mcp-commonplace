@@ -93,7 +93,32 @@ const evalLogResult = {
   record: z.looseObject({}),
 };
 
+const briefItem = z.looseObject({
+  text: z.string(),
+  path: z.string(),
+  line: lineNumber,
+  id: z.string(),
+  at: isoDate.nullable(),
+  tag: provenance,
+  why: z.string(),
+  stale: z.boolean(),
+});
+
 export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
+  memory_brief: z.looseObject({
+    notice,
+    head: z.string(),
+    task: z.string(),
+    brief: z.string(),
+    tokens: count,
+    sections: z.array(z.looseObject({ title: z.string(), items: z.array(briefItem) })),
+    // The run's own fields belong to contract A.
+    open_runs: z.array(z.looseObject({ id: z.string(), title: z.string(), status: z.string() })),
+    lessons: z.array(briefItem),
+    check_first: z.array(z.looseObject({ about: z.string(), kind: z.string(), why: z.string(), items: z.array(briefItem).min(1) })),
+    left_out: z.array(z.looseObject({ path: z.string(), why: z.string(), lines: z.array(lineNumber).optional() })),
+    notes: z.array(z.string()),
+  }),
   memory_list: z.looseObject({
     notice,
     head: z.string(),

@@ -11,11 +11,12 @@ import { registerMemoryResources } from "./resources.ts";
 export const SERVER_NAME = "mcp-commonplace";
 
 /** Sent in initialize (2025-era) and server/discover (2026-07-28) results. Claude Code shows at most 4,096 characters. */
-export const SERVER_INSTRUCTIONS = `mcp-commonplace is the user's long-term memory, shared by all of their AI agents and stored as Markdown files in a private Git repository.
+export const SERVER_INSTRUCTIONS = `Call memory_brief first in every task. This server is the user's long-term memory, shared by all of their AI agents and stored as Markdown files in a private Git repository.
 
-At the start of a task:
-- Use memory_search with the task's key terms to find what is already known.
-- Read profile.md and preferences.md with memory_read, plus topics/agent-lessons.md (lessons learnt from earlier agent work). Read any area, person, topic or project file that the search points to.
+At the start of every task, before you answer or use another tool, call memory_brief once. Give it the user's request as task, and in also two or three other ways to say it that name the people, projects and topics involved. It returns the user's rules and preferences, the current facts for the task, lessons from earlier agent work and open runs, each with its source.
+- Work within the rules and preferences it lists, unless the user says otherwise now. Values under check_first look out of date or disagree: confirm them with the user before relying on them.
+- Open files named under left_out with memory_read when the task needs them. Use memory_search when a question comes up that the brief does not answer.
+- If memory_brief is not available, use memory_search on the task's key terms and read profile.md, preferences.md and topics/agent-lessons.md with memory_read.
 
 While working:
 - Record durable facts (stable preferences, decisions, names, how things work) with memory_append. One fact per line, each starting with a provenance tag: [stated] when the user said it, [inferred] when you concluded it, [observed] when it comes from evidence such as tests or results.

@@ -1,6 +1,7 @@
-// node bench/brief-dev/run.ts [--hybrid] [--max-tokens N] [--show <task id>] [--json]
+// node bench/brief-dev/run.ts [--fresh] [--hybrid] [--max-tokens N] [--show <task id>] [--json]
 // Compares memory_brief with the v2 way of starting a task (memory_search on the task, then
 // profile.md, preferences.md and topics/agent-lessons.md read in full) on the eight dev tasks.
+// --fresh runs six tasks written after the weights were set, and not used to set them.
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { snapshotFromDir } from "../../src/cli/brief.ts";
@@ -15,13 +16,14 @@ const { values: args } = parseArgs({
     hybrid: { type: "boolean", default: false },
     "max-tokens": { type: "string" },
     show: { type: "string" },
+    fresh: { type: "boolean", default: false },
     json: { type: "boolean", default: false },
   },
 });
 
 const snapshot = await snapshotFromDir(join(BENCH_ROOT, "corpus"));
 const docs = buildCorpus(snapshot, BENCH_NOW);
-const tasks = await loadDevTasks(join(BENCH_ROOT, "brief-dev", "tasks.json"), docs);
+const tasks = await loadDevTasks(join(BENCH_ROOT, "brief-dev", args.fresh ? "fresh.json" : "tasks.json"), docs);
 
 const readOnly = (): never => {
   throw new Error("the dev tasks never write");
@@ -32,11 +34,15 @@ const store: MemoryStore = {
   put: readOnly,
   delete: readOnly,
 };
+const retrieval = args.hybrid ? (await embedCorpus(docs)).deps : undefined;
+// The documents may come from the embedding cache; a query needs the model itself. Fail here rather than
+// report keyword-only numbers as hybrid.
+await retrieval?.embedder?.embed(["check"], "query");
 const ctx: ToolContext = {
   store,
   actor: { client: "bench", user: "bench" },
   now: () => BENCH_NOW,
-  ...(args.hybrid ? { retrieval: (await embedCorpus(docs)).deps } : {}),
+  ...(retrieval ? { retrieval } : {}),
 };
 
 async function call(name: string, input: Record<string, unknown>): Promise<string> {

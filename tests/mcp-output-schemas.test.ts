@@ -31,6 +31,7 @@ async function versionOf(s: RunState, path: string): Promise<string> {
  * past the end, a dated as_of, an append that is refused in favour of memory_supersede).
  */
 const SAMPLE_CALLS: Record<string, SampleInput[]> = {
+  memory_brief: [() => ({ task: "Plan the Snoozly launch" }), () => ({ task: "zebra", max_tokens: 300, also: ["zebra crossing"], repo: "snoozly/app", project: "nothing" })],
   memory_list: [() => ({}), () => ({ prefix: "areas/" }), () => ({ stale_only: true })],
   memory_read: [
     () => ({ path: "areas/snoozly.md" }),
