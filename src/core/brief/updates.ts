@@ -4,7 +4,7 @@
 import type { Prepared } from "../consolidate/similarity.ts";
 import { tokenise } from "../search.ts";
 import type { RetrievalDoc } from "../types.ts";
-import type { LineIndex } from "./lines.ts";
+import { keyScope, type LineIndex } from "./lines.ts";
 
 /** Words that say a value changed. They are not part of what a line is about. */
 const CHANGE = new Set(
@@ -105,6 +105,13 @@ interface Side {
   changed: boolean;
 }
 
+const NOT_NAMES = new RegExp(`^(?:${MONTH}|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)$`, "i");
+
+/** Whether `a` names someone or something `b` does not mention. The first word is skipped: it is a capital in any line. */
+function hasOwnName(a: Side, b: Side): boolean {
+  return [...a.doc.text.matchAll(/(?<=[\p{L}\p{N},;:'\u2019)]\s+)\p{Lu}[\p{L}\p{N}]+/gu)].some(([w]) => !NOT_NAMES.test(w) && tokenise(w).some((t) => !b.prep.set.has(t) && !CHANGE.has(t) && !UNITS.has(t)));
+}
+
 const REPORTS_TO = /^(\p{Lu}[\p{L}'-]+)\b.*?\b(?:reports|moved|reporting)\b.*?\b(?:to|under)\s+(\p{Lu}[\p{L}'-]+)/u;
 const LEADS = /\b(?:leads?|leading|owns?|runs)\b/gi;
 
@@ -150,6 +157,7 @@ export class UpdateFinder {
     const dy = lineDate(y);
     if (!dx || !dy || dx === dy) return 0;
     if (x.key && y.key && x.key !== y.key) return 0;
+    if (x.key && y.key && keyScope(x.path) !== keyScope(y.path) && keyScope(x.path) && keyScope(y.path)) return 0;
     const a = this.side(dx < dy ? x : y);
     const b = this.side(dx < dy ? y : x);
     if (!a || !b) return 0;
@@ -166,6 +174,9 @@ export class UpdateFinder {
       if (lb && ![...la].some((v) => lb.has(v))) return 0;
     }
     if (a.values.period.size > 0 && b.values.period.size > 0 && ![...a.values.period].some((p) => b.values.period.has(p))) return 0;
+
+    // The rent in Leeds and the rent in Hull are two facts, not an old and a new one.
+    if (hasOwnName(a, b) && hasOwnName(b, a)) return 0;
 
     const sa = this.index.files.get(a.doc.path)!.subject;
     const sb = this.index.files.get(b.doc.path)!.subject;

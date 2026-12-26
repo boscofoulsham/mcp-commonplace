@@ -201,14 +201,15 @@ export function properNameIn(raw: string, n: NamePhrase): boolean {
  * preference could be dropped quietly, a preference taken for a rule only costs a few tokens.
  */
 const RULE =
-  /\b(?:never|always|must|mustn't|do not|don't|cannot|can't|may not|not allowed|forbidden|only (?:if|when|after|with)|ask (?:me |him |her |them |us |the user )?(?:before|first)|without (?:asking|approval|permission|my|his|her|their)|unless|no longer|required?|has to|have to|under no|should(?:n't)?|every)\b|^no\s|, not\b|\b(?:jamais|toujours|nunca|siempre|niemals|nie|immer|muss|darf nicht|mai|sempre)\b|(?:絶対|必ず|禁止|不要|必须|务必|从不)/iu;
+  /\b(?:never|always|must|mustn'?t|do not|don'?t|cannot|can'?t|avoid|refuse|stop|make sure|check with|may not|not allowed|forbidden|only (?:if|when|after|with)|ask (?:me |him |her |them |us |the user )?(?:before|first)|without (?:asking|approval|permission|my|his|her|their)|unless|no longer|required?|has to|have to|under no|should(?:n'?t)?|every)\b|^no\s|, not\b|\b(?:jamais|toujours|nunca|siempre|niemals|nie|immer|muss|darf nicht|mai|sempre)\b|(?:絶対|必ず|禁止|不要|必须|务必|从不)/iu;
 
 export function isRule(text: string): boolean {
-  return RULE.test(text);
+  // Phones and chat apps write don’t with a curly apostrophe.
+  return RULE.test(text.replace(/[‘’ʼ]/g, "'"));
 }
 
 /** A rule kept outside preferences that is addressed to agents. */
-const FOR_AGENTS = /\b(?:agents?|assistants?|chatbots?|AI (?:tools?|assistants?|agents?))\b/;
+const FOR_AGENTS = /\b(?:[Aa]gents?|[Aa]ssistants?|[Cc]hatbots?|AI (?:tools?|assistants?|agents?))\b/;
 
 export function isAgentRule(text: string): boolean {
   return FOR_AGENTS.test(text) && isRule(text);

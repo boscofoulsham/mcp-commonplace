@@ -72,7 +72,7 @@ export function isLessons(path: string): boolean {
   return /(?:^|[/-])lessons(?:-[a-z0-9-]+)?\.md$/.test(path);
 }
 
-function isStanding(path: string): boolean {
+export function isStanding(path: string): boolean {
   return path === "profile.md" || path === "preferences.md" || isLessons(path);
 }
 
@@ -171,6 +171,11 @@ export function isPastSection(section: string | undefined): boolean {
   return /^(?:history|archive|old)$/i.test(section?.trim() ?? "");
 }
 
+/** Said by the user, or written by hand without a tag; not something an agent concluded. */
+function setByUser(d: RetrievalDoc): boolean {
+  return d.tag === "stated" || d.tag === null;
+}
+
 /** Small nudges that only order lines of about equal worth. */
 function quality(d: RetrievalDoc): number {
   const tag = d.tag === "stated" ? 0.02 : d.tag === "inferred" ? -0.04 : 0;
@@ -262,19 +267,28 @@ export async function gather(
       for (const d of file.lines) {
         const m = match.get(d) ?? 0;
         if (isRule(d.text)) offer(d, "rule", 0.8 + 0.2 * m + quality(d), "standing rule");
-        else offer(d, "preference", 0.3 + 0.5 * m + quality(d), "how the user likes work done");
+        else offer(d, "preference", Math.max(FLOOR, 0.3 + 0.5 * m + quality(d)), "how the user likes work done");
       }
     } else if (path === "profile.md") {
-      file.lines.forEach((d, i) => offer(d, "user", (i === 0 ? 0.6 : 0.16) + 0.6 * (match.get(d) ?? 0) + quality(d), i === 0 ? "who the user is" : "about the user"));
+      file.lines.forEach((d, i) => {
+        const m = match.get(d) ?? 0;
+        if (setByUser(d) && isRule(d.text)) offer(d, "rule", 0.8 + 0.2 * m + quality(d), "standing rule");
+        else offer(d, "user", (i === 0 ? 0.6 : 0.16) + 0.6 * m + quality(d), i === 0 ? "who the user is" : "about the user");
+      });
     } else if (isLessons(path)) {
       for (const d of file.lines) {
+        // What an agent concluded is a lesson; what the user said must be done is a rule wherever it was filed.
+        if (setByUser(d) && isRule(d.text)) {
+          offer(d, "rule", 0.7 + 0.2 * (match.get(d) ?? 0) + quality(d), "standing rule for agents");
+          continue;
+        }
         // The brief already holds what "read profile.md first" asks for.
         const redundant = /\b(?:profile|preferences)\.md\b/.test(d.text) ? -0.3 : 0;
         offer(d, "lesson", (isRule(d.text) ? 0.34 : 0.2) + 0.6 * (match.get(d) ?? 0) + quality(d) + redundant, "lesson from earlier agent work");
       }
     } else {
       for (const d of file.lines) {
-        if (d.tag === "stated" && isAgentRule(d.text)) offer(d, "rule", 0.7 + 0.2 * (match.get(d) ?? 0) + quality(d), "standing rule for agents");
+        if (setByUser(d) && isAgentRule(d.text)) offer(d, "rule", 0.7 + 0.2 * (match.get(d) ?? 0) + quality(d), "standing rule for agents");
       }
     }
   }

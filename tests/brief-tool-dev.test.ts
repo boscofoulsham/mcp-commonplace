@@ -63,6 +63,7 @@ describe("old and new values of one thing", () => {
     ["Sleep Coach costs £8.99 per month.", "Premium costs £5.99 per month."],
     ["Tom Reyes joined on 17 February 2025.", "Lena Fischer joined on 24 March 2025."],
     ["The hotel cap is 150 pounds a night.", "The hotel cap is 150 pounds a night in Leeds too."],
+    ["The Leeds shop rent is 900 pounds a month.", "The Hull shop rent is 700 pounds a month."],
     ["Priya owns the security policy.", "Ruth owns the leave policy."],
   ])("does not pair %s | %s", (a, b) => expect(replaced(a, b)).toBe(false));
 

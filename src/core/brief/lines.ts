@@ -109,6 +109,11 @@ export function lineIndex(visible: RetrievalDoc[]): LineIndex {
   return index;
 }
 
+/** Keys are only unique inside a file, and "status" or "role" is used by many: a project's files share theirs, a person's file has its own. */
+export function keyScope(path: string): string | null {
+  return projectOf(path) ?? (path.startsWith("people/") ? path : null);
+}
+
 /** "projects/<slug>/" for a file inside a project, else null. */
 export function projectOf(path: string): string | null {
   const m = /^projects\/[^/]+\//.exec(path);
