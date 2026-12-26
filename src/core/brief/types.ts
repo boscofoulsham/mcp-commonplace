@@ -17,8 +17,8 @@ export interface BriefItem {
   stale: boolean;
   /** Heading above the line, kept only when it says the line is about the past ("History"). */
   section?: string;
-  /** The day a plan in this line fell due, when that day has gone by. Absent in check_first, which says so in its own words. */
-  date_passed?: string;
+  /** "path:line" of a newer line that may give a newer value. A guess from wording: this line is still current. */
+  may_be_replaced_by?: string;
 }
 
 export interface BriefSection {
@@ -26,14 +26,13 @@ export interface BriefSection {
   items: BriefItem[];
 }
 
-export type CheckKind = "same_key" | "looks_replaced" | "date_passed";
-
 export interface CheckFirst {
-  /** What the values are about: the topic key, or the file name. */
+  /** The topic key the values share. */
   about: string;
-  kind: CheckKind;
+  /** One dotted key on two current lines of one file: the only disagreement that needs no guessing. */
+  kind: "same_key";
   why: string;
-  /** Newest first. Two or more values that disagree, or one line whose own date has passed. */
+  /** Newest first, two or more. */
   items: BriefItem[];
 }
 

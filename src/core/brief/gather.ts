@@ -173,7 +173,7 @@ function addUnspacedMatches(task: string, index: LineIndex, match: Map<Retrieval
   }
 }
 
-function byId(a: RetrievalDoc, b: RetrievalDoc): number {
+export function byId(a: RetrievalDoc, b: RetrievalDoc): number {
   return a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line;
 }
 
@@ -187,11 +187,11 @@ function setByUser(d: RetrievalDoc): boolean {
   return d.tag === "stated" || d.tag === null;
 }
 
-/** Small nudges that only order lines of about equal worth. */
+/** Small nudges that only order lines of about equal worth. Age is not one: an old line is not a wrong line. */
 function quality(d: RetrievalDoc): number {
   const tag = d.tag === "stated" ? 0.02 : d.tag === "inferred" ? -0.04 : 0;
   const past = isPastSection(d.section) ? -0.06 : 0;
-  return tag + past + (d.stale ? -0.03 : 0);
+  return tag + past;
 }
 
 /** Lines in other files that name a person or project the task names. BM25 ranks them far below that person's own file. */

@@ -54,10 +54,11 @@ HTTP, same sign-in as `/mcp` (Bearer token from this server's OAuth, allowlist r
 
 - `brief` is the same content as readable text, with a source (`path:line`) on every fact, and starts with the data notice. An agent that reads only the text gets everything.
 - `tokens` is an estimate of `brief` (characters / 4, rounded up) and never exceeds `max_tokens` (default 2,000; 300 to 12,000).
-- `check_first` holds facts that look out of date or contradict each other, with both values.
+- `check_first` holds two or more current values recorded under one dotted `key:` in one file.
+- An item may carry `may_be_replaced_by: "path:line"`, a guess (see below).
 - Works with no `RUNS_DB` (empty `open_runs`) and with no vector index (lexical only).
 
-**Guesses about age are hints, never verdicts** (added by the lead on 26 December 2026, after review: wording rules keep misreading ordinary lines). A guess made from wording (a passed date, a line that looks replaced) must not take a line out of its normal section, shorten it, or state as fact that it is out of date. Show the line as usual and at most mark it "mentions <date>, which has passed: may be out of date". A plan word counts only when it sits directly before the date it governs. Only explicit marks (closed, `until:`, superseded, or the same dotted `key:` in one file) may demote a line.
+**Guesses about age are hints, never verdicts** (added by the lead on 26 December 2026, after three reviews: wording rules keep misreading ordinary lines). The brief does not guess from a date in a line that a plan is over: it gives today's date once, and the calling agent compares. A line that looks replaced stays in its normal section, whole, with at most the mark "may be replaced by <path:line>"; nothing states as fact that it is out of date. Standing rules are always current and get no such mark. Only explicit marks (closed, `until:`, superseded, or the same dotted `key:` in one file) may demote a line. A line cut for space is described as not fitting, never as old.
 
 ## D. Session saving
 

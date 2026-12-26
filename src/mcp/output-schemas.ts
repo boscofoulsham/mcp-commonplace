@@ -102,6 +102,7 @@ const briefItem = z.looseObject({
   tag: provenance,
   why: z.string(),
   stale: z.boolean(),
+  may_be_replaced_by: z.string().optional(),
 });
 
 export const OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {

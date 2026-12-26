@@ -84,7 +84,7 @@ if (args.json) {
   console.log(`mode: ${args.hybrid ? "hybrid" : "lexical"}\n`);
   for (const [name, scores] of Object.entries(report)) {
     const t = totals(scores);
-    console.log(`${name}: needed facts ${(t.recall * 100).toFixed(1)}%, stale shown as current ${t.staleShown}, mean tokens ${Math.round(t.meanTokens)}`);
+    console.log(`${name}: needed facts ${(t.recall * 100).toFixed(1)}%, stale shown without a mark ${t.staleShown}, with one ${t.staleMarked}, mean tokens ${Math.round(t.meanTokens)}`);
     for (const s of scores) {
       console.log(`  ${s.id}: ${s.found}/${s.needed}, stale ${s.staleShown.length}/${s.stale}, ${s.tokens} tokens`);
       for (const m of s.missing) console.log(`    missing: ${m}`);

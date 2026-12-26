@@ -32,6 +32,13 @@ function allItems(r: BriefResult): BriefItem[] {
   return [...r.sections.flatMap((s) => s.items), ...r.lessons, ...r.check_first.flatMap((c) => c.items)];
 }
 
+const said = (text: string, at = "2026-10-01", extra = ""): string => `- [stated] ${text} <!-- by:a at:${at}${extra ? ` ${extra}` : ""} -->`;
+
+/** The lines shown in the normal sections. */
+function texts(r: BriefResult): string[] {
+  return r.sections.flatMap((x) => x.items).map((i) => i.text);
+}
+
 const SMALL: Record<string, string> = {
   "profile.md": file("Alex Example", ["- [stated] Alex Example runs Snoozly Ltd. <!-- by:a at:2026-10-01 -->"]),
   "preferences.md": file("Preferences", [
@@ -122,7 +129,7 @@ describe("token budget", () => {
 });
 
 describe("check_first", () => {
-  it("puts two current values for one key together, newest first, and in no other section", async () => {
+  it("puts two current values for one key in one file together, newest first, and in no other section", async () => {
     const r = await run(corpusFiles, { task: "How many open roles are we hiring for?" });
     const c = r.check_first.find((x) => x.about === "hiring.open-roles")!;
     expect(c.kind).toBe("same_key");
@@ -130,38 +137,122 @@ describe("check_first", () => {
     expect(r.sections.flatMap((s) => s.items).some((i) => i.text.includes("open roles"))).toBe(false);
   });
 
-  it("finds an unlinked old and new value across files", async () => {
-    const r = await run(corpusFiles, { task: "How long is our runway?" });
-    const c = r.check_first.find((x) => x.items.some((i) => i.text.includes("Runway is 16 months")))!;
-    expect(c.kind).toBe("looks_replaced");
-    expect(c.items[0]!.text).toContain("Runway is now 10 months");
+  it("names the older value of a key, and where the newer one is, when the pair does not fit", async () => {
+    const filler = Array.from({ length: 6 }, (_, i) => said(`The shop rent file has ordinary note number ${i} about the building and its long lease.`));
+    const long = "and covers the ground floor, the cellar, the yard behind it and the flat upstairs, with water and heating paid by the landlord";
+    const rent = [said(`The shop rent is £900 a month ${long}.`, "2026-01-01", "key:shop.rent"), said(`The shop rent is £950 a month ${long}.`, "2026-06-01", "key:shop.rent")];
+    const r = await run({ "areas/shop.md": file("shop", [...rent, ...filler]) }, { task: "shop rent", max_tokens: 450 });
+    expect(r.check_first).toEqual([]);
+    expect(texts(r)).toContain(`The shop rent is £950 a month ${long}.`);
+    expect(r.left_out).toContainEqual({ path: "areas/shop.md", lines: [6], why: "older value of a topic key; newer value on line 7" });
   });
 
-  it("flags a plan whose date has passed", async () => {
-    const r = await run({ "areas/shop.md": file("shop", ["- [stated] The Snoozly shop will open in October 2026. <!-- by:a at:2026-05-01 -->"]) }, { task: "the shop" });
-    expect(r.check_first).toMatchObject([{ kind: "date_passed", items: [{ text: "The Snoozly shop will open in October 2026." }] }]);
+  it("does not call either of two values recorded on one day the older one", async () => {
+    const rent = [said("The shop rent is £900 a month.", "2026-06-01", "key:shop.rent"), said("The shop rent is £950 a month.", "2026-06-01", "key:shop.rent")];
+    const r = await run({ "areas/shop.md": file("shop", rent) }, { task: "shop rent" });
+    expect(r.check_first).toMatchObject([{ kind: "same_key", why: expect.stringContaining("recorded the same day") as string }]);
+    expect(r.brief).not.toContain("older");
+  });
+});
+
+/** Wording can suggest that a line is old. It cannot prove it, so it may add a mark and nothing else. */
+describe("a guess about age never hides, moves or judges a line", () => {
+  const BUDGETS = [300, 350, 400, 2000, 12_000];
+
+  it.each([
+    ["Always ask Alex before spending over £500.", "Always ask Alex before spending over £2,000 on ads."],
+    ["Meetings must end by 5pm.", "Meetings with customers must now end by 4pm."],
+    ["Always keep emails under 200 words.", "Always keep cold emails under 80 words."],
+    ["Never spend more than £200 on ads without asking Alex.", "Never spend more than £500 on ads without asking Alex."],
+  ])("treats both rules as current: %s | %s", async (older, newer) => {
+    const files = { "preferences.md": file("Preferences", [said(older, "2026-05-01"), said("Use British English."), said(newer, "2026-08-01")]) };
+    for (const task of ["Order a new laptop for Lena", "Book a freelance illustrator", "fix the app crash", "Plan the ads, emails and meetings"]) {
+      for (const max_tokens of BUDGETS) {
+        const r = await run(files, { task, max_tokens });
+        expect(r.sections.find((s) => s.title === "Rules the user has set")!.items.map((i) => i.text)).toEqual(expect.arrayContaining([older, newer]));
+        expect(r).toMatchObject({ check_first: [], left_out: [] });
+        expect(r.brief).not.toMatch(/replaced|out of date/);
+      }
+    }
   });
 
-  it("treats a dated decision as a plain fact, at any budget", async () => {
-    const lines = ["The ads budget is £40,000, approved by Jonah on 12 May 2026.", "Decision by Alex on 4 June 2026: no paid ads on TikTok.", "Ads run on Meta and Google."];
-    const files = { "areas/marketing.md": file("Marketing", lines.map((l) => `- [stated] ${l} <!-- by:a at:2026-06-04 -->`)) };
-    for (const max_tokens of [500, 2000]) {
-      const r = await run(files, { task: "Plan next month's ads", max_tokens });
+  it("does not rank a rule lower because it is old", async () => {
+    const rules = [said("Never phone suppliers in Leeds.", "2024-01-01"), said("Never phone suppliers in Hull.", "2026-12-01")];
+    const r = await run({ "preferences.md": file("Preferences", rules) }, { task: "zebra" });
+    expect(allItems(r).map((i) => [i.line, i.stale])).toEqual([[6, true], [7, false]]);
+    expect(r.brief).toContain("rules stay in force");
+  });
+
+  it("does not mark a rule kept in an ordinary file either", async () => {
+    const files = { "areas/finance.md": file("Finance", [said("Always ask Alex before spending over £500.", "2026-05-01"), said("Always ask Alex before spending over £2,000 on ads.", "2026-08-01")]) };
+    const r = await run(files, { task: "finance: spending on ads" });
+    expect(texts(r)).toHaveLength(2);
+    expect(r.brief).not.toContain("may be replaced");
+  });
+
+  it("keeps two facts that look like an old and a new value in their section, with a mark on the older", async () => {
+    const [valued, raised] = ["Snoozly Ltd was valued at £4m in the seed round.", "Snoozly Ltd raised £900k in the seed round."];
+    const files = { "areas/funding.md": file("Funding", [said(valued, "2026-05-01"), said(raised, "2026-08-01")]) };
+    for (const task of ["the seed round", "plan the funding work"]) {
+      for (const max_tokens of BUDGETS) {
+        const r = await run(files, { task, max_tokens });
+        expect(r.sections).toMatchObject([{ title: "Main file: Funding" }]);
+        expect(texts(r).sort()).toEqual([raised, valued].sort());
+        expect(r).toMatchObject({ check_first: [], left_out: [] });
+        const old = allItems(r).find((i) => i.text === valued)!;
+        expect(old.may_be_replaced_by).toBe("areas/funding.md:7");
+        expect(r.brief).toContain(`- ${valued} [areas/funding.md:6, ${old.id}, stated 2026-05-01, may be replaced by areas/funding.md:7`);
+        expect(allItems(r).find((i) => i.text === raised)!.may_be_replaced_by).toBeUndefined();
+      }
+    }
+  });
+
+  it("does not demote a value because another file uses the same key", async () => {
+    const [uk, france] = ["Delivery takes 2 days.", "Delivery takes 6 days."];
+    const files = {
+      "areas/uk.md": file("UK shop", [said(uk, "2026-05-01", "key:delivery.time")]),
+      "areas/france.md": file("France shop", [said(france, "2026-08-01", "key:delivery.time")]),
+    };
+    for (const max_tokens of BUDGETS) {
+      const r = await run(files, { task: "UK shop", max_tokens });
+      expect(texts(r)).toContain(uk);
       expect(r.check_first).toEqual([]);
-      expect(r.sections.flatMap((s) => s.items).map((i) => i.text).sort()).toEqual([...lines].sort());
+      expect(r.brief).not.toMatch(/out of date|older/);
     }
   });
 
-  it("keeps a passed plan among the facts, marked, when check first has no room for it", async () => {
-    const lines = Array.from({ length: 12 }, (_, i) => `The Hull shop will get delivery number ${i} from the depot on ${i + 1} October 2026.`);
-    const r = await run({ "areas/shop.md": file("shop", lines.map((l) => `- [stated] ${l} <!-- by:a at:2026-05-01 -->`)) }, { task: "the Hull shop deliveries", max_tokens: 2000 });
-    const facts = r.sections.flatMap((s) => s.items);
-    expect(r.check_first.length).toBeGreaterThan(0);
-    expect([...r.check_first.flatMap((c) => c.items), ...facts].map((i) => i.text).sort()).toEqual([...lines].sort());
-    for (const i of facts) {
-      expect(i.date_passed).toMatch(/^2026-10-\d\d$/);
-      expect(r.brief).toContain(`${i.text} [${i.path}:${i.line}, ${i.id}, stated 2026-05-01, planned for ${i.date_passed}, which has passed *]`);
-    }
+  it("brings the newer line in next to the older one", async () => {
+    const r = await run(corpusFiles, { task: "How long is our runway?" });
+    const old = allItems(r).find((i) => i.text.includes("Runway is 16 months"))!;
+    const now = allItems(r).find((i) => i.text.includes("Runway is now 10 months"))!;
+    expect(old.may_be_replaced_by).toBe(`${now.path}:${now.line}`);
+  });
+
+  it("says nothing about a date that has passed, and gives today's date once instead", async () => {
+    const lines = [
+      "The launch on 3 March 2026 got 4,000 sign-ups.",
+      "The new pricing starts 1 June 2026 and applies to all customers.",
+      "All staff will use 1Password from 1 June 2026.",
+      "The Wellway contract starts 1 June 2026 and renews each year.",
+      "The ads budget is £40,000, approved by Jonah on 12 May 2026.",
+      "The Snoozly shop will open in October 2026.",
+    ];
+    const r = await run({ "areas/marketing.md": file("Marketing", lines.map((l) => said(l, "2026-11-01"))) }, { task: "Write the launch and pricing page" });
+    expect(r.sections).toMatchObject([{ title: "Main file: Marketing" }]);
+    expect(texts(r).sort()).toEqual([...lines].sort());
+    expect(r.check_first).toEqual([]);
+    expect(r.brief).not.toMatch(/passed|written as a plan|planned for/);
+    expect(r.brief.match(/2026-12-09/g)).toHaveLength(1);
+    expect(r.brief).toContain("Today is 2026-12-09.");
+  });
+
+  it("calls a line that did not fit exactly that", async () => {
+    const rules = Array.from({ length: 30 }, (_, i) => said(`Always ask Alex before spending over £${(i + 1) * 100} on item ${i} from the catalogue.`, `2026-01-${String(i + 1).padStart(2, "0")}`));
+    const facts = Array.from({ length: 30 }, (_, i) => said(`The catalogue price is £${(i + 1) * 10} for the item.`, `2026-02-${String((i % 28) + 1).padStart(2, "0")}`));
+    const r = await run({ "preferences.md": file("Preferences", rules), "areas/catalogue.md": file("catalogue", facts) }, { task: "the catalogue price", max_tokens: 700 });
+    expect(r.left_out.length).toBeGreaterThan(1);
+    for (const l of r.left_out) expect(l.why).toContain("did not fit");
+    expect(r.brief).not.toMatch(/out of date|older/);
   });
 });
 
@@ -210,8 +301,6 @@ describe("what it finds", () => {
     expect(r.notes).toEqual(["Search by meaning failed, so this brief used keywords only."]);
   });
 });
-
-const said = (text: string, at = "2026-10-01", extra = ""): string => `- [stated] ${text} <!-- by:a at:${at}${extra ? ` ${extra}` : ""} -->`;
 
 /** Every line the brief shows or names in left_out, as path:line. */
 function accounted(r: BriefResult): Set<string> {
@@ -382,13 +471,6 @@ describe("standing lines never depend on their wording", () => {
       expect(r.brief).toContain("Never water the roses.");
     }
   });
-
-  it("says an older rule looks replaced, not that it did not fit", async () => {
-    const rules = [said("Never spend more than £200 on ads without asking Alex.", "2026-01-01"), said("Never spend more than £500 on ads without asking Alex.", "2026-06-01")];
-    const r = await run({ "preferences.md": file("Preferences", rules) }, { task: "Tidy the office" });
-    expect(r.brief).toContain("£500");
-    expect(r.left_out).toEqual([{ path: "preferences.md", lines: [6], why: expect.stringContaining("looks out of date") as string }]);
-  });
 });
 
 describe("one key in different places", () => {
@@ -397,24 +479,37 @@ describe("one key in different places", () => {
     "areas/support.md": file("Support", [said(b, "2026-06-01", `key:${key}`)]),
   });
 
-  it("does not pair a bare key in two areas unless the lines share a subject", async () => {
+  const marks = (r: BriefResult): (string | undefined)[] => allItems(r).map((i) => i.may_be_replaced_by).filter(Boolean);
+
+  it("does not link a bare key in two areas unless the lines share a subject", async () => {
     const task = "finance question about the budget";
-    const r = await run(areas("owner", "Finance is run by Martin.", "Priya runs support."), { task });
-    expect(r.check_first).toEqual([]);
-    expect(r.sections.flatMap((s) => s.items).map((i) => i.text)).toContain("Finance is run by Martin.");
-    expect((await run(areas("owner", "Finance is run by Martin.", "Finance is run by Priya."), { task })).check_first).toMatchObject([{ kind: "same_key" }]);
-    expect((await run(areas("finance.owner", "Finance is run by Martin.", "Priya has it."), { task })).check_first).toMatchObject([{ kind: "same_key" }]);
+    expect(marks(await run(areas("owner", "Finance is run by Martin.", "Priya runs support."), { task }))).toEqual([]);
+    for (const files of [areas("owner", "Finance is run by Martin.", "Finance is run by Priya."), areas("finance.owner", "Finance is run by Martin.", "Priya has it.")]) {
+      const r = await run(files, { task });
+      expect(r.check_first).toEqual([]);
+      expect(texts(r)).toContain("Finance is run by Martin.");
+      expect(marks(r)).toEqual(["areas/support.md:6"]);
+    }
   });
 
-  it("is not one value for two projects or two people, but is within one", async () => {
+  it("links one key within a project, but not between two projects or two people", async () => {
     const files = (a: string, b: string): Record<string, string> => ({
       [a]: file("alpha", [said("The build is in beta testing.", "2026-05-01", "key:status")]),
       [b]: file("beta", [said("Finished and shipped.", "2026-06-01", "key:status")]),
     });
     for (const [a, b] of [["projects/alpha/profile.md", "projects/beta/profile.md"], ["people/alpha.md", "people/beta.md"]] as const) {
-      expect((await run(files(a, b), { task: "What is the state of alpha and beta" })).check_first).toEqual([]);
+      expect(marks(await run(files(a, b), { task: "What is the state of alpha and beta" }))).toEqual([]);
     }
-    expect((await run(files("projects/alpha/profile.md", "projects/alpha/topics/plan.md"), { task: "What is the state of alpha" })).check_first).toMatchObject([{ kind: "same_key" }]);
+    const within = await run(files("projects/alpha/profile.md", "projects/alpha/topics/plan.md"), { task: "What is the state of alpha" });
+    expect(within.check_first).toEqual([]);
+    expect(marks(within)).toEqual(["projects/alpha/topics/plan.md:6"]);
+  });
+
+  it("demotes nothing for a bare key, even in one file", async () => {
+    const lines = ["The build is in beta testing.", "The kitchen is painted."];
+    const r = await run({ "areas/alpha.md": file("alpha", [said(lines[0]!, "2026-05-01", "key:status"), said(lines[1]!, "2026-06-01", "key:status")]) }, { task: "alpha" });
+    expect(r.check_first).toEqual([]);
+    expect(texts(r).sort()).toEqual([...lines].sort());
   });
 });
 

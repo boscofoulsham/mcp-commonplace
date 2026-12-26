@@ -35,38 +35,43 @@ export interface TaskScore {
   found: number;
   needed: number;
   missing: string[];
+  /** Outdated facts with nothing on the line to say so, and how many carry a mark. */
   staleShown: string[];
+  staleMarked: number;
   stale: number;
   tokens: number;
 }
 
 /**
- * A line that says itself that its value is old: memory_read's marker on a line that is not current,
- * and the older value of a check_first pair in a brief.
+ * A line that says itself that its value is or may be old: memory_read's marker on a line that is not
+ * current, the older value of a check_first pair, and the brief's guess that a newer line replaces it.
  */
-const MARKED_OLD = /\[not current on |^\s*- older: /;
+const MARKED_OLD = /\[not current on |^\s*- older: |, may be replaced by \S+(?: \*)?\]$/;
 
 export function scoreText(task: DevTask, text: string): TaskScore {
   const lines = text.split("\n");
   const missing = task.needed.filter((r) => !lines.some((l) => l.includes(r.contains))).map((r) => r.contains);
-  const staleShown = task.stale.filter((r) => lines.some((l) => l.includes(r.contains) && !MARKED_OLD.test(l))).map((r) => r.contains);
+  const shown = task.stale.filter((r) => lines.some((l) => l.includes(r.contains)));
+  const staleShown = shown.filter((r) => lines.some((l) => l.includes(r.contains) && !MARKED_OLD.test(l))).map((r) => r.contains);
   return {
     id: task.id,
     found: task.needed.length - missing.length,
     needed: task.needed.length,
     missing,
     staleShown,
+    staleMarked: shown.length - staleShown.length,
     stale: task.stale.length,
     tokens: Math.ceil(text.length / 4),
   };
 }
 
-export function totals(scores: TaskScore[]): { recall: number; staleShown: number; meanTokens: number } {
+export function totals(scores: TaskScore[]): { recall: number; staleShown: number; staleMarked: number; meanTokens: number } {
   const sum = (f: (s: TaskScore) => number): number => scores.reduce((n, s) => n + f(s), 0);
   return {
     // Mean of per-task recall, so a task with many labels does not outweigh the others.
     recall: sum((s) => s.found / s.needed) / scores.length,
     staleShown: sum((s) => s.staleShown.length),
+    staleMarked: sum((s) => s.staleMarked),
     meanTokens: sum((s) => s.tokens) / scores.length,
   };
 }

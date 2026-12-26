@@ -6,7 +6,7 @@ import { BENCH_NOW } from "../bench/env.ts";
 import { loadDevTasks, scoreText, totals, type DevTask } from "../bench/brief-dev/score.ts";
 import { snapshotFromDir } from "../src/cli/brief.ts";
 import { buildMemoryBrief } from "../src/core/brief/index.ts";
-import { UpdateFinder, passedDate } from "../src/core/brief/updates.ts";
+import { UpdateFinder } from "../src/core/brief/updates.ts";
 import { lineIndex } from "../src/core/brief/lines.ts";
 import { buildCorpus, filterCorpus } from "../src/core/retrieval/index.ts";
 import type { Snapshot } from "../src/core/types.ts";
@@ -35,6 +35,8 @@ describe("dev tasks", () => {
     const task: DevTask = { id: "t", task: "t", needed: [{ path: "a", contains: "new value" }], stale: [{ path: "a", contains: "old value" }] };
     expect(scoreText(task, "the new value\nthe old value")).toMatchObject({ found: 1, staleShown: ["old value"] });
     expect(scoreText(task, "  - older: the old value")).toMatchObject({ found: 0, missing: ["new value"], staleShown: [] });
+    expect(scoreText(task, "- the old value [a:3, L1, stated 2026-01-01, may be replaced by a:4 *]")).toMatchObject({ staleShown: [], staleMarked: 1 });
+    expect(scoreText(task, "- the old value may be replaced by a:4").staleShown).toEqual(["old value"]);
     expect(scoreText(task, "3| the old value  [not current on 2026-12-01: ended]").staleShown).toEqual([]);
   });
 });
@@ -66,46 +68,4 @@ describe("old and new values of one thing", () => {
     ["The Leeds shop rent is 900 pounds a month.", "The Hull shop rent is 700 pounds a month."],
     ["Priya owns the security policy.", "Ruth owns the leave policy."],
   ])("does not pair %s | %s", (a, b) => expect(replaced(a, b)).toBe(false));
-
-  it("reads a passed date only from a plan", () => {
-    expect(passedDate("The pilot runs until 31 October 2026.", "2026-12-01")).toBe("2026-10-31");
-    expect(passedDate("The target close is December 2026.", "2026-12-01")).toBeNull();
-    expect(passedDate("The app was called Dozey until September 2026.", "2026-12-01")).toBeNull();
-    expect(passedDate("Snoozly raised its price in October 2026.", "2026-12-01")).toBeNull();
-  });
-
-  it.each([
-    "Priya approved the ads budget of £40,000 on 12 May 2026.",
-    "The ads budget is £40,000, approved by Jonah on 12 May 2026.",
-    "The ads budget will be £40,000, approved by Jonah on 12 May 2026.",
-    "The refund policy is 30 days, agreed by the board on 3 March 2026.",
-    "Decision by Alex on 4 June 2026: no paid ads on TikTok.",
-    "Snoozly Ltd is based in Leeds, founded by Alex in March 2021.",
-    "The app is built by Tom's team; version 2 shipped on 3 March 2026.",
-    "Alex's assistant is Lena, hired by Priya on 3 February 2026.",
-    "The price is £7.99 a month, set by Jonah on 1 June 2026.",
-    "The company bank is Monzo, chosen by Martin in April 2026.",
-    "Security review by Hale Partners passed on 9 June 2026.",
-    "The target customer is new parents, decided 2 March 2026.",
-    "The handbook was approved by the end of March 2026.",
-    "The logo is approved by 3 March 2026.",
-    "Support is run by Hana. The office opened on 3 March 2026.",
-    "The year starts on 1 April 2026 and ends on 31 March 2027.",
-  ])("does not call a record a plan: %s", (text) => expect(passedDate(text, "2026-12-09")).toBeNull());
-
-  it.each([
-    ["The pilot is due 1 June 2026.", "2026-06-01"],
-    ["The report must be approved by 3 March 2026.", "2026-03-03"],
-    ["The budget needs to be approved by Jonah by the end of April 2026.", "2026-04-30"],
-    ["The budget will be approved by Jonah on 12 May 2026.", "2026-05-12"],
-    ["Tax papers by Friday 13 March 2026.", "2026-03-13"],
-    ["The agreed deadline is 3 March 2026.", "2026-03-03"],
-    ["The deadline is set for 3 March 2026.", "2026-03-03"],
-    ["The trial, agreed by the board on 3 March 2026, runs until 1 June 2026.", "2026-06-01"],
-    ["On 1 June 2026 the Hull shop will open.", "2026-06-01"],
-    ["The beta closes in February 2024.", "2024-02-29"],
-    ["The paid plan will cost £6.99 per month from 1 June 2026.", "2026-06-01"],
-    ["The purpose-built shop will open its custom-built kitchen in October 2026.", "2026-10-31"],
-    ["The lease is due for renewal on 2026-05-12.", "2026-05-12"],
-  ])("reads the day a plan fell due: %s", (text, day) => expect(passedDate(text, "2026-12-09")).toBe(day));
 });
