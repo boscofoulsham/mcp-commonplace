@@ -23,6 +23,8 @@ export interface SyncOptions {
   maxNew?: number;
   /** Paths to scan for stale vectors even when no doc in `docs` belongs to them (deleted files). */
   knownPaths?: Iterable<string>;
+  /** The text embedded for each doc. Default embeddingText; the benchmark passes the v2 text for its v2 rows. */
+  textOf?: (doc: RetrievalDoc) => string;
   /** Count what would change without embedding, upserting or deleting anything. */
   dryRun?: boolean;
 }
@@ -70,10 +72,10 @@ interface Planned {
   id: string;
 }
 
-async function plan(docs: RetrievalDoc[]): Promise<Planned[]> {
+async function plan(docs: RetrievalDoc[], textOf: (doc: RetrievalDoc) => string = embeddingText): Promise<Planned[]> {
   return Promise.all(
     docs.map(async (doc) => {
-      const text = embeddingText(doc);
+      const text = textOf(doc);
       const hash = await contentHash(text);
       return { doc, text, hash, id: vectorId(doc, hash) };
     }),
@@ -108,7 +110,7 @@ export async function syncIndex(
   opts: SyncOptions = {},
 ): Promise<SyncResult> {
   const batchSize = Math.max(1, opts.batchSize ?? 32);
-  const planned = await plan(docs);
+  const planned = await plan(docs, opts.textOf);
   const desiredByPath = groupByPath(planned.map((p) => ({ ...p, path: p.doc.path })));
   const paths = new Set<string>([...desiredByPath.keys(), ...(opts.knownPaths ?? [])]);
 

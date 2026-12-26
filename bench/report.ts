@@ -5,6 +5,7 @@ import type { DocumentsMeasures, DocumentsResult, QueryScores } from "./suites/d
 import type { PrivacyResult } from "./suites/privacy.ts";
 import type { RetrievalResult, RetrievalRow } from "./suites/retrieval.ts";
 import type { StaleResult, StaleRow } from "./suites/stale.ts";
+import type { UpdatesResult } from "./suites/updates.ts";
 import { DEV_PERCENT, type Split } from "./split.ts";
 
 export interface ReportMeta {
@@ -28,6 +29,7 @@ export interface BenchReport {
   meta: ReportMeta;
   retrieval?: RetrievalResult;
   stale?: StaleResult;
+  updates?: UpdatesResult;
   privacy?: PrivacyResult;
   consolidate?: ConsolidateResult;
   documents?: DocumentsResult;
@@ -58,6 +60,11 @@ function retrievalSection(res: RetrievalResult, splits: Split[]): string {
     });
     out.push(table(header, rows), "");
     for (const s of res.systems) if (s.unavailable) out.push(`${s.system}: ${s.unavailable}.`, "");
+    const folding = res.systems.filter((s) => s.splits[split]?.goldFolded !== undefined);
+    if (folding.length > 0) {
+      const text = folding.map((s) => `${s.system} ${s.splits[split]!.goldFolded!.length}`).join(", ");
+      out.push(`Queries where a gold line was folded under a newer line with the same key: ${text}.`, "");
+    }
 
     const types = [...new Set(res.systems.flatMap((s) => Object.keys(s.splits[split]?.byType ?? {})))].sort();
     if (types.length > 0) {
@@ -76,7 +83,7 @@ function retrievalSection(res: RetrievalResult, splits: Split[]): string {
 }
 
 function staleRow(r: StaleRow): string[] {
-  return [String(r.n), fmt(r.accuracyAt1), fmt(r.currentInTop5), fmt(r.staleLeakRate)];
+  return [String(r.n), fmt(r.accuracyAt1), fmt(r.currentInTop5), fmt(r.staleLeakRate), r.staleFlaggedRate === undefined ? "-" : fmt(r.staleFlaggedRate), r.staleUnnotedRate === undefined ? "-" : fmt(r.staleUnnotedRate), r.currentFoldedRate === undefined ? "-" : fmt(r.currentFoldedRate)];
 }
 
 function staleSection(res: StaleResult, splits: Split[]): string {
@@ -95,13 +102,39 @@ function staleSection(res: StaleResult, splits: Split[]): string {
     for (const s of res.systems) {
       for (const g of ["marked", "unmarked", "all"] as const) {
         const r = s.splits[split]?.[g];
-        rows.push(r ? [s.system, g, ...staleRow(r)] : [s.system, g, "n/a", "n/a", "n/a", "n/a"]);
+        rows.push(r ? [s.system, g, ...staleRow(r)] : [s.system, g, "n/a", "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"]);
       }
     }
-    out.push(table(["System", "Group", "Queries", "Current at 1", "Current in top 5", "Stale in top 5"], rows), "");
+    out.push(table(["System", "Group", "Queries", "Current at 1", "Current in top 5", "Stale in top 5", "Stale shown under the newer line", "Stale in top 5 without a note", "Current wrongly folded"], rows), "");
     for (const s of res.systems) if (s.unavailable) out.push(`${s.system}: ${s.unavailable}.`, "");
   }
   return out.join("\n");
+}
+
+function updatesSection(u: UpdatesResult, splits: Split[]): string {
+  const c = u.corpus;
+  return [
+    "## Suite 6: similar lines",
+    "",
+    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, 42 and 52 with later versions, and 36 from a review of small words (\"to work\", \"from work\"). 12 are two facts in exactly the same words, which cannot be told from an update. A noted pair stays in place in search and each line names the other, so a wrong note costs the reader a comparison and hides nothing.",
+    "",
+    table(
+      ["Split", "Updates", "Noted", "Missed", "Lookalikes", "Noted too", "Precision", "Recall"],
+      splits.flatMap((s) => {
+        const r = u.splits[s];
+        return r ? [[s, String(r.updates), String(r.tp), String(r.missed.length), String(r.unrelated), String(r.fp), fmt(r.precision), fmt(r.recall)]] : [];
+      }),
+    ),
+    "",
+    `Whole corpus: ${c.folded} of ${c.currentLines} current lines are folded because a newer line of the same file has the same key. ${c.foldedUnlabelled.length} of them are in no gold file:`,
+    "",
+    ...c.foldedUnlabelled.map((p) => `- ${p.older} under ${p.newer}`),
+    "",
+    `Lines that name a newer one to compare with: ${c.noted.length}.`,
+    "",
+    ...c.noted.map((p) => `- ${p.older} with ${p.newer}`),
+    "",
+  ].join("\n");
 }
 
 function privacySection(p: PrivacyResult): string {
@@ -215,5 +248,6 @@ export function renderMarkdown(report: BenchReport): string {
   if (report.privacy) out.push(privacySection(report.privacy));
   if (report.consolidate) out.push(consolidateSection(report.consolidate));
   if (report.documents) out.push(documentsSection(report.documents, m.splits));
+  if (report.updates) out.push(updatesSection(report.updates, m.splits));
   return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }

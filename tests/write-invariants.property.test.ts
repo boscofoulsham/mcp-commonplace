@@ -101,10 +101,11 @@ function violations(path: string, content: string, before: string | undefined, o
       const copies = facts.filter((f) => f.id === w.id || (factKey(f.text) === factKey(w.text) && oldTextById.get(f.id) !== factKey(f.text)));
       // The fact is fine if some copy is still current, or some copy was closed by a valid supersede (its
       // successor points back, is current and has the same key). Otherwise it was hidden (or deleted, which
-      // leaves no copy and is allowed: it shows in the diff).
+      // leaves no copy and is allowed: it shows in the diff). Only memory_supersede may close a further line against
+      // a current line that already points back at the first one it replaced.
       const replaced = (c: (typeof copies)[number]): boolean => {
         const s = c.supersededBy ? byId.get(c.supersededBy) : undefined;
-        return s !== undefined && s.supersedes === c.id && isLiveAt(s, TODAY) && (w.key === undefined || s.key === w.key) && (c.key === undefined || s.key === c.key);
+        return s !== undefined && (s.supersedes === c.id || (op === "memory_supersede" && s.supersedes !== undefined && c.supersedes !== s.id && (c.until ?? "9999") <= TODAY)) && isLiveAt(s, TODAY) && (w.key === undefined || s.key === w.key) && (c.key === undefined || s.key === c.key);
       };
       if (copies.length === 0 || copies.some((c) => isLiveAt(c, TODAY) || replaced(c))) continue;
       out.push(`D hidden: ${w.raw} -> ${copies.map((c) => c.raw).join(" | ")}`);

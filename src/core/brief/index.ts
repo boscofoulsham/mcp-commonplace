@@ -10,7 +10,7 @@ import { byId, FLOOR, gather, isGuidance, type Candidate, type Group } from "./g
 import { keyScope, lineIndex, oneLine, underOtherHeading, type LineIndex } from "./lines.ts";
 import type { BriefItem, BriefRequest, BriefResult, BriefSection, CheckFirst, LeftOut, ToRead } from "./types.ts";
 import { looksLikeInjection } from "./untrusted.ts";
-import { isRule } from "./words.ts";
+import { isRule, repoName } from "./words.ts";
 import { lineDate, splitByKey, UpdateFinder } from "./updates.ts";
 
 export type * from "./types.ts";
@@ -262,8 +262,8 @@ async function openRuns(runs: RunsOf | undefined, repo: string | undefined, note
   if (!runs || !Number.isSafeInteger(runs.owner)) return { runs: [], atLimit: false };
   try {
     const list = await runs.store.list(runs.owner!, { openOnly: true, limit: BRIEF_LIMITS.maxRuns });
-    const name = (r: string): string => r.toLowerCase().split("/").pop()!;
-    const mine = (r: Run): number => (repo && r.repo && name(r.repo) === name(repo) ? 0 : 1);
+    const wanted = repoName(repo ?? "").toLowerCase();
+    const mine = (r: Run): number => (wanted && r.repo && repoName(r.repo).toLowerCase() === wanted ? 0 : 1);
     const asks = (r: Run): number => (r.status === "needs_you" ? 0 : 1);
     const open = list.map(safeRun).sort((a, b) => mine(a) - mine(b) || asks(a) - asks(b) || b.updated_at.localeCompare(a.updated_at) || (a.id < b.id ? -1 : 1));
     return { runs: open, atLimit: list.length >= BRIEF_LIMITS.maxRuns };

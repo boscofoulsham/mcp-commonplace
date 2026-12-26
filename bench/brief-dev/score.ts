@@ -44,15 +44,24 @@ export interface TaskScore {
 
 /**
  * A line that says itself that its value is or may be old: memory_read's marker on a line that is not
- * current, the older value of a check_first pair, and the brief's guess that a newer line replaces it.
+ * current, the older value of a check_first pair, the brief's guess that a newer line replaces it, and the line that
+ * memory_search quotes as the older one of a pair.
  */
-const MARKED_OLD = /\[not current on |^\s*- older: |, may be replaced by \S+(?: \*)?\]$/;
+const MARKED_OLD = /\[not current on |^\s*- older: |, may be replaced by \S+(?: \*)?\]$|^ {3}(?:similar line, older|older line with the same key)/;
+/** memory_search writes its notes below the result they are about. */
+const NOTE = /^ {3}(?:similar|older) line/;
+
+function markedOld(lines: string[], i: number): boolean {
+  if (MARKED_OLD.test(lines[i]!)) return true;
+  for (let n = i + 1; n < lines.length && NOTE.test(lines[n]!); n++) if (lines[n]!.startsWith("   similar line, newer")) return true;
+  return false;
+}
 
 export function scoreText(task: DevTask, text: string): TaskScore {
   const lines = text.split("\n");
   const missing = task.needed.filter((r) => !lines.some((l) => l.includes(r.contains))).map((r) => r.contains);
   const shown = task.stale.filter((r) => lines.some((l) => l.includes(r.contains)));
-  const staleShown = shown.filter((r) => lines.some((l) => l.includes(r.contains) && !MARKED_OLD.test(l))).map((r) => r.contains);
+  const staleShown = shown.filter((r) => lines.some((l, i) => l.includes(r.contains) && !markedOld(lines, i))).map((r) => r.contains);
   return {
     id: task.id,
     found: task.needed.length - missing.length,

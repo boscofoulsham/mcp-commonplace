@@ -3,7 +3,7 @@
 // request spends its CPU on scoring rather than on YAML parsing.
 import { currentDocumentPaths } from "../documents.ts";
 import { computeLineId, parseFrontmatterAndBody, parseMemoryFile } from "../format.ts";
-import { entryKind, parseDocumentPath, slugOf } from "../paths.ts";
+import { entryKind, parseDocumentPath, projectNameOf, slugOf } from "../paths.ts";
 import { isFactStale } from "../staleness.ts";
 import { isoDay } from "../temporal.ts";
 import type { RetrievalDoc, Snapshot } from "../types.ts";
@@ -268,6 +268,34 @@ function uniqueId(id: string, used: Set<string>): string {
 export function passageText(doc: RetrievalDoc): string {
   if (doc.fileLevel) return doc.text === doc.fileName ? doc.text : `${doc.fileName}: ${doc.text}`;
   return `${doc.fileName}${doc.section ? ` (${doc.section})` : ""}: ${doc.text}`;
+}
+
+/** Descriptions are one sentence; a longer one is cut here so it cannot drown the fact it introduces. */
+const MAX_CONTEXT_CHARS = 200;
+
+/**
+ * The file's description as context for one of its lines, or "" when there is none worth using. File-level docs
+ * already are the description.
+ */
+export function contextOf(doc: RetrievalDoc): string {
+  const d = doc.description.trim();
+  return doc.fileLevel || d.length === 0 || d.startsWith("TODO") ? "" : d.slice(0, MAX_CONTEXT_CHARS);
+}
+
+/** The file's name with its project's folder name in front, unless the name already says it: "alpha > overview". */
+export function placeOf(doc: RetrievalDoc): string {
+  const project = projectNameOf(doc.path, doc.fileName);
+  return project ? `${project} > ${doc.fileName}` : doc.fileName;
+}
+
+/**
+ * passageText plus the project's folder name and the file's description, which often holds the everyday word a question uses ("the CTO",
+ * "pharmacy") where the line has only a name. What the reranker reads (docs/retrieval-v3.md).
+ */
+export function describedPassageText(doc: RetrievalDoc): string {
+  const context = contextOf(doc);
+  if (!context) return passageText({ ...doc, fileName: placeOf(doc) });
+  return `${placeOf(doc)}${doc.section ? ` > ${doc.section}` : ""} (${context}): ${doc.text}`;
 }
 
 /** Deterministic order for equal scores: path, then line, then id (plain code-unit comparison, same in every runtime). */

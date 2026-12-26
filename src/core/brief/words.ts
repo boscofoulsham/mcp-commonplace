@@ -223,3 +223,8 @@ const FOR_AGENTS = /\b(?:[Aa]gents?|[Aa]ssistants?|[Cc]hatbots?|AI (?:tools?|ass
 export function isAgentRule(text: string): boolean {
   return FOR_AGENTS.test(text) && isRule(text);
 }
+
+/** The name of a repository, however it was given: "app" for x/app, x/app/, https://github.com/x/app.git and git@github.com:x/app.git. */
+export function repoName(repo: string): string {
+  return repo.trim().replace(/(?:\.git|\/)+$/i, "").split(/[/:]/).pop()!;
+}

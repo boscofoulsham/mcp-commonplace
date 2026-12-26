@@ -3,6 +3,7 @@ import type { PrivacyCase, RetrievalCase, StaleCase } from "../bench/load.ts";
 import { pairKey, setPrecisionRecall } from "../bench/stats.ts";
 import { runRetrieval } from "../bench/suites/retrieval.ts";
 import { runStale } from "../bench/suites/stale.ts";
+import { scorePairs } from "../bench/suites/updates.ts";
 import { checkDataNotice, scorePrivacy } from "../bench/suites/privacy.ts";
 import { scoreConsolidation } from "../bench/suites/consolidate.ts";
 import type { BenchSystem } from "../bench/systems.ts";
@@ -72,6 +73,42 @@ describe("retrieval suite maths", () => {
     const res = await runRetrieval([temporal], [spy, rerank], ["test"]);
     expect(seen).toEqual(["2026-12-01"]);
     expect(res.systems[1]).toEqual({ system: "hybrid+rerank", unavailable: "not available in Node", splits: {} });
+  });
+});
+
+describe("update pairs", () => {
+  it("counts caught, missed and falsely flagged pairs", () => {
+    const pair = (id: string, older: string, newer: string, update: boolean) => ({ id, kind: "k", older, newer, update });
+    const r = scorePairs([
+      pair("a", "The pillow costs 29 pounds.", "The pillow costs 35 pounds.", true),
+      pair("b", "Farid likes phone calls.", "Write to him instead.", true),
+      pair("c", "The wholesale price is 14 pounds.", "The retail price is 29 pounds.", false),
+    ]);
+    expect(r).toMatchObject({ updates: 2, unrelated: 1, tp: 1, fp: 0, fn: 1, precision: 1, recall: 0.5, falseAlarms: [], missed: ["b"] });
+    const s = scorePairs([pair("d", "The podcast host is Rina.", "The podcast host is Jude.", true), pair("e", "Rina's dog is Rex.", "Rina's dog is Bella.", false)]);
+    expect(s).toMatchObject({ tp: 1, fp: 1, precision: 0.5, recall: 1, falseAlarms: ["e"], missed: [] });
+  });
+});
+
+describe("folding in the suites", () => {
+  const folding: BenchSystem = { ...fake("v3-lexical", { q: ["cur", "x"] }), folded: async () => new Map([["old1", "cur"], ["g", "x"]]) };
+
+  it("reports a stale line shown under the current one apart from a leak", async () => {
+    const c: StaleCase = { id: idIn("test", "f"), query: "q", current: "cur", stale: ["old1"], marked: false, split: "test" };
+    const res = await runStale([c], [folding, fake("v3-lexical+also", {})], ["test"]);
+    expect(res.systems[0]!.splits.test!.unmarked).toMatchObject({ staleLeakRate: 0, staleFlaggedRate: 1, currentFoldedRate: 0 });
+    expect(res.systems[1]!.unavailable).toMatch(/no other phrasings/);
+    const shown = (noted: string[]): BenchSystem => ({ ...fake("v3-lexical", { q: ["old1", "cur"] }), folded: async () => new Map(), compared: async () => new Map(noted.map((id) => [id, "cur"])) });
+    for (const [noted, rate] of [[["old1"], 0], [[], 1]] as const) {
+      const r = await runStale([c], [shown([...noted])], ["test"]);
+      expect(r.systems[0]!.splits.test!.unmarked).toMatchObject({ staleLeakRate: 1, staleUnnotedRate: rate });
+    }
+  });
+
+  it("names queries whose gold line was folded away", async () => {
+    const id = idIn("test", "g");
+    const res = await runRetrieval([{ id, type: "exact", query: "q", gold: ["g"], split: "test" }], [folding], ["test"]);
+    expect(res.systems[0]!.splits.test!.goldFolded).toEqual([id]);
   });
 });
 

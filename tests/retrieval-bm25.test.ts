@@ -78,6 +78,29 @@ describe("Bm25Retriever ranking", () => {
     expect(flat[0]!.score).toBeCloseTo(flat[1]!.score, 12);
   });
 
+  it("counts a project's folder name as a name of its files when asked to, as strongly as the file's own name", async () => {
+    const same = (name: string) => fm(name).replace(/description: .*/, "description: Invented notes.");
+    const docs = corpus({
+      "projects/alpha/overview.md": `${same("overview")}${fact("The budget is 900 pounds.")}\n`,
+      "projects/beta/overview.md": `${same("overview")}${fact("The budget is 400 pounds.")}\n`,
+      "projects/beta/topics/alpha.md": `${same("alpha")}${fact("The budget is 100 pounds.")}\n`,
+    });
+    const lines = async (opts: Bm25Options) => (await new Bm25Retriever(opts).retrieve("alpha budget", docs, 10)).filter((x) => !x.doc.fileLevel);
+    const v2 = await lines({});
+    expect(v2.map((x) => x.doc.path)).toEqual(["projects/beta/topics/alpha.md", "projects/alpha/overview.md", "projects/beta/overview.md"]);
+    expect(v2[1]!.score).toBeCloseTo(v2[2]!.score, 12);
+    const v3 = await lines({ projectNames: true });
+    expect(v3[2]!.doc.path).toBe("projects/beta/overview.md");
+    expect(v3[0]!.score).toBeCloseTo(v3[1]!.score, 12);
+    expect(await lines({})).toEqual(v2); // the two indexes of one corpus are kept apart
+  });
+
+  it("does not count a folder name twice when the file already has it", async () => {
+    const docs = corpus({ "projects/sleep-coach/profile.md": `${fm("Sleep Coach")}${fact("Costs 9 pounds.")}\n` });
+    const score = async (opts: Bm25Options) => (await new Bm25Retriever(opts).retrieve("sleep coach costs", docs, 10)).map((x) => x.score);
+    expect(await score({ projectNames: true })).toEqual(await score({}));
+  });
+
   it("weights a name match above a description match", async () => {
     const docs = corpus({
       "areas/budget.md": `---\nname: budget\ndescription: Money matters.\n---\n${fact("Quarterly plan agreed.")}\n`,
