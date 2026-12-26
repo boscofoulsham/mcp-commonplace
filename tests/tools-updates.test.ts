@@ -65,6 +65,22 @@ describe("memory_append possible_updates", () => {
     expect((await facts()).map((f) => f.text)).toContain(NEW);
   });
 
+  it("does not doubt a stated line because of an inferred one, or a line because of an earlier fact", async () => {
+    const append = async (line: string) => (await call("memory_append", { path: "areas/shop.md", lines: [line] })).data?.possible_updates;
+    expect(await append("[inferred] The pillow costs 35 pounds.")).toEqual([]);
+    expect(await append("[stated] The pillow costs 25 pounds. <!-- from:2025-01-01 -->")).toEqual([]);
+    expect(await append("[stated] The pillow costs 36 pounds. <!-- from:2026-06-01 -->")).toHaveLength(2);
+  });
+
+  it("offers nothing when facts add up", async () => {
+    await store.seed({ "areas/shop.md": `${SHOP}- [stated] Snoozly is stocked by Harlow Stores. <!-- by:grok at:2026-03-01 -->\n` });
+    const out = await call("memory_append", { path: "areas/shop.md", lines: ["[stated] Snoozly is stocked by Penrose Chemists.", "[stated] Snoozly is now stocked by Tillow Homeware."] });
+    expect(out.data?.possible_updates).toEqual([]);
+    const found = (await call("memory_search", { query: "who is Snoozly stocked by" })).data?.results as { text: string; outdated?: unknown[] }[];
+    expect(found.filter((r) => r.text.startsWith("Snoozly is"))).toHaveLength(3);
+    expect(found.some((r) => r.outdated?.length)).toBe(false);
+  });
+
   it("is empty for unrelated lines, new files and duplicates", async () => {
     expect((await call("memory_append", { path: "areas/shop.md", lines: ["[stated] The wholesale pillow costs 14 pounds."] })).data?.possible_updates).toEqual([]);
     expect((await call("memory_append", { path: "areas/new.md", lines: [`[stated] ${NEW}`] })).data?.possible_updates).toEqual([]);
@@ -93,8 +109,11 @@ describe("closing the old line after the append", () => {
     await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
     const after = await facts();
     expect(after.filter((f) => f.text === NEW)).toHaveLength(1);
-    expect(after.find((f) => f.id === NEW_ID)).toMatchObject({ at: TODAY, from: TODAY });
-    expect(after.find((f) => f.id === OLD_ID)).toMatchObject({ until: TODAY, supersededBy: NEW_ID });
+    // The saved line keeps its key, and the closed one joins it, so later writes to this key stay protected.
+    expect(after.find((f) => f.id === NEW_ID)).toMatchObject({ at: TODAY, from: TODAY, key: "pillow.price" });
+    expect(after.find((f) => f.id === OLD_ID)).toMatchObject({ until: TODAY, supersededBy: NEW_ID, key: "pillow.price" });
+    const again = await call("memory_append", { path: "areas/shop.md", lines: ["[stated] The pillow costs 40 pounds. <!-- key:pillow.price -->"] });
+    expect(again.data?.needs_supersede).toMatchObject([{ key: "pillow.price", current_line_id: NEW_ID }]);
   });
 
   it("reuses a line that stands above the old one, and leaves other lines in place", async () => {
@@ -104,14 +123,45 @@ describe("closing the old line after the append", () => {
     expect((await facts()).map((f) => f.text)).toEqual([OLD, NEW, "The pillow case costs 9 pounds.", "Returns are free for 30 days."]);
   });
 
-  it("does not take over a line that is already part of a chain", async () => {
-    const id = computeLineId(NEW, TODAY);
-    await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW}`] });
-    await call("memory_supersede", { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` });
-    const caseId = computeLineId("The pillow case costs 9 pounds.", "2026-03-01");
-    await expect(call("memory_supersede", { path: "areas/shop.md", line_id: caseId, new_line: `[stated] ${NEW}` })).rejects.toMatchObject({
-      code: "INVALID_FORMAT",
-      details: { line_id: id },
+  describe("with two older values that piled up", () => {
+    const MID = "The pillow costs 31 pounds.";
+    const MID_ID = computeLineId(MID, "2026-05-01");
+    const seed = (key = "") => store.seed({ "areas/shop.md": `${SHOP}- [stated] ${MID} <!-- by:grok at:2026-05-01${key} -->\n` });
+    const append = async (): Promise<Record<string, unknown>[]> => {
+      const out = await call("memory_append", { path: "areas/shop.md", lines: [`[stated] ${NEW}`] });
+      return (out.data?.possible_updates as { supersede_with: Record<string, unknown> }[]).map((u) => u.supersede_with);
+    };
+
+    it("every supersede_with works, and search then shows no old value", async () => {
+      await seed();
+      const calls = await append();
+      expect(calls.map((c) => c.line_id)).toEqual([OLD_ID, MID_ID]);
+      for (const c of calls) expect((await call("memory_supersede", c)).data).toMatchObject({ new_line: { line_id: NEW_ID } });
+      const after = await facts();
+      expect(after).toHaveLength(5);
+      expect(after.find((f) => f.id === NEW_ID)).toMatchObject({ supersedes: OLD_ID, from: TODAY, at: TODAY, by: "claude-code" });
+      for (const id of [OLD_ID, MID_ID]) expect(after.find((f) => f.id === id)).toMatchObject({ until: TODAY, supersededBy: NEW_ID });
+      expect((await call("memory_search", { query: "what does the pillow cost" })).text).not.toMatch(/29 pounds|31 pounds/);
+      // Closing the same line twice is still refused.
+      await expect(call("memory_supersede", calls[1]!)).rejects.toMatchObject({ code: "INVALID_FORMAT" });
+    });
+
+    it("passes on the key of the second line, and works in either order", async () => {
+      for (const reverse of [false, true]) {
+        await seed(" key:pillow.price");
+        const calls = await append();
+        for (const c of reverse ? calls.reverse() : calls) await call("memory_supersede", c);
+        const after = await facts();
+        expect(after.filter((f) => f.text === NEW)).toMatchObject([{ id: NEW_ID, key: "pillow.price", supersedes: reverse ? MID_ID : OLD_ID }]);
+        expect(after.find((f) => f.id === MID_ID)).toMatchObject({ key: "pillow.price", supersededBy: NEW_ID });
+      }
+    });
+
+    it("does not move the start of a line that already replaced another", async () => {
+      await seed();
+      const calls = await append();
+      await call("memory_supersede", calls[0]!);
+      await expect(call("memory_supersede", { ...calls[1], from: "2026-12-01" })).rejects.toMatchObject({ code: "INVALID_FORMAT", details: { from: TODAY } });
     });
   });
 });

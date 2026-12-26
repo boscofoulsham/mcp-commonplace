@@ -114,7 +114,7 @@ function updatesSection(u: UpdatesResult, splits: Split[]): string {
   return [
     "## Suite 5: unmarked update check",
     "",
-    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing.",
+    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing, and 73 more after a review showed that facts that add up were missing.",
     "",
     table(
       ["Split", "Updates", "Caught", "Lookalikes", "Wrongly flagged", "Precision", "Recall"],

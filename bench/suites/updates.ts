@@ -3,7 +3,8 @@
 //
 // The corpus has no label for every pair, so flagged pairs that no gold file knows are listed for a person to
 // judge, never counted as right or wrong. The pairs were written by the author of the check: the first 130 before the
-// code, 28 more ("cue-" ids) after a unit test showed that no lookalike had a word of change in it.
+// code, 28 more ("cue-" ids) after a unit test showed that no lookalike had a word of change in it, and 73
+// ("add-", "add2-") after a review showed that none was about facts that add up.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";

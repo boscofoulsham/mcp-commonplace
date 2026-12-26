@@ -70,7 +70,20 @@ const VERB =
 /** One holder at a time: "Farid leads the design team" and "Greta leads the design team" cannot both be current. */
 const ROLE = /\b(?:leads?|owns?|runs?|manages?|hosts?|heads?|handles?|chairs?|(?:has )?taken over|took over|responsible for|in charge of)\b/i;
 /** Things that happen more than once: another date is another event, not a correction. */
-const EVENT = /\b(?:met|visited|spoke|called|presented|attended|covered|lasted|shipped|happened|interviewed|said|told|asked|ran|tested)\b/i;
+const EVENT = /\b(?:met|visited|spoke|called|presented|attended|covered|lasted|shipped|happened|interviewed|said|told|asked|ran|tested|scored|weighed|ordered|placed|bought|sold|donated|took(?! over))\b/i;
+/** The same as a noun ("Order of 500 units", "has a dentist appointment on 4 June"), and "Farid paid Hanbury", not "the paid plan". */
+const REPEAT =
+  /^(?!(?:the|our|my|his|her|their) )(?:\p{L}+ )?paid |(?:^|\b(?:an?|another|had|has) (?:[\p{L}-]+ )?)(?:orders?|invoices?|payments?|refunds?|donations?|grants?|deliver(?:y|ies)|shipments?|meetings?|calls?|interviews?|appointments?|visits?|trips?|sessions?|workouts?|class|gym) (?:of|for|from|with|at|in|on|to)\b/iu;
+/** The newer line says that it adds to what was there. */
+const ADDS = /\b(?:also|another|additional|additionally|as well|too)\b/i;
+/** The newer line says that the old value is gone. "Now" does not: "now stocked by Penrose" may be one more shop. */
+const REPLACES = /\b(?:no longer|instead|replaced|replaces|taken over|took over|renamed|(?:moved|switched|changed|migrated) (?:.{1,60}? )?to)\b/i;
+/** Relations that hold several names at once: customers, shops, languages, supported apps. */
+const LIST =
+  /\b(?:includ(?:es?|ing)|supports?|works? (?:well )?with|worked with|uses?|stock(?:s|ed)|sells?|sold|ships? to|comes? in|available|compatible|integrat\p{L}+|connects?|syncs?|speaks?|sponsor(?:s|ed)|published|translated|interested|allergic|likes?|customers|clients|competitors|investors|partners|suppliers|stockists|sponsors|(?<!\b(?:main|primary|only|default) )(?:customer|client|competitor|investor|partner|supplier|stockist|sponsor))\b/iu;
+/** Relations that hold one name at a time without saying so: "run by", "lives in", "the default region is". */
+const SINGLE =
+  /\b(?:led|run|owned|managed|hosted|headed|handled|chaired) by\b|\b(?:reports? to|lives? in|based in|located in|hosted on)\b|^(?:(?:[Tt]he|[Oo]ur|[Mm]y|[Hh]is|[Hh]er|[Tt]heir|[Ii]ts|\p{L}+(?: \p{L}+)?'s) (?:[^\s.]+ ){1,8}?)(?:is|was) (?:now )?(?:(?:in|at|called|named|on (?=\p{L}+days?\b)) ?)?(?:the )?\p{Lu}/u;
 
 /** Before the verb, after it, or after the first value ("Runway is 16 months | at the current burn rate"). */
 type Place = "subject" | "rest" | "tail";
@@ -94,6 +107,10 @@ interface Analysis {
   strongCue: boolean;
   role: boolean;
   event: boolean;
+  adds: boolean;
+  replacesOld: boolean;
+  list: boolean;
+  single: boolean;
 }
 
 const TOKEN =
@@ -127,7 +144,12 @@ function analyse(text: string): Analysis {
     cue: CUE.test(text),
     strongCue: STRONG_CUE.test(text),
     role: ROLE.test(text),
-    event: EVENT.test(text),
+    // "The call was pushed to 9 May" is the same call; without such words two dates are two calls.
+    event: EVENT.test(text) || (REPEAT.test(text) && !STRONG_CUE.test(text)),
+    adds: ADDS.test(text),
+    replacesOld: REPLACES.test(text),
+    list: LIST.test(text),
+    single: SINGLE.test(text),
   };
   const toks = [...text.matchAll(TOKEN)].map((m) => m[0]);
   const low = toks.map((t) => t.toLowerCase());
@@ -136,6 +158,11 @@ function analyse(text: string): Analysis {
   let tailFrom = Infinity;
   const place = (i: number): Place => (i >= tailFrom ? "tail" : inSubject ? "subject" : "rest");
   const old: [string, string][] = [];
+  const addMoney = (value: string, unit: string, i: number): void => {
+    // A price in pounds and one in euros are two prices, so each currency is a kind of its own.
+    const currency = /^(?:£|pounds?|gbp|pence)/.test(unit) ? "gbp" : /^(?:€|euros?)/.test(unit) ? "eur" : "usd";
+    addValue(`money ${currency}`, value, i);
+  };
   const addValue = (kind: string, value: string, i: number): void => {
     if (tailFrom === Infinity) tailFrom = i + (kind === "count" ? 2 : 1);
     // "from 60 to 120": 60 is the old value. Kept only if it is all there is ("true from 3 March").
@@ -160,7 +187,7 @@ function analyse(text: string): Analysis {
     const t = toks[i]!;
     const l = low[i]!;
     const next = low[i + 1] ?? "";
-    if (/^[£$€]/.test(t)) addValue("money", amount(t), i);
+    if (/^[£$€]/.test(t)) addMoney(amount(t), t, i);
     else if (/^\d{4}-\d{2}-\d{2}$/.test(t)) addValue("date", `${Number(t.slice(5, 7))}-${Number(t.slice(8))}`, i);
     else if (/%$/.test(t)) addValue("percent", amount(t), i);
     else if (/^\d{1,2}[:.]\d{2}\s?(?:am|pm)?$/.test(l) && (/[:apm]/.test(l) || low[i - 1] === "at") || /^\d{1,2}\s?(?:am|pm)$/.test(l)) addValue("time", clock(l), i);
@@ -181,7 +208,7 @@ function analyse(text: string): Analysis {
         addValue("date", `${MONTHS.get(before)}-${n}`, i - 1);
       } else if (LABELS.has(before)) out.labels.add(`${before} ${n}`);
       else if (/^20\d\d$/.test(t)) addValue("year", n, i);
-      else if (/^(?:pounds?|gbp|dollars?|euros?|pence)$/.test(next)) addValue("money", n, i);
+      else if (/^(?:pounds?|gbp|dollars?|euros?|pence)$/.test(next)) addMoney(n, next, i);
       else if (/^(?:percent|pc)$/.test(next) || (next === "per" && low[i + 2] === "cent")) addValue("percent", n, i);
       else if (DURATIONS.has(next)) {
         addValue("duration", `${n} ${next.replace(/s$/, "")}`, i);
@@ -260,6 +287,7 @@ export function looksLikeUpdate(older: UpdateLine, newer: UpdateLine): boolean {
   if (older.key && newer.key) return older.key === newer.key;
   const a = analysisOf(older);
   const b = analysisOf(newer);
+  if (b.adds && !b.replacesOld) return false;
   if (a.labels.size !== b.labels.size || [...a.labels].some((l) => !b.labels.has(l))) return false;
   let shared = 0;
   for (const w of a.content.keys()) if (b.content.has(w)) shared++;
@@ -283,6 +311,10 @@ export function looksLikeUpdate(older: UpdateLine, newer: UpdateLine): boolean {
     } else if (va.size !== vb.size) return false;
   }
   if (changes > 1) return false;
+  // Most slots can hold several names or weekdays, so another one counts as a new value only if the slot holds one at a
+  // time or the newer line says the old one is gone. For a weekday "now" will do ("the team now meets on Thursday").
+  const oneAtATime = b.replacesOld || (!a.list && !b.list && a.single && b.single);
+  if (changed === "weekday" && !oneAtATime && !b.cue) return false;
   if (changed && ((a.event && b.event) || a.negated !== b.negated)) return false;
 
   if (changed) {
@@ -311,7 +343,7 @@ export function looksLikeUpdate(older: UpdateLine, newer: UpdateLine): boolean {
   if (!restA.every((w) => nameAt(a, w)) || !restB.every((w) => nameAt(b, w))) return false;
   const inFront = restA.some((w) => a.content.get(w) === "subject") || restB.some((w) => b.content.get(w) === "subject");
   if (inFront) return a.role && b.role && shared >= 2;
-  return shared >= 2 || (b.cue && shared >= 1);
+  return oneAtATime && (shared >= 2 || b.cue);
 }
 
 /** -1 when `a` is older than `b`, 1 when newer, 0 when their dates cannot tell. */

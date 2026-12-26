@@ -38,6 +38,11 @@ describe("looksLikeUpdate", () => {
     ["tool", "Error tracking runs on Trackly.", "Error tracking moved to Faultline."],
     ["status", "The referral programme is live.", "The referral programme is paused."],
     ["negation", "Personal devices are allowed for work email.", "Personal devices are no longer allowed for work email."],
+    ["one holder, no word of change", "The podcast host is Rina Cole.", "The podcast host is Jude Amari."],
+    ["a list, but the newer line says it replaces", "Our courier partner is Swiftbox.", "We switched courier partner to Parcelhop."],
+    ["a call that moved", "Call with Dana Pell on 6 May.", "The call with Dana Pell was pushed to 9 May."],
+    ["a weekday that moved", "The team meets on Tuesday.", "The team now meets on Thursday."],
+    ["paid as an adjective", "Sam's paid ad budget is 8,000 pounds.", "Sam's paid ad budget is 9,000 pounds."],
   ])("pairs a new value: %s", (_kind, older, newer) => {
     expect(flagged(older, newer)).toBe(true);
   });
@@ -56,6 +61,15 @@ describe("looksLikeUpdate", () => {
     ["same value, other words", "The free trial is 7 days long.", "The free trial lasts 7 days."],
     ["two values of different kinds", "The referral reward is 5 pounds.", "The referral reward is paid within 30 days."],
     ["a limit and a size", "No more than two people from one team may be away.", "The team is 18 people."],
+    ["customers add up", "Snoozly's customers include Harlow.", "Snoozly's customers include Penrose."],
+    ["one more shop, with now", "Snoozly is stocked by Harlow Stores.", "Snoozly is now stocked by Penrose Chemists."],
+    ["one more, with now", "Rina mentors Jude.", "Rina now mentors Ivo."],
+    ["one more, with also", "The podcast is hosted by Rina.", "The podcast is also hosted by Jude."],
+    ["another order", "Order of 500 units placed with Hanbury.", "Order of 800 units placed with Hanbury."],
+    ["another call", "Call with Dana Pell on 6 May.", "Call with Dana Pell on 20 May."],
+    ["another payment", "Farid paid Hanbury 500 pounds.", "Farid paid Hanbury 800 pounds."],
+    ["another weekday", "Yoga class on Wednesday.", "Yoga class on Saturday."],
+    ["two currencies", "The blanket costs 60 pounds.", "The blanket costs 70 euros."],
     ["same text", "The pillow costs 29 pounds.", "The pillow costs 29 pounds."],
   ])("leaves apart: %s", (_kind, older, newer) => {
     expect(flagged(older, newer)).toBe(false);

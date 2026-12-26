@@ -203,3 +203,29 @@
 {"id": "add-no-33", "kind": "schedule", "older": "Rina works from home on Mondays.", "newer": "Rina works from home on Fridays.", "update": false}
 {"id": "add-no-34", "kind": "schedule", "older": "The newsletter goes out on Tuesdays.", "newer": "The newsletter goes out on Fridays.", "update": false}
 {"id": "add-no-35", "kind": "currency", "older": "The blanket costs 60 pounds.", "newer": "The blanket costs 70 euros.", "update": false}
+{"id": "add2-no-01", "kind": "additive", "older": "Rina owns a flat in Cardiff.", "newer": "Rina owns a flat in Leeds.", "update": false}
+{"id": "add2-no-02", "kind": "additive", "older": "Rina has a cousin in Dublin.", "newer": "Rina has a cousin in Oslo.", "update": false}
+{"id": "add2-no-03", "kind": "additive", "older": "Jude plays the piano on the podcast.", "newer": "Jude plays the violin on the podcast.", "update": false}
+{"id": "add2-no-04", "kind": "additive", "older": "The course was reviewed by Sleepwell Weekly.", "newer": "The course was reviewed by Pillow Post.", "update": false}
+{"id": "add2-no-05", "kind": "additive", "older": "Farid is a trustee of the Harlow Trust.", "newer": "Farid is a trustee of the Orbell Fund.", "update": false}
+{"id": "add2-no-06", "kind": "additive", "older": "The app logs in with Keyring.", "newer": "The app logs in with Passbook.", "update": false}
+{"id": "add2-no-07", "kind": "additive", "older": "Snoozly won the Restful Design Award.", "newer": "Snoozly won the Quiet Tech Award.", "update": false}
+{"id": "add2-no-08", "kind": "additive", "older": "The pillow is recommended by Dr Marsh.", "newer": "The pillow is recommended by Dr Pell.", "update": false}
+{"id": "add2-no-09", "kind": "additive", "older": "Greta mentors Jude.", "newer": "Greta mentors Ivo.", "update": false}
+{"id": "add2-no-10", "kind": "additive", "older": "The team has offices in Bristol.", "newer": "The team has offices in Porto.", "update": false}
+{"id": "add2-no-11", "kind": "additive", "older": "Snoozly's advisor is Dana Pell.", "newer": "Snoozly's advisor is Ivo Marsh.", "update": false}
+{"id": "add2-no-12", "kind": "additive", "older": "Our reseller in Wales is Tillow Homeware.", "newer": "Our reseller in Wales is Marden Living.", "update": false}
+{"id": "add2-no-13", "kind": "additive", "older": "The newsletter is read by staff at Harlow.", "newer": "The newsletter is read by staff at Penrose.", "update": false}
+{"id": "add2-no-14", "kind": "additive-cue", "older": "The pillow is recommended by Dr Marsh.", "newer": "The pillow is now recommended by Dr Pell.", "update": false}
+{"id": "add2-no-15", "kind": "additive-cue", "older": "Rina mentors Jude.", "newer": "Rina now mentors Ivo.", "update": false}
+{"id": "add2-no-16", "kind": "additive-cue", "older": "The podcast can be heard on Tunewell.", "newer": "The podcast can now be heard on Earshot.", "update": false}
+{"id": "add2-no-17", "kind": "additive-cue", "older": "The course is taught in Leeds.", "newer": "The course is now taught in Cardiff too.", "update": false}
+{"id": "add2-no-18", "kind": "additive-cue", "older": "Snoozly has a shop in Bristol.", "newer": "Snoozly now has a shop in Leeds.", "update": false}
+{"id": "add2-no-19", "kind": "repeat", "older": "Refund of 40 pounds to a customer in Leeds.", "newer": "Refund of 65 pounds to a customer in Leeds.", "update": false}
+{"id": "add2-no-20", "kind": "repeat", "older": "Delivery from Hanbury on 3 May.", "newer": "Delivery from Hanbury on 17 May.", "update": false}
+{"id": "add2-no-21", "kind": "repeat", "older": "Bug fixed in the sleep timer on 2 June.", "newer": "Bug fixed in the sleep timer on 9 July.", "update": false}
+{"id": "add2-no-22", "kind": "repeat", "older": "Rina ran 8 kilometres in the park.", "newer": "Rina ran 11 kilometres in the park.", "update": false}
+{"id": "add2-no-23", "kind": "repeat", "older": "Jude took 2 days of leave in the spring.", "newer": "Jude took 4 days of leave in the spring.", "update": false}
+{"id": "add2-no-24", "kind": "repeat", "older": "Donation of 100 pounds to the sleep charity.", "newer": "Donation of 250 pounds to the sleep charity.", "update": false}
+{"id": "add2-no-25", "kind": "schedule", "older": "Greta swims on Tuesdays.", "newer": "Greta swims on Thursdays.", "update": false}
+{"id": "add2-no-26", "kind": "schedule", "older": "The bins are collected on Monday.", "newer": "The bins are collected on Friday.", "update": false}
