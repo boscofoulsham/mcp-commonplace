@@ -1,5 +1,6 @@
 // Files that are in the memory repository but whose text the store could not get. "Could not read" is never "does not
 // exist": such a file is never offered as free to create, never edited, and named once in every answer it is missing from.
+import { looksLikeInjection } from "./brief/untrusted.ts";
 import { gitBlobSha } from "../store/memory.ts";
 import { entryKind, MEMORY_ROOTS } from "./paths.ts";
 import { MemoryError, type FileChange, type Snapshot, type StoredFile, type UnreadFile } from "./types.ts";
@@ -68,10 +69,22 @@ export async function checkedChanges(snap: Snapshot, changes: FileChange[]): Pro
   });
 }
 
-/** One sentence for the reply of a tool that read the whole memory, or nothing when it could read all of it. */
+/**
+ * The name of an unread file as a reply may print it. Nobody checked it when it was made, so it stays on one line, and one
+ * that reads as an order to an AI or as a heading is not quoted.
+ */
+function printedName(path: string): string {
+  const name = path.replace(/[\p{Cc}\s\u2028\u2029]+/gu, " ").trim();
+  const heading = /(?:^|[\n\r\u0085\u2028\u2029/])\s*#{1,6}\s/.test(path);
+  return heading || looksLikeInjection(name) || looksLikeInjection(name.replace(/[-_/.]+/g, " ")) ? "a file with an unusual name" : name;
+}
+
+/** One sentence for the reply of a tool that read the whole memory, or nothing when it could read all of it. It names `most` files; 0 only counts them. */
 export function unreadWarning(unread: readonly UnreadFile[] | undefined, most = 5): string | undefined {
   const used = (unread ?? []).filter((u) => !u.path.startsWith("evals/"));
   if (used.length === 0) return undefined;
-  const named = used.slice(0, most).map((u) => `${u.path} (${u.reason})`).join(", ");
-  return `Not included, because ${used.length === 1 ? "this file" : "these files"} could not be read: ${named}${used.length > most ? ` and ${used.length - most} more` : ""}. Do not take what they hold for missing; tell the user.`;
+  const missing = "Do not take what they hold for missing; tell the user.";
+  if (most === 0) return `Not included, because ${used.length} file${used.length === 1 ? "" : "s"} could not be read. ${missing}`;
+  const named = used.slice(0, most).map((u) => `${printedName(u.path)} (${u.reason})`).join(", ");
+  return `Not included, because ${used.length === 1 ? "this file" : "these files"} could not be read: ${named}${used.length > most ? ` and ${used.length - most} more` : ""}. ${missing}`;
 }

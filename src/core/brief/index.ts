@@ -463,9 +463,12 @@ export async function buildMemoryBrief(
     }
   }
 
-  // Where the work stands: the last lines of its log, before older lines that share more words with the task.
+  // Where the work stands: the newest line of its log, then the lines before it for as long as no fact of the file
+  // that is not such an entry is worth more. A file can be half standing facts and half dated notes, and the notes must not push the facts out.
   const latest: Candidate[] = [];
   spent = 0;
+  const entries = new Set(index.files.get(found.latest[0]?.path ?? "")?.log()?.filter((l) => l.entry).map((l) => l.doc));
+  const standingFacts = candidates.filter((c) => c.doc.path === found.latest[0]?.path && !entries.has(c.doc));
   for (const d of found.latest) {
     const c = byDoc.get(d);
     if (!c) continue;
@@ -479,6 +482,7 @@ export async function buildMemoryBrief(
     const cost = lineCost(c);
     // The newest lines and no others: a gap in the middle would hide what changed.
     if (latest.length > 0 && spent + cost > room * SHARE.latest) break;
+    if (latest.length > 0 && standingFacts.some((o) => free(o) && worth(o) > worth(c))) break;
     used += heading;
     if (!take(c, latest.length > 0 ? room * 0.4 : room * 0.6)) {
       used -= heading;

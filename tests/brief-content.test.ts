@@ -86,6 +86,15 @@ describe("the newest line of a log that fits the task", () => {
     expect(a.tokens).toBeLessThanOrEqual(max_tokens);
   });
 
+  it.each([600, 1000, 1500])("keeps the standing facts of a file that is half facts, half dated notes, at %i tokens", async (max_tokens) => {
+    const facts = ["The greenhouse glass is 4 mm thick.", "The greenhouse door opens inward.", "The greenhouse heater runs on gas.", "The greenhouse stands behind the shed.", "The greenhouse bench holds forty pots.", "The greenhouse roof vent is broken."];
+    const notes = Array.from({ length: 12 }, (_, i) => line(`2026-12-${i + 10} Moved the receipts to folder ${i}, sorted the inbox, renamed the scans and filed the paper copies in the drawer by date.`, `2026-12-${i + 10}`));
+    const files = { ...others, "preferences.md": rules, "areas/greenhouse.md": file("Greenhouse", [...facts.map((f) => line(f, "2026-05-02")), ...notes]) };
+    const a = await answer({ files, input: { task: "Continue the greenhouse", max_tokens } });
+    expect(a.text).toContain("## Latest in areas/greenhouse.md\n- 2026-12-21 Moved the receipts to folder 11,");
+    for (const f of facts) expect(a.text).toContain(f);
+  });
+
   it("takes the log the task names before one that only another phrasing names", async () => {
     const a = await answer({ files: { ...many, "areas/piano-lid.md": file("Piano lid", log("lid", 12)) }, input: { task: "Continue the kiln", also: ["piano lid", "canoe"], max_tokens: 500 } });
     expect(a.text).toContain("## Latest in areas/kiln.md\n- 2026-12-24 09:00 kiln step 11:");

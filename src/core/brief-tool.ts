@@ -49,9 +49,9 @@ const memoryBrief: ToolDef = {
     }
     const input = parsed.data;
     const snapshot = await ctx.store.snapshot();
-    // Files that could not be read are named in both forms, inside max_tokens: a small budget names fewer of them.
+    // Files that could not be read are named in both forms, inside max_tokens: a small budget names fewer of them, or only counts them.
     const most = input.max_tokens ?? BRIEF_LIMITS.defaultTokens;
-    const warning = [5, 4, 3, 2, 1].map((n) => unreadWarning(snapshot.unread, n)).find((w, i) => !w || i === 4 || w.length <= most);
+    const warning = [5, 4, 3, 2, 1, 0].map((n) => unreadWarning(snapshot.unread, n)).find((w, i) => !w || i === 5 || JSON.stringify(w).length <= most);
     const result = await buildMemoryBrief(
       snapshot,
       {

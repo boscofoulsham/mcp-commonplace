@@ -19,6 +19,8 @@ export interface LogLine {
   doc: RetrievalDoc;
   /** "2026-12-26 09:05", or the day and a space. Sorts as text. */
   when: string;
+  /** Written down as an entry, with a day. The other lines of a log can be facts that stand. */
+  entry: boolean;
 }
 
 export interface FileInfo {
@@ -134,19 +136,19 @@ function newestFirst(path: string, lines: RetrievalDoc[], today: string): LogLin
     if (!LOG_NAME.test(slugOf(path))) return null;
     times = times.map((t, i) => t ?? (lines[i]!.at ? { day: lines[i]!.at, time: "" } : null));
   }
-  const keyed = lines.map((d, i) => ({ d, key: times[i] ? `${times[i].day} ${times[i].time}` : "" }));
+  const keyed = lines.map((d, i) => ({ d, key: times[i] ? `${times[i].day} ${times[i].time}` : "", entry: times[i] !== null }));
   const keys = keyed.filter((k) => k.key !== "").map((k) => k.key);
   const falls = keys.filter((k, i) => i > 0 && k < keys[i - 1]!).length;
   const rises = keys.filter((k, i) => i > 0 && k > keys[i - 1]!).length;
   if (falls > rises) keyed.reverse();
   let last = "";
-  const placed = keyed.map(({ d, key }, i) => {
+  const placed = keyed.map(({ d, key, entry }, i) => {
     // "2026-12-26 " after "2026-12-26 09:05": the same day, and written later.
     if (key === "" || (key.endsWith(" ") && last.startsWith(key))) key = last;
     last = key;
-    return { doc: d, when: key, i };
+    return { doc: d, when: key, entry, i };
   });
-  return placed.sort((a, b) => (a.when === b.when ? b.i - a.i : a.when > b.when ? -1 : 1)).map(({ doc, when }) => ({ doc, when }));
+  return placed.sort((a, b) => (a.when === b.when ? b.i - a.i : a.when > b.when ? -1 : 1)).map(({ doc, when, entry }) => ({ doc, when, entry }));
 }
 
 /** `corpus` is every line of `snapshot`, `visible` the ones current on `now`. */
