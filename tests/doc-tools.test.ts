@@ -486,6 +486,53 @@ describe("privacy filter on text split to slip past it", () => {
     }
   });
 
+  it("refuses a National Insurance number, NHS number or personal health sentence wrapped over a line break", async () => {
+    const { ctx } = await setup();
+    const ni = ["AB", "12", "34", "56", "C"];
+    const wrapped = [
+      `Her NI number is ${ni.slice(0, 3).join(" ")}\n${ni.slice(3).join(" ")} on file`,
+      `Her NI number is ${ni[0]}\n${ni.slice(1).join(" ")} on file`,
+      `Her NI number is ${ni.slice(0, 4).join("")}\n${ni[4]} on file`,
+      `Her NHS number is ${"943"}\n${["476", "5919"].join(" ")}`,
+      `Her NHS number is ${"94347"}\n${"65919"} on the letter`,
+      "In March Sarah was diagnosed\nwith diabetes and took leave.",
+      "In March my\ndoctor said my blood\npressure was 150 mmhg.",
+    ];
+    for (const text of wrapped) {
+      const err = await save(ctx, `Intro.\n${text}`);
+      expect(err.code, text).toBe("PRIVACY_REFUSED");
+    }
+    const health = await save(ctx, `Intro.\n${wrapped[5]}`);
+    expect((health.details!.findings as Array<{ line: number; category: string }>)[0]).toMatchObject({ line: 2, category: "health_personal" });
+  });
+
+  it("does not read a new sentence, heading, list item or speaker turn as the rest of a health sentence", async () => {
+    const { ctx } = await setup();
+    const separate = [
+      "Thanks to Sarah.\ndiabetes products are next quarter's topic.",
+      "Notes from Sarah\nDiabetes range: launch plan",
+      "Owner: Sarah\n- diabetes range launch plan",
+      "Reviewed by Sarah\n\ndiabetes range launch plan",
+      "The team saw Sarah\ndiabetes app screens for the clinic",
+      "NHS trust call 020 7946 0000\n2026 plan follows.",
+      "Room AB\n12 chairs and 34 tables",
+    ];
+    for (const [i, text] of separate.entries()) {
+      const out = await call(ctx, "memory_save_document", { ...BRIEF, source_url: `urn:doc:${i}`, text });
+      expect(out.data.unchanged, text).toBe(false);
+    }
+  });
+
+  it("keeps to its stated limits: digit-only line pairs and a password under its label are not caught", async () => {
+    // SECURITY.md and docs/memory-format.md state these. If one starts being refused, update both.
+    const { ctx } = await setup();
+    const ones = "1111";
+    const missed = [`Card:\n4111 ${ones}\n${ones} ${ones}\nThanks`, `The wifi password:\n${["Qx7", "vulpine92!"].join("")}`];
+    for (const [i, text] of missed.entries()) {
+      expect((await call(ctx, "memory_save_document", { ...BRIEF, source_url: `urn:doc:${i}`, text })).data.unchanged).toBe(false);
+    }
+  });
+
   it("does not refuse tables of numbers or ordinary wrapped prose", async () => {
     const { ctx } = await setup();
     const table = Array.from({ length: 400 }, (_, i) => `${4000 + i} ${5200 + i}`).join("\n");

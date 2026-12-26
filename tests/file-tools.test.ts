@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../src/core/documents.ts";
 import { signToken, type UploadClaims } from "../src/core/files.ts";
 import { TOOLS } from "../src/core/tools.ts";
-import { MemoryError, type ToolContext } from "../src/core/types.ts";
+import { MemoryError, type Snapshot, type ToolContext } from "../src/core/types.ts";
 import { InMemoryBlobStore } from "../src/store/blobs-memory.ts";
 import { InMemoryStore } from "../src/store/memory.ts";
 import { handleFileRequest } from "../src/worker/files.ts";
@@ -616,5 +616,62 @@ describe("memory held by uploads", () => {
     await new Promise((r) => setTimeout(r, 20));
     finish.at(-1)!();
     expect((await last).status).toBe(413);
+  });
+});
+
+/** One Worker isolate's view of a shared store: like GitHubStore, it reuses its last snapshot unless asked for a fresh one. */
+function isolateView(shared: InMemoryStore): InMemoryStore {
+  let cached: Snapshot | undefined;
+  const snapshot: InMemoryStore["snapshot"] = async (opts = {}) => {
+    if (!cached || opts.fresh) cached = await shared.snapshot(opts);
+    return cached;
+  };
+  return new Proxy(shared, {
+    get(target, key) {
+      if (key === "snapshot") return snapshot;
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? (value.bind(target) as unknown) : value;
+    },
+  });
+}
+
+describe("two apps served by different isolates", () => {
+  it("sees at once what the other one stored, completed or deleted", async () => {
+    const env = await setup();
+    const a: ToolContext = { ...env.ctx, store: isolateView(env.store) };
+    const b: ToolContext = { ...env.ctx, store: isolateView(env.store) };
+    await call(b, "memory_list", {}); // b now holds a snapshot from before the upload
+
+    const png = fakePng();
+    const req = await call(a, "memory_request_upload", await fileArgs("scan.png", png, "image/png"));
+    await putBytes(env.files, String(req.data.upload_url), png, "image/png", { now: env.clock.get });
+    const complete = { upload_id: req.data.upload_id, description: "A scan" };
+    const done = await call(a, "memory_complete_upload", complete);
+
+    expect((await call(b, "memory_get_file", { path: "files/scan.md" })).data.version).toBe(done.data.version);
+
+    // A third isolate still remembers the file after it is gone.
+    const c: ToolContext = { ...env.ctx, store: isolateView(env.store) };
+    await call(c, "memory_list", {});
+    const del = await call(a, "memory_delete_file", { path: "files/scan.md", version: done.data.version });
+    expect(del.data.deleted).toBe(true);
+    expect((await refusal(b, "memory_get_file", { path: "files/scan.md" })).code).toBe("NOT_FOUND");
+    expect((await refusal(c, "memory_delete_file", { path: "files/scan.md", version: String(done.data.version) })).code).toBe("NOT_FOUND");
+  });
+
+  it("recognises a completed upload and a taken slug from an old snapshot", async () => {
+    const env = await setup();
+    const views = Array.from({ length: 3 }, (): ToolContext => ({ ...env.ctx, store: isolateView(env.store) }));
+    for (const v of views) await call(v, "memory_list", {});
+    const [a, b, c] = views as [ToolContext, ToolContext, ToolContext];
+    const png = fakePng();
+    const args = await fileArgs("scan.png", png, "image/png");
+    const req = await call(a, "memory_request_upload", args);
+    await putBytes(env.files, String(req.data.upload_url), png, "image/png", { now: env.clock.get });
+    const complete = { upload_id: req.data.upload_id, description: "A scan" };
+    await call(a, "memory_complete_upload", complete);
+    expect((await call(b, "memory_complete_upload", complete)).data).toMatchObject({ path: "files/scan.md", already_completed: true });
+    expect((await refusal(c, "memory_request_upload", { ...args, slug: "scan" })).code).toBe("ALREADY_EXISTS");
+    expect((await call(c, "memory_request_upload", args)).data.path).toBe("files/scan-2.md");
   });
 });

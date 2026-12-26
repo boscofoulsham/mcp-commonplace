@@ -572,12 +572,31 @@ function lineHead(line: string): string {
   return at < 0 ? "" : cut.slice(0, at);
 }
 
+const WRAPPED_ID_RULES: ReadonlySet<string> = new Set(["ni-number", "nhs-number"]);
+
+/**
+ * True when line b reads as the rest of line a's sentence: it starts in lower case and a does not end one. The health
+ * rules tie a person to a condition a few words away, so joining a heading or a speaker's turn to the line before
+ * would refuse text that says nothing about that person.
+ */
+function continuesSentence(a: string, b: string): boolean {
+  return /^\p{Ll}/u.test(b) && !/[.!?:;]["'\u2019\u201d)]*$/.test(a);
+}
+
+function healthIn(line: string): boolean {
+  const out = new Collector();
+  scanHealth(line, 1, false, out);
+  return out.findings.length > 0;
+}
+
 /**
  * Finds what the line-by-line scan cannot see because a line break falls inside it: text extracted from a PDF is
  * wrapped at the page width. Each pair of neighbouring lines is joined and checked for known token formats, card
- * numbers, bank details and override phrases; a value cut over three lines or more is not found. Two lines of
- * digits only are left alone, because tables of numbers would match by chance. For documents, whose lines are
- * not one fact each. Only meaningful for text scanPrivacy has already passed.
+ * numbers, bank details, National Insurance and NHS numbers, override phrases and, where the second line carries on
+ * the first one's sentence, personal health details. Not found: a value cut over three lines or more; a number on two
+ * lines of digits only (tables of numbers would match by chance); a password or passport number on the line after its
+ * label (forms and headings would match). docs/memory-format.md and SECURITY.md state the same limits. For documents,
+ * whose lines are not one fact each. Only meaningful for text scanPrivacy has already passed.
  */
 export function scanWraps(text: string): PrivacyFinding[] {
   const lines = text.split("\n");
@@ -596,12 +615,22 @@ export function scanWraps(text: string): PrivacyFinding[] {
       }
     }
 
-    if (!/\d/.test(a) || !/\d/.test(b) || !/[^\d\s.,-]/.test(a + b)) continue;
-    const money = new Collector();
-    scanFinancial(spaced, "", i + 1, false, money);
-    // A card or IBAN cut inside a group has no space at the break.
-    if (/\d$/.test(a) && /^\d/.test(b)) scanFinancial(a + b, "", i + 1, false, money);
-    for (const f of money.findings) if (f.category === "payment_card" || f.category === "bank_details") out.add(f.category, f.rule, f.line, f.excerpt);
+    if (continuesSentence(a, b) && healthIn(spaced) && !healthIn(a) && !healthIn(b)) {
+      out.add("health_personal", "health-personal", i + 1, HEALTH_LABEL);
+    }
+
+    const digitsBoth = /\d/.test(a) && /\d/.test(b);
+    // A National Insurance number can also break after its first two letters or before its last one.
+    const niCut = (/\b[A-Z]{2}$/.test(a) && /^\d/.test(b)) || (/\d$/.test(a) && /^[A-D]\b/.test(b));
+    if ((!digitsBoth && !niCut) || !/[^\d\s.,-]/.test(a + b)) continue;
+    const numbers = new Collector();
+    scanFinancial(spaced, "", i + 1, false, numbers);
+    // A number cut inside a group has no space at the break.
+    if (/\d$/.test(a) && /^\d/.test(b)) scanFinancial(a + b, "", i + 1, false, numbers);
+    for (const f of numbers.findings) {
+      const money = f.category === "payment_card" || f.category === "bank_details";
+      if (money ? digitsBoth : WRAPPED_ID_RULES.has(f.rule)) out.add(f.category, f.rule, f.line, f.excerpt);
+    }
   }
   return out.findings;
 }

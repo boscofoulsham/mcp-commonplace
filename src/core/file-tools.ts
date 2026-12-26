@@ -121,9 +121,12 @@ function assertOwnKey(meta: FileMeta, all: FileMeta[]): void {
   }
 }
 
-/** A stored file's metadata from a fresh snapshot, with every metadata file for the key check. */
+/**
+ * A stored file's metadata, with every metadata file for the key check. Fresh, like every snapshot in this file: a
+ * cached one can be 30 seconds old and miss what another app just stored through another Worker isolate.
+ */
 async function loadMeta(ctx: ToolContext, path: string): Promise<{ meta: FileMeta; all: FileMeta[] }> {
-  const all = listFiles((await ctx.store.snapshot()).files);
+  const all = listFiles((await ctx.store.snapshot({ fresh: true })).files);
   const meta = all.find((m) => m.path === path);
   if (!meta) throw new MemoryError("NOT_FOUND", `${path} does not exist.`, { hint: 'memory_list shows every stored file (type "file").', details: { path } });
   return { meta, all };
@@ -131,7 +134,7 @@ async function loadMeta(ctx: ToolContext, path: string): Promise<{ meta: FileMet
 
 /** The result for an upload whose metadata is already stored (a repeated or racing completion), if it is. */
 async function completedFor(ctx: ToolContext, key: string): Promise<ToolOutput | null> {
-  const meta = listFiles((await ctx.store.snapshot()).files).find((m) => m.key === key);
+  const meta = listFiles((await ctx.store.snapshot({ fresh: true })).files).find((m) => m.key === key);
   if (!meta) return null;
   return { text: `${meta.path} is already stored (version ${meta.version}).`, data: { ...metaData(meta), already_completed: true } };
 }
@@ -207,7 +210,7 @@ export const memoryRequestUpload = defineTool({
     if (input.slug !== undefined && !isSlug(input.slug)) {
       throw new MemoryError("INVALID_PATH", "That slug is not valid.", { hint: "A slug is lowercase letters, digits and hyphens; or omit it." });
     }
-    const snap = await ctx.store.snapshot();
+    const snap = await ctx.store.snapshot({ fresh: true });
     const taken = new Set(snap.files.map((f) => f.path));
     let slug: string;
     if (input.slug) {
@@ -349,7 +352,7 @@ export const memoryCompleteUpload = defineTool({
     let path = "";
     let saved: StoredFile | undefined;
     for (let attempt = 1; !saved; attempt++) {
-      const taken = new Set((await ctx.store.snapshot()).files.map((f) => f.path));
+      const taken = new Set((await ctx.store.snapshot({ fresh: true })).files.map((f) => f.path));
       path = fileMetaPath(c.slug, c.project);
       if (taken.has(path) && c.auto) {
         for (let n = 2; taken.has(path); n++) path = fileMetaPath(`${c.slug}-${n}`, c.project);

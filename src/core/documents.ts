@@ -85,9 +85,9 @@ function privacyView(text: string): string {
 const INVISIBLE_IN_WORDS = /[\u00AD\u200C\u200E\u200F]/g;
 
 /**
- * The privacy filter for text that is not one fact per line (documents, a file's extracted text). Three passes, so
- * a value cannot be hidden by splitting it: every line as it reads, every line with the invisible characters taken
- * out, and every line break with the lines around it joined (see scanWraps for what that covers). Throws
+ * The privacy filter for text that is not one fact per line (documents, a file's extracted text). Three passes:
+ * every line as it reads, every line with the invisible characters taken out, and every line break with the lines
+ * around it joined. The last covers only some categories, and only one break (scanWraps lists its limits). Throws
  * PRIVACY_REFUSED naming lines of `text`. Runs on the whole text, before it is cut into parts.
  */
 export function assertDocumentPrivacy(text: string, ctx: PrivacyContext): void {

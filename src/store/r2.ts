@@ -71,8 +71,8 @@ export class R2BlobStore implements BlobStore {
       });
     } catch (err) {
       // R2 documents the sha256 option as an integrity check but not the error it throws, so the refusal is
-      // recognised by its text. Not yet seen live; anything else maps to UPSTREAM_ERROR, and
-      // memory_complete_upload checks the SHA-256 again either way.
+      // recognised by its text: seen in Cloudflare's local R2 simulation (scripts/files-check), not yet on hosted
+      // R2. Anything else maps to UPSTREAM_ERROR, and memory_complete_upload checks the SHA-256 again either way.
       const message = err instanceof Error ? err.message : "";
       if (/sha-?256|checksum|digest/i.test(message)) {
         throw new MemoryError("INVALID_FORMAT", "The bytes received do not match the SHA-256 given when the upload was requested.", {
