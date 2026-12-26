@@ -17,6 +17,7 @@ Everyone and everything here is invented: Orla Penhallow, her tool library Fernh
 | `score-queries.ts` | Scores `memory_search` of any source tree on the queries |
 | `score-sessions.ts` | Scores session saving, server only or from an agent's saved runs ([rules](sessions/README.md)) |
 | `agent-kit.ts` | What an agent gets for each test task in four conditions, and blind judging |
+| `ask.ts` | One read-only tool call for an agent that does a task with the memory tools, with its size logged |
 | `harness.ts` | Runs the real tool handlers of a tree over an in-memory store with a fixed clock |
 | `results/` | Totals only. Never add per-item results: the people who tune read this repository |
 
@@ -59,12 +60,16 @@ node bench/v3/score-sessions.ts score <runs> --verdicts <folder>/verdicts.json
 node bench/v3/agent-kit.ts prompts --tree <v3 tree> --v2-tree <v2 tree> --out <folder>
 node bench/v3/agent-kit.ts judge --out <folder>
 node bench/v3/agent-kit.ts tally --out <folder>
+
+# Tasks with the tools: the agent runs these itself, in place of the background in its prompt
+node bench/v3/ask.ts <tree> about
+node bench/v3/ask.ts <tree> <tool> --log <file> --input '<json>'
 ```
 
 Rules the scripts follow:
 
 - **Search.** Default settings and limit. `also` is never sent: it would measure the caller's rephrasing as well. `temporal` queries are sent with `include_history`, chosen by type. Recall and MRR count ranked hits only; a gold line whose words can be read only inside a note counts as "shown", and one that a note merely points to does not. An old line is "without a note" when its own entry names no gold line, wherever else the newer line appears.
-- **Tasks.** The v2 condition searches once, for the task's own words without function words. A real agent would pick better terms and search again, so read that row as the floor of the v2 way. The brief gets the task alone, without `also`. Agents answer without tools.
+- **Tasks.** The v2 condition searches once, for the task's own words without function words. A real agent would pick better terms and search again, so read that row as the floor of the v2 way. The brief gets the task alone, without `also`. Agents answer without tools; `ask.ts` is for the second run, with them.
 - **Saving.** Lines that are not word for word a listed item wait for a judge; until then the report says it is not final. The server-only mode also shows how often the answer named the old line, since the server leaves that decision to the agent.
 - Keep run folders outside every checkout and shared folder, and `private/key.json` away from agents and judges.
 
