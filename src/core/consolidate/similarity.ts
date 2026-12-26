@@ -25,8 +25,8 @@ export interface Prepared {
   /** Tokens left once values and negations are removed: what the line is about. */
   content: Set<string>;
   negated: boolean;
-  /** Normalised text (lower case, single spaces), for exact-duplicate grouping. */
-  norm: string;
+  /** Normalised text (lower case, single spaces), for exact-duplicate grouping. Worked out when read. */
+  readonly norm: string;
   grams?: Set<string>;
 }
 
@@ -35,19 +35,29 @@ function normaliseToken(t: string): string {
   return /^\d+(?:st|nd|rd|th)$/.test(t) ? t.replace(/(?:st|nd|rd|th)$/, "") : t;
 }
 
-export function prepare(text: string): Prepared {
+/** `tokens`: tokenise(text), or its distinct tokens in the same order, when the caller has them already. */
+export function prepare(text: string, tokens: Iterable<string> = tokenise(text)): Prepared {
   const set = new Set<string>();
   const values = new Set<string>();
   const content = new Set<string>();
   let negated = false;
-  for (const raw of tokenise(text)) {
+  for (const raw of tokens) {
     const t = normaliseToken(raw);
     set.add(t);
     if (/\d/.test(t) || MONTHS.has(t) || NUMBER_WORDS.has(t)) values.add(t);
     else if (NEGATIONS.has(t)) negated = true;
     else content.add(t);
   }
-  return { set, values, content, negated, norm: text.trim().replace(/\s+/g, " ").toLowerCase() };
+  let norm: string | undefined;
+  return {
+    set,
+    values,
+    content,
+    negated,
+    get norm() {
+      return (norm ??= text.trim().replace(/\s+/g, " ").toLowerCase());
+    },
+  };
 }
 
 export function jaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): number {

@@ -212,9 +212,19 @@ export function properNameIn(raw: string, n: NamePhrase): boolean {
 const RULE =
   /\b(?:never|always|must|mustn'?t|do not|don'?t|cannot|can'?t|avoid|refuse|stop|make sure|check with|may not|not allowed|forbidden|only (?:if|when|after|with)|(?:ask|check|confirm|clear)(?: \S+){0,4} (?:before|first)|(?:approval|sign-off|go-ahead|say-so|permission) (?:before|from|for)|(?:does not|doesn'?t) want|forbids?|nobody|no one|without (?:asking|approval|permission|my|his|her|their)|unless|no longer|required?|has to|have to|under no|should(?:n'?t)?|every)\b|^no\s|, not\b|\b(?:jamais|toujours|nunca|siempre|niemals|nie|immer|muss|darf nicht|mai|sempre)\b|(?:絶対|必ず|禁止|不要|必须|务必|从不)/iu;
 
+/** Answers for stored lines, which every brief asks about again. Emptied when full, so it stays small. */
+const ruleAnswers = new Map<string, boolean>();
+const MAX_RULE_ANSWERS = 20_000;
+
 export function isRule(text: string): boolean {
-  // Phones and chat apps write don’t with a curly apostrophe.
-  return RULE.test(text.replace(/[‘’ʼ]/g, "'"));
+  let rule = ruleAnswers.get(text);
+  if (rule === undefined) {
+    // Phones and chat apps write don’t with a curly apostrophe.
+    rule = RULE.test(text.replace(/[‘’ʼ]/g, "'"));
+    if (ruleAnswers.size >= MAX_RULE_ANSWERS) ruleAnswers.clear();
+    ruleAnswers.set(text, rule);
+  }
+  return rule;
 }
 
 /** A rule kept outside preferences that is addressed to agents. */

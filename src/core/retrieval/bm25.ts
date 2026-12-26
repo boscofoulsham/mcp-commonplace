@@ -1,7 +1,7 @@
 // Lexical channel (DESIGN 7.4): BM25F over the v1 tokeniser and stemmer, with v1's alias synonym
 // groups as a query expansion. The inverted index is built once per corpus array and cached.
 import { slugOf } from "../paths.ts";
-import { tokenise } from "../search.ts";
+import { phraseAndTokens, tokenise } from "../search.ts";
 import type { RetrievalDoc, Retriever } from "../types.ts";
 import { compareDocs } from "./corpus.ts";
 
@@ -61,6 +61,9 @@ interface AliasGroup {
   members: string[];
 }
 
+/** The groups' member phrases by their first word, so a text is checked against the few that could stand in it. */
+type AliasLookup = Map<string, { member: string; group: number }[]>;
+
 interface Bm25Index {
   docs: RetrievalDoc[];
   postings: Map<string, Posting>;
@@ -99,15 +102,56 @@ function aliasGroups(docs: RetrievalDoc[]): AliasGroup[] {
   return groups;
 }
 
-/** Concept tokens for the alias groups whose members appear in `phrase` as whole words. */
-function conceptsIn(phrase: string, groups: AliasGroup[]): string[] {
-  if (groups.length === 0 || phrase.length === 0) return [];
-  const padded = ` ${phrase} `;
-  const out: string[] = [];
-  groups.forEach((g, i) => {
-    if (g.members.some((m) => padded.includes(` ${m} `))) out.push(conceptToken(i));
+function aliasLookup(groups: AliasGroup[]): AliasLookup {
+  const out: AliasLookup = new Map();
+  groups.forEach((g, group) => {
+    for (const member of g.members) {
+      const first = member.split(" ", 1)[0]!;
+      const list = out.get(first);
+      if (list) list.push({ member, group });
+      else out.set(first, [{ member, group }]);
+    }
   });
   return out;
+}
+
+/** Concept tokens for the alias groups whose members appear in a text as whole words, in group order. */
+function conceptsIn({ words, phrase }: TextStats, aliases: AliasLookup): string[] {
+  let found: Set<number> | undefined;
+  for (const w of words) {
+    for (const { member, group } of aliases.get(w) ?? []) {
+      // A member of one word is the word itself.
+      if (member === w || phrase.includes(` ${member} `)) (found ??= new Set()).add(group);
+    }
+  }
+  return found ? [...found].sort((a, b) => a - b).map(conceptToken) : [];
+}
+
+/** What a text gives whatever the rest of memory holds. */
+export interface TextStats {
+  /** Terms and how often each occurs. */
+  tf: Map<string, number>;
+  length: number;
+  /** " <phrase of text> " */
+  phrase: string;
+  /** The words of the phrase, in order. */
+  words: readonly string[];
+}
+
+function textStats(text: string): TextStats {
+  const tf = new Map<string, number>();
+  const { phrase, words, tokens } = phraseAndTokens(text);
+  for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
+  return { tf, length: tokens.length, phrase: ` ${phrase} `, words };
+}
+
+/** Per line, kept as long as the line's doc is: every index that holds the line needs the same, and after a write most lines are the old ones. */
+const lineStats = new WeakMap<RetrievalDoc, TextStats>();
+
+export function statsOf(doc: RetrievalDoc): TextStats {
+  let s = lineStats.get(doc);
+  if (!s) lineStats.set(doc, (s = textStats(doc.text)));
+  return s;
 }
 
 interface FieldStats {
@@ -115,15 +159,23 @@ interface FieldStats {
   length: number;
 }
 
+function withConcepts(s: TextStats, aliases: AliasLookup): FieldStats {
+  const concepts = conceptsIn(s, aliases);
+  if (concepts.length === 0) return s;
+  const tf = new Map(s.tf);
+  for (const c of concepts) tf.set(c, 1);
+  return { tf, length: s.length };
+}
+
 /** Term frequencies and length of a field made of one or more separate phrases (aliases are a list). */
-function fieldStats(parts: string[], groups: AliasGroup[]): FieldStats {
+function fieldStats(parts: string[], aliases: AliasLookup): FieldStats {
   const tf = new Map<string, number>();
   let length = 0;
   for (const part of parts) {
-    const tokens = tokenise(part);
-    length += tokens.length;
-    for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
-    for (const c of conceptsIn(phraseOf(part), groups)) tf.set(c, 1);
+    const s = textStats(part);
+    length += s.length;
+    for (const [t, n] of s.tf) tf.set(t, (tf.get(t) ?? 0) + n);
+    for (const c of conceptsIn(s, aliases)) tf.set(c, 1);
   }
   return { tf, length };
 }
@@ -132,6 +184,13 @@ const EMPTY: FieldStats = { tf: new Map(), length: 0 };
 
 function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, number>): Bm25Index {
   const groups = aliasGroups(docs);
+  const aliases = aliasLookup(groups);
+  const sections = new Map<string, FieldStats>();
+  const sectionStats = (section: string): FieldStats => {
+    let s = sections.get(section);
+    if (!s) sections.set(section, (s = fieldStats([section], aliases)));
+    return s;
+  };
   // File metadata is shared by every doc of a file: tokenise it once per path.
   const meta = new Map<string, Pick<Record<Bm25Field, FieldStats>, "name" | "aliases" | "description">>();
   const perDoc: Record<Bm25Field, FieldStats>[] = docs.map((d) => {
@@ -141,14 +200,14 @@ function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, 
       const slug = slugOf(d.path);
       const names = phraseOf(d.fileName) === phraseOf(slug) ? [d.fileName] : [d.fileName, slug];
       m = {
-        name: fieldStats(names, groups),
-        aliases: fieldStats(d.aliases, groups),
-        description: fieldStats([d.description], groups),
+        name: fieldStats(names, aliases),
+        aliases: fieldStats(d.aliases, aliases),
+        description: fieldStats([d.description], aliases),
       };
       meta.set(d.path, m);
     }
     if (d.fileLevel) return { ...m, heading: EMPTY, text: EMPTY };
-    return { ...m, heading: d.section ? fieldStats([d.section], groups) : EMPTY, text: fieldStats([d.text], groups) };
+    return { ...m, heading: d.section ? sectionStats(d.section) : EMPTY, text: withConcepts(statsOf(d), aliases) };
   });
 
   // Average length per field over the docs that have the field, so empty fields do not shrink it.
@@ -166,8 +225,20 @@ function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, 
   }
 
   const postings = new Map<string, Posting>();
+  const add = (t: string, di: number, tf: number, own: boolean): void => {
+    const p = postings.get(t);
+    if (!p) postings.set(t, { docs: [di], tfs: [tf], own: [own] });
+    else if (p.docs.at(-1) === di) {
+      // The same term in a later field of the same doc: the fields' shares add up.
+      p.tfs[p.tfs.length - 1]! += tf;
+      p.own[p.own.length - 1] ||= own;
+    } else {
+      p.docs.push(di);
+      p.tfs.push(tf);
+      p.own.push(own);
+    }
+  };
   perDoc.forEach((stats, di) => {
-    const pseudo = new Map<string, { tf: number; own: boolean }>();
     for (const f of FIELDS) {
       const w = weights[f];
       const s = stats[f];
@@ -176,22 +247,7 @@ function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, 
       // with b = 1 a zero length would divide by zero.
       const norm = 1 - b + (b * Math.max(s.length, 1)) / avg[f];
       const own = docs[di]!.fileLevel || OWN_FIELDS.has(f);
-      for (const [t, tf] of s.tf) {
-        const cur = pseudo.get(t) ?? { tf: 0, own: false };
-        cur.tf += (w * tf) / norm;
-        cur.own ||= own;
-        pseudo.set(t, cur);
-      }
-    }
-    for (const [t, { tf, own }] of pseudo) {
-      let p = postings.get(t);
-      if (!p) {
-        p = { docs: [], tfs: [], own: [] };
-        postings.set(t, p);
-      }
-      p.docs.push(di);
-      p.tfs.push(tf);
-      p.own.push(own);
+      for (const [t, tf] of s.tf) add(t, di, (w * tf) / norm, own);
     }
   });
 
@@ -199,7 +255,7 @@ function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, 
     .flatMap((g, group) => g.members.map((member) => ({ member, group })))
     .sort((x, y) => y.member.length - x.member.length || x.group - y.group || (x.member < y.member ? -1 : 1));
 
-  return { docs, postings, phrases: docs.map((d) => ` ${phraseOf(d.text)} `), groups, aliasCandidates };
+  return { docs, postings, phrases: docs.map((d) => statsOf(d).phrase), groups, aliasCandidates };
 }
 
 /**
