@@ -178,7 +178,9 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
     try {
       if (roll < 0.5) {
         const followed = advice && next() < 0.5 ? advice : null;
-        const facts = followed ? [followed.fact] : roll < 0.12 ? [await placed()] : await Promise.all(Array.from({ length: 1 + Math.floor(next() * 3) }, fact));
+        const facts: Array<Record<string, unknown>> = followed ? [followed.fact] : roll < 0.12 ? [await placed()] : [];
+        // One after the other, so that a seed always gives the same facts.
+        if (facts.length === 0) for (let n = 1 + Math.floor(next() * 3); n > 0; n--) facts.push(await fact());
         advice = null;
         sent = facts;
         op = `save ${JSON.stringify(facts)}`;
@@ -316,7 +318,8 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
       if ((changed || sent.length > 0) && !undo && !movedOut && !mine.some((z) => ownLines(rowsOf(after[x.path]!), z.f.line) === ownLines(rows, x.f.line))) problems.push(`its lines changed: ${x.path} ${x.f.raw}`);
       if (total(now_, x) < total(was, x) && !(undo && records.includes(JSON.stringify(x.f.text).slice(1, -1)))) problems.push(`lost: ${x.path} ${x.f.raw}`);
       const y = now_.find((z) => z.path === x.path && z.f.id === x.f.id);
-      if (isOpen(x.f) && y && !isOpen(y.f)) {
+      // A person who types a line above an equal one shifts the ids that come from the position, so there it is another line.
+      if (isOpen(x.f) && y && !isOpen(y.f) && !op.startsWith("write ")) {
         const bullet = bulletAt(rows, x.f);
         const texts = new Set([x.f.text, bullet.sentence, bullet.whole, `${bullet.sentence} ${bullet.below ?? ""}`].map(plainText));
         const folded = op === "tidy";

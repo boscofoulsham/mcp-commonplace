@@ -154,4 +154,18 @@ describe("replaces", () => {
     expect((await save(send)).first).toMatchObject({ action: "superseded", id: first.id });
     expect((await facts()).filter((f) => f.text === said)).toMatchObject([{ section: "Germany" }]);
   });
+
+  it("a sub-bullet moves without the paragraph of the bullet above it", async () => {
+    const plan = `- [observed] The office move has a plan:\n  - [stated] ${NEW}\n    - [stated] It has 3 stages.\n`;
+    const before = launches(`- [stated] Germany comes first.\n  ${line(OLD)}`, plan, "\n  Maya signed it off.\n");
+    await store.seed({ [PATH]: before });
+    const { first, undo } = await save({ text: NEW, replaces: await idOf(OLD), stored_line_id: await idOf(NEW) });
+    expect(first, first.reason).toMatchObject({ action: "superseded" });
+    const [germany, france] = (await text()).split("## France") as [string, string];
+    expect(germany).toMatch(/9 May 2027[^]*It has 3 stages/);
+    expect(germany).not.toContain("Maya");
+    expect(france).toBe("\n\n- [observed] The office move has a plan:\n\n  Maya signed it off.\n");
+    await undo();
+    expect(await text()).toBe(before);
+  });
 });
