@@ -24,6 +24,8 @@ export interface StaleRow {
   staleLeakRate: number | null;
   /** Share of queries where a stale line is shown under a newer one in the top 5, marked "may be outdated". Only for systems that fold. */
   staleFlaggedRate?: number | null;
+  /** Share of queries with a stale line in the top 5 that does not name a newer line to compare with. */
+  staleUnnotedRate?: number | null;
   /** Share of queries where the current line itself was folded under another line: a false alarm. */
   currentFoldedRate?: number | null;
 }
@@ -45,6 +47,7 @@ interface Outcome {
   inTop5: boolean;
   leak: boolean;
   flagged?: boolean;
+  unnoted?: boolean;
   currentFolded?: boolean;
 }
 
@@ -58,6 +61,7 @@ function row(outcomes: Outcome[]): StaleRow {
     ...(outcomes.some((o) => o.flagged !== undefined)
       ? {
           staleFlaggedRate: ratio(outcomes.filter((o) => o.flagged).length, n),
+          staleUnnotedRate: ratio(outcomes.filter((o) => o.unnoted).length, n),
           currentFoldedRate: ratio(outcomes.filter((o) => o.currentFolded).length, n),
         }
       : {}),
@@ -93,8 +97,9 @@ export async function runStale(cases: StaleCase[], systems: BenchSystem[], split
       const query = { text: c.query, ...(c.asOf ? { asOf: c.asOf } : {}) };
       const ranked = await system.search(query, RESULT_DEPTH);
       const folded = await system.folded?.(query, 5);
+      const compared = await system.compared?.(query, 5);
       const top5 = ranked.slice(0, 5);
-      outcomes.push({ c, top1: ranked[0] === c.current, inTop5: top5.includes(c.current), leak: top5.some((id) => c.stale.includes(id)), ...(folded ? { flagged: c.stale.some((id) => folded.has(id)), currentFolded: folded.has(c.current) } : {}) });
+      outcomes.push({ c, top1: ranked[0] === c.current, inTop5: top5.includes(c.current), leak: top5.some((id) => c.stale.includes(id)), ...(folded ? { flagged: c.stale.some((id) => folded.has(id)), unnoted: top5.some((id) => c.stale.includes(id) && !compared?.has(id)), currentFolded: folded.has(c.current) } : {}) });
     }
     const bySplit: StaleSystemResult["splits"] = {};
     for (const s of splits) bySplit[s] = groups(outcomes.filter((o) => o.c.split === s));

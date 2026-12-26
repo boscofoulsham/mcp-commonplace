@@ -91,6 +91,9 @@ const searchResult = z.looseObject({
       }),
     )
     .optional(),
+  compare_with: z
+    .looseObject({ path: z.string(), line: lineNumber, text: z.string(), tag: provenance, at: z.string().optional(), line_id: z.string() })
+    .optional(),
 });
 
 const supersedeHint = z.looseObject({
@@ -109,6 +112,7 @@ const possibleUpdate = z.looseObject({
   line: lineNumber,
   current_text: z.string(),
   at: z.string().optional(),
+  grade: z.enum(["new_value", "check"]),
   supersede_with: z.looseObject({ path: z.string(), line_id: z.string(), new_line: z.string() }),
 });
 

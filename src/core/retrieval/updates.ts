@@ -1,11 +1,14 @@
 // Unmarked updates: two current lines about the same thing that give different values, where the later one
 // was written as a plain new line instead of with memory_supersede. Deterministic, no model, no I/O.
 //
-// The check answers one question for an ordered pair: "does the newer line look like a new value for the older
-// one?" It reads each line as a subject plus values (money, percentages, dates, durations, counts, names,
-// statuses). A pair counts only when exactly one kind of value differs and the words around it say the same
-// thing: "wholesale price is 14" and "retail price is 29" differ in the subject too, so they are two facts.
-// When in doubt it says no. A missed update leaves search as it was; a false one casts doubt on a true line.
+// It gives one of three answers for an ordered pair:
+//   "new_value"  the lines say the same thing in the same words and only one value differs. Search folds the older.
+//   "check"      the newer line may replace the older one, or both may be true. Search leaves both where they are
+//                and names the newer; the calling agent, which understands the words, decides.
+//   undefined    two facts.
+// Earlier versions had one answer and ignored some differences ("for express", "his" and "her"), so every difference
+// they had no rule for became a false alarm on a true line. Now an unexplained difference can never fold a line: a
+// new word list or pattern here may only move a pair away from "new_value", or into "check".
 import { tokenise } from "../search.ts";
 import type { FactLine, RetrievalDoc } from "../types.ts";
 
@@ -85,6 +88,19 @@ const LIST =
 const SINGLE =
   /\b(?:led|run|owned|managed|hosted|headed|handled|chaired) by\b|\b(?:reports? to|lives? in|based in|located in|hosted on)\b|^(?:(?:[Tt]he|[Oo]ur|[Mm]y|[Hh]is|[Hh]er|[Tt]heir|[Ii]ts|\p{L}+(?: \p{L}+)?'s) (?:[^\s.]+ ){1,8}?)(?:is|was) (?:now )?(?:(?:in|at|called|named|on (?=\p{L}+days?\b)) ?)?(?:the )?\p{Lu}/u;
 
+/**
+ * Plain statements of how something is, as opposed to something that happened ("lent", "sold", "order of"). Only
+ * these fold: a list of events can never be complete, and an event with another number is another event.
+ */
+const STATE =
+  /\b(?:is|are|will be|costs?|(?:has|have)(?= (?:now |up to |about |an? )?(?:[£$€]?\d|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))|holds?|keeps?|takes?|lasts?|expires?|gets?|goes|starts?|ends?|opens?|closes?|must|needs?|requires?|includes?|covers?|allows?|offers?|charges?|pays|earns|weighs|measures|works?|turns? (?:on|off)|reached)\b/i;
+/** "One of the lamps costs 20 pounds": the next line may be about another lamp. */
+const ANY_ONE = /^(?:an?|one|some|another) /i;
+/** Words FILLER or the tokeniser drops that still tell two facts apart: "at least" and "at most", "his" and "her". */
+const NARROWING = /\b(?:least|most|under|over|above|below|more|less|new|all|each|only|his|her|their|your)\b/gi;
+/** The word that ties a name to the sentence: "from Leeds" is not "to Leeds". */
+const NAME_ROLE = /\b(from|to|by|for|with|in|at|on|of) (?:the )?(\p{Lu}[\p{L}\d]*)/gu;
+
 /** Before the verb, after it, or after the first value ("Runway is 16 months | at the current burn rate"). */
 type Place = "subject" | "rest" | "tail";
 
@@ -102,6 +118,13 @@ interface Analysis {
   /** Numbered names: "phase 2", "P1", "v2". They narrow a subject wherever they stand. */
   labels: Set<string>;
   statuses: Set<string>;
+  /** Kinds of value that stand in the subject, where they say which thing is meant: "the 3 June outage". */
+  naming: Set<string>;
+  narrowing: string;
+  /** Names with the preposition before them. */
+  nameRoles: Map<string, string>;
+  state: boolean;
+  anyOne: boolean;
   negated: boolean;
   cue: boolean;
   strongCue: boolean;
@@ -140,6 +163,11 @@ function analyse(text: string): Analysis {
     replaces: new Map(),
     labels: new Set(),
     statuses: new Set(),
+    naming: new Set(),
+    narrowing: [...new Set((text.replace(/\btaken over\b|\btook over\b/gi, "").match(NARROWING) ?? []).map((w) => w.toLowerCase()))].sort().join(" "),
+    nameRoles: new Map([...text.matchAll(NAME_ROLE)].map((m) => [m[2]!.toLowerCase(), m[1]!])),
+    state: STATE.test(text),
+    anyOne: ANY_ONE.test(text),
     negated: NEGATION.test(text),
     cue: CUE.test(text),
     strongCue: STRONG_CUE.test(text),
@@ -170,6 +198,8 @@ function analyse(text: string): Analysis {
       old.push([kind, value]);
       return;
     }
+    // "Works four days a week" in a person's own file has no subject to stand in.
+    if (inSubject && !VERB.test(low[0]!)) out.naming.add(kind);
     const set = out.values.get(kind);
     if (set) set.add(value);
     else out.values.set(kind, new Set([value]));
@@ -278,26 +308,37 @@ function sameContext(a: UpdateLine, b: UpdateLine, sharedWords: number): boolean
   return sharedWords >= 1 && named(a) && named(b);
 }
 
+/** How sure the check is that a newer line replaces an older one: see the top of this file. */
+export type UpdateGrade = "new_value" | "check";
+
+/** Whether the words shared by both lines also play the same part in them. */
+function sameParts(a: Analysis, b: Analysis): boolean {
+  if (a.narrowing !== b.narrowing) return false;
+  for (const [name, role] of a.nameRoles) if ((b.nameRoles.get(name) ?? role) !== role) return false;
+  // "Ivo owes Dana 50 pounds" and "Dana owes Ivo 80 pounds" hold the same words.
+  const names = (x: Analysis): string => [...x.content.keys()].filter((w) => a.proper.has(w) || b.proper.has(w)).join(" ");
+  return names(a) === names(b);
+}
+
 /**
- * Whether `newer` reads as a new value for `older`. Order matters only for words of change ("now", "moved to"),
- * which count in the newer line. Dates are not checked here: the caller decides which line is newer.
+ * Whether `newer` reads as a new value for `older`, and how surely. Order matters only for words of change ("now",
+ * "moved to"), which count in the newer line. Dates are not checked here: the caller decides which line is newer.
  */
-export function looksLikeUpdate(older: UpdateLine, newer: UpdateLine): boolean {
-  if (older.text.length > MAX_CHARS || newer.text.length > MAX_CHARS || older.text === newer.text) return false;
-  if (older.key && newer.key) return older.key === newer.key;
+export function gradeUpdate(older: UpdateLine, newer: UpdateLine): UpdateGrade | undefined {
+  if (older.text.length > MAX_CHARS || newer.text.length > MAX_CHARS || older.text === newer.text) return undefined;
+  if (older.key && newer.key) return older.key === newer.key ? "new_value" : undefined;
   const a = analysisOf(older);
   const b = analysisOf(newer);
-  if (b.adds && !b.replacesOld) return false;
-  if (a.labels.size !== b.labels.size || [...a.labels].some((l) => !b.labels.has(l))) return false;
+  if (b.adds && !b.replacesOld) return undefined;
+  if (a.labels.size !== b.labels.size || [...a.labels].some((l) => !b.labels.has(l))) return undefined;
   let shared = 0;
   for (const w of a.content.keys()) if (b.content.has(w)) shared++;
-  if (shared === 0) return false;
-  if (!sameContext(older, newer, shared)) return false;
+  if (shared === 0) return undefined;
+  if (!sameContext(older, newer, shared)) return undefined;
 
   const restA = [...a.content.keys()].filter((w) => !b.content.has(w));
   const restB = [...b.content.keys()].filter((w) => !a.content.has(w));
   const extra = restA.length + restB.length;
-  const overlap = shared / Math.min(a.content.size, b.content.size);
 
   // Which kinds of value differ. Two kinds at once ("September churn 4%", "October churn 5%") are two facts.
   let changed: string | undefined;
@@ -308,42 +349,60 @@ export function looksLikeUpdate(older: UpdateLine, newer: UpdateLine): boolean {
     if (differ(va, vb, b.cue)) {
       changed = kind;
       changes++;
-    } else if (va.size !== vb.size) return false;
+    } else if (va.size !== vb.size) return undefined;
   }
-  if (changes > 1) return false;
+  if (changes > 1) return undefined;
   // Most slots can hold several names or weekdays, so another one counts as a new value only if the slot holds one at a
   // time or the newer line says the old one is gone. For a weekday "now" will do ("the team now meets on Thursday").
   const oneAtATime = b.replacesOld || (!a.list && !b.list && a.single && b.single);
-  if (changed === "weekday" && !oneAtATime && !b.cue) return false;
-  if (changed && ((a.event && b.event) || a.negated !== b.negated)) return false;
+  if (changed === "weekday" && !oneAtATime && !b.cue) return undefined;
+  if (changed && ((a.event && b.event) || a.negated !== b.negated)) return undefined;
+  // A value only one line has narrows it as a word does: "opens at 9am", "opens at 11am on Sundays".
+  const sameKinds = a.values.size === b.values.size && [...a.values.keys()].every((k) => b.values.has(k));
+  const sameWords = extra === 0 && sameKinds && sameParts(a, b);
+  const sameStatus = !differ(a.statuses, b.statuses) && a.statuses.size === b.statuses.size;
 
   if (changed) {
     const from = b.replaces.get(changed);
-    if (from !== undefined && !a.values.get(changed)!.has(from)) return false;
+    if (from !== undefined && !a.values.get(changed)!.has(from)) return undefined;
+    if (extra === 0 && sameKinds) {
+      const states = from !== undefined || ((a.state || a.strongCue) && (b.state || b.strongCue));
+      // Another day may be the next fire drill or a moved one, which the words do not say unless the line tells the change.
+      const dayMoved = (changed !== "date" && changed !== "weekday") || b.strongCue;
+      const sure = sameWords && sameStatus && states && dayMoved && !a.anyOne && !b.anyOne && !a.naming.has(changed) && !b.naming.has(changed);
+      return sure ? "new_value" : "check";
+    }
+    if (extra > 3) return undefined;
     if (restA.length > 0 && restB.length > 0) {
       // Different words on both sides: two subjects. The exception is a line that announces a change and
       // differs only in what follows the value ("16 months at this burn rate", "now 10 months without the round").
       const tailOnly = restA.every((w) => a.content.get(w) === "tail") && restB.every((w) => b.content.get(w) === "tail");
-      return b.cue && shared >= 2 && tailOnly && extra <= 3;
+      return b.cue && shared >= 2 && tailOnly ? "check" : undefined;
     }
-    // Extra words in one subject narrow it ("pillow", "pillow case"), unless the newer line tells the change itself.
+    // One line says more: "4 pounds" and "9 pounds for express" are a rule and its exception, unless the newer line
+    // tells the change itself.
     const narrower = restA.some((w) => a.content.get(w) === "subject") || restB.some((w) => b.content.get(w) === "subject");
-    if (narrower && from === undefined && !(b.strongCue && shared >= 3)) return false;
-    return overlap >= 0.6 && extra <= 3;
+    return from !== undefined || (b.strongCue && (shared >= 3 || !narrower)) ? "check" : undefined;
   }
 
-  // Same values, or none: a status, a yes or no, or a name may have changed.
-  if (a.statuses.size > 0 && b.statuses.size > 0 && differ(a.statuses, b.statuses)) return overlap === 1 && extra <= 2;
-  if (a.negated !== b.negated) return overlap === 1 && extra <= 1 && shared >= 2;
+  // Same values, or none: a status, a yes or no, or a name may have changed. Extra words make an exception here too:
+  // "the shop is open", "the shop is closed on bank holidays".
+  if (extra === 0) {
+    const flipped = (a.statuses.size > 0 && b.statuses.size > 0 && differ(a.statuses, b.statuses)) || (a.negated !== b.negated && shared >= 2);
+    return flipped && sameKinds ? (sameWords ? "new_value" : "check") : undefined;
+  }
 
-  // A name in the same slot. Everything left over on both sides must be a name, so "recorded in Cardiff" and
-  // "edited in Leeds" stay apart.
-  if (restA.length === 0 || restB.length === 0 || extra > 4) return false;
+  // A name in the same slot. Whether the slot holds one name or several is knowledge of the world, not of the words
+  // ("our accountant is", "her brother is"), so a name is never more than "check". Everything left over on both
+  // sides must be a name, so "recorded in Cardiff" and "edited in Leeds" stay apart.
+  if (restA.length === 0 || restB.length === 0 || extra > 4) return undefined;
   const nameAt = (x: Analysis, w: string): boolean => x.proper.has(w) || w === x.first;
-  if (!restA.every((w) => nameAt(a, w)) || !restB.every((w) => nameAt(b, w))) return false;
-  const inFront = restA.some((w) => a.content.get(w) === "subject") || restB.some((w) => b.content.get(w) === "subject");
-  if (inFront) return a.role && b.role && shared >= 2;
-  return oneAtATime && (shared >= 2 || b.cue);
+  if (!restA.every((w) => nameAt(a, w)) || !restB.every((w) => nameAt(b, w))) return undefined;
+  const inFront = (x: Analysis, rest: string[]): number => rest.filter((w) => x.content.get(w) === "subject").length;
+  const front = inFront(a, restA) + inFront(b, restB);
+  // Another holder of the same thing. When the thing differs as well, they are two facts.
+  if (front > 0) return front === extra && a.role && b.role && shared >= 2 ? "check" : undefined;
+  return oneAtATime && (shared >= 2 || b.cue) ? "check" : undefined;
 }
 
 /** -1 when `a` is older than `b`, 1 when newer, 0 when their dates cannot tell. */
@@ -360,17 +419,25 @@ export function compareAge(a: UpdateLine & { line?: number }, b: UpdateLine & { 
 
 const isHistory = (l: UpdateLine): boolean => l.section?.trim().toLowerCase() === "history";
 
+export interface FoundUpdates {
+  /** Each surely outdated doc's id, with the newest doc that replaces it. */
+  outdated: Map<string, RetrievalDoc>;
+  /** Docs that may be outdated or may still be true beside the newer one: their ids, with the newest such doc. */
+  compare: Map<string, RetrievalDoc>;
+}
+
 /**
- * Finds the outdated-looking docs in `docs`: a map from each older doc's id to the newest doc that seems to
- * replace it. Chains end at the newest line, so a doc that is itself outdated is never named as the newer one.
+ * Finds the older docs in `docs` that a newer one replaces or may replace. Chains of replacements end at the newest
+ * line, so a doc that is itself outdated is never named as the newer one, and a doc is in at most one of the maps.
  * File-level docs and lines under a History heading are left out, and an agent's [inferred] line never casts
  * doubt on something the user [stated].
  */
-export function findOutdated(docs: readonly RetrievalDoc[]): Map<string, RetrievalDoc> {
+export function findUpdates(docs: readonly RetrievalDoc[]): FoundUpdates {
   const lines = docs.filter((d) => !d.fileLevel && !isHistory(d) && d.text.length <= MAX_CHARS);
   // Only lines sharing a subject word can match, so compare within each word's list.
   const byWord = new Map<string, number[]>();
-  const newest = new Map<string, RetrievalDoc>();
+  const outdated = new Map<string, RetrievalDoc>();
+  const compare = new Map<string, RetrievalDoc>();
   lines.forEach((d, i) => {
     const tried = new Set<number>();
     for (const w of analysisOf(d).content.keys()) {
@@ -387,18 +454,25 @@ export function findOutdated(docs: readonly RetrievalDoc[]): Map<string, Retriev
         if (age === 0) continue;
         const [older, newer] = age < 0 ? [d, other] : [other, d];
         if (older.tag === "stated" && newer.tag === "inferred") continue;
-        const have = newest.get(older.id);
-        if (have && compareAge(have, newer) >= 0) continue;
-        if (looksLikeUpdate(older, newer)) newest.set(older.id, newer);
+        const grade = gradeUpdate(older, newer);
+        if (!grade) continue;
+        const found = grade === "new_value" ? outdated : compare;
+        const have = found.get(older.id);
+        if (!have || compareAge(have, newer) < 0) found.set(older.id, newer);
       }
       list.push(i);
     }
   });
-  for (const id of newest.keys()) {
-    let to = newest.get(id)!;
+  const newestOf = (doc: RetrievalDoc): RetrievalDoc => {
     // Each step goes to a strictly newer line, so this ends; the bound is a guard against mixed undated lines.
-    for (let n = 0; n < lines.length && newest.has(to.id); n++) to = newest.get(to.id)!;
-    newest.set(id, to);
+    let to = doc;
+    for (let n = 0; n < lines.length && outdated.has(to.id); n++) to = outdated.get(to.id)!;
+    return to;
+  };
+  for (const [id, to] of outdated) outdated.set(id, newestOf(to));
+  for (const [id, to] of compare) {
+    if (outdated.has(id)) compare.delete(id);
+    else compare.set(id, newestOf(to));
   }
-  return newest;
+  return { outdated, compare };
 }

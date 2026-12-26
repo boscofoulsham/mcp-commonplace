@@ -10,7 +10,7 @@ import { DenseRetriever } from "./dense.ts";
 import { applyRankingFeatures, type RankingConfig } from "./features.ts";
 import { filterCorpus, isVisibleAt } from "./filter.ts";
 import { HYBRID_WEIGHTS, rrf, RRF_K, scoreFusion, type ChannelList, type ChannelWeights, type PhrasingLists } from "./fusion.ts";
-import { findOutdated } from "./updates.ts";
+import { findUpdates } from "./updates.ts";
 
 export type SearchMode = "lexical" | "dense" | "hybrid";
 
@@ -18,6 +18,8 @@ export type SearchMode = "lexical" | "dense" | "hybrid";
 export interface SearchHit extends ScoredDoc {
   /** Best first. They matched the query too; each is shown here instead of as a result of its own. */
   outdated?: ScoredDoc[];
+  /** A newer line that may replace this one, or may be true beside it: for the reader to judge. */
+  compareWith?: ScoredDoc["doc"];
 }
 
 export interface SearchOutcome {
@@ -179,14 +181,14 @@ function otherPhrasings(text: string, also: string[] | undefined): string[] {
 }
 
 /**
- * Moves each line that a newer one seems to replace under that newer line, which takes the better of their two
- * places. Nothing is dropped: a folded line stays in the outcome, attached to the line that outdates it. Only lines
+ * Moves each line that a newer one gives a new value for under that newer line, which takes the better of their two
+ * places. A line that the newer one only may replace keeps its own place and names it. Nothing is dropped: a folded line stays in the outcome, attached to the line that outdates it. Only lines
  * live on `asOf` are compared, so history asked for with includeHistory is left alone (it is already marked).
  */
 function foldOutdated(results: ScoredDoc[], asOf: string): SearchHit[] {
   const pool = results.slice(0, FOLD_POOL);
-  const outdated = findOutdated(pool.map((r) => r.doc).filter((d) => isVisibleAt(d, asOf)));
-  if (outdated.size === 0) return results;
+  const { outdated, compare } = findUpdates(pool.map((r) => r.doc).filter((d) => isVisibleAt(d, asOf)));
+  if (outdated.size === 0 && compare.size === 0) return results;
   const byId = new Map(pool.map((r) => [r.doc.id, r]));
   const placed = new Map<string, SearchHit>();
   const out: SearchHit[] = [];
@@ -196,6 +198,8 @@ function foldOutdated(results: ScoredDoc[], asOf: string): SearchHit[] {
     let hit = placed.get(id);
     if (!hit) {
       hit = { ...(newer ? byId.get(id)! : r), score: r.score };
+      const other = compare.get(id);
+      if (other) hit.compareWith = other;
       placed.set(id, hit);
       out.push(hit);
     }

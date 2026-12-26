@@ -81,7 +81,7 @@ function retrievalSection(res: RetrievalResult, splits: Split[]): string {
 }
 
 function staleRow(r: StaleRow): string[] {
-  return [String(r.n), fmt(r.accuracyAt1), fmt(r.currentInTop5), fmt(r.staleLeakRate), r.staleFlaggedRate === undefined ? "-" : fmt(r.staleFlaggedRate), r.currentFoldedRate === undefined ? "-" : fmt(r.currentFoldedRate)];
+  return [String(r.n), fmt(r.accuracyAt1), fmt(r.currentInTop5), fmt(r.staleLeakRate), r.staleFlaggedRate === undefined ? "-" : fmt(r.staleFlaggedRate), r.staleUnnotedRate === undefined ? "-" : fmt(r.staleUnnotedRate), r.currentFoldedRate === undefined ? "-" : fmt(r.currentFoldedRate)];
 }
 
 function staleSection(res: StaleResult, splits: Split[]): string {
@@ -100,10 +100,10 @@ function staleSection(res: StaleResult, splits: Split[]): string {
     for (const s of res.systems) {
       for (const g of ["marked", "unmarked", "all"] as const) {
         const r = s.splits[split]?.[g];
-        rows.push(r ? [s.system, g, ...staleRow(r)] : [s.system, g, "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"]);
+        rows.push(r ? [s.system, g, ...staleRow(r)] : [s.system, g, "n/a", "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"]);
       }
     }
-    out.push(table(["System", "Group", "Queries", "Current at 1", "Current in top 5", "Stale in top 5", "Stale shown as outdated", "Current wrongly folded"], rows), "");
+    out.push(table(["System", "Group", "Queries", "Current at 1", "Current in top 5", "Stale in top 5", "Stale shown as outdated", "Stale in top 5 without a note", "Current wrongly folded"], rows), "");
     for (const s of res.systems) if (s.unavailable) out.push(`${s.system}: ${s.unavailable}.`, "");
   }
   return out.join("\n");
@@ -114,19 +114,23 @@ function updatesSection(u: UpdatesResult, splits: Split[]): string {
   return [
     "## Suite 5: unmarked update check",
     "",
-    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing, and 73 more after a review showed that facts that add up were missing.",
+    "Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order, a rule and its exception). Written by the author of the check: the first 130 before the code, 28 more with words of change (\"now\", \"raised to\") after a unit test showed such lines were missing, 73 after a review showed that facts that add up were missing, 40 after a review of exceptions and holders, and 42 after the check got its two grades. \"New value\" folds the older line in search; \"to check\" leaves both lines in place and lets the calling agent judge.",
     "",
     table(
-      ["Split", "Updates", "Caught", "Lookalikes", "Wrongly flagged", "Precision", "Recall"],
+      ["Split", "Updates", "New value", "To check", "Missed", "Lookalikes", "Wrongly new value", "To check", "Precision", "Recall"],
       splits.flatMap((s) => {
         const r = u.splits[s];
-        return r ? [[s, String(r.updates), String(r.tp), String(r.unrelated), String(r.fp), fmt(r.precision), fmt(r.recall)]] : [];
+        return r ? [[s, String(r.updates), String(r.tp), String(r.updatesToCheck.length), String(r.missed.length), String(r.unrelated), String(r.fp), String(r.unrelatedToCheck.length), fmt(r.precision), fmt(r.recall)]] : [];
       }),
     ),
     "",
     `Whole corpus: ${c.flagged} of ${c.currentLines} current lines flagged as possibly outdated, ${c.known} of them in the gold labels. The other ${c.unlabelled.length} need a person to judge (docs/retrieval-v3.md):`,
     "",
     ...c.unlabelled.map((p) => `- ${p.older} under ${p.newer}`),
+    "",
+    `Lines that name a newer one to compare with: ${c.toCheck.length}.`,
+    "",
+    ...c.toCheck.map((p) => `- ${p.older} with ${p.newer}`),
     "",
   ].join("\n");
 }

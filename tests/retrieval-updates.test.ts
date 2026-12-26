@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { compareAge, findOutdated, looksLikeUpdate, type UpdateLine } from "../src/core/retrieval/index.ts";
+import { compareAge, findUpdates, gradeUpdate, type UpdateGrade, type UpdateLine } from "../src/core/retrieval/index.ts";
 import type { RetrievalDoc } from "../src/core/types.ts";
 
 const line = (text: string, over: Partial<UpdateLine> = {}): UpdateLine => ({ text, tag: "stated", path: "areas/shop.md", fileName: "shop", ...over });
-const flagged = (older: string, newer: string, a: Partial<UpdateLine> = {}, b: Partial<UpdateLine> = {}): boolean => looksLikeUpdate(line(older, a), line(newer, b));
+const grade = (older: string, newer: string, a: Partial<UpdateLine> = {}, b: Partial<UpdateLine> = {}): UpdateGrade | undefined => gradeUpdate(line(older, a), line(newer, b));
+/** Whether search would fold the older line. */
+const flagged = (...args: Parameters<typeof grade>): boolean => grade(...args) === "new_value";
 
 let n = 0;
 function doc(text: string, at: string | undefined, over: Partial<RetrievalDoc> = {}): RetrievalDoc {
@@ -26,22 +28,15 @@ function doc(text: string, at: string | undefined, over: Partial<RetrievalDoc> =
   };
 }
 
-describe("looksLikeUpdate", () => {
+describe("gradeUpdate", () => {
   it.each([
     ["money", "The pillow costs 29 pounds.", "The pillow now costs £35."],
     ["percent", "Churn is 6 percent a month.", "Monthly churn is down to 4%."],
-    ["date", "The lease ends on 3 June.", "The lease ends on June 30."],
     ["time", "Night mode turns on at 21:00.", "Night mode turns on at 8pm."],
     ["count in words", "The mobile team has four engineers.", "The mobile team has 6 engineers."],
     ["from old to new", "The rate limit is 60 requests a minute.", "We raised the rate limit from 60 to 120 requests a minute."],
-    ["role", "Farid leads the design team.", "Greta leads the design team."],
-    ["tool", "Error tracking runs on Trackly.", "Error tracking moved to Faultline."],
     ["status", "The referral programme is live.", "The referral programme is paused."],
     ["negation", "Personal devices are allowed for work email.", "Personal devices are no longer allowed for work email."],
-    ["one holder, no word of change", "The podcast host is Rina Cole.", "The podcast host is Jude Amari."],
-    ["a list, but the newer line says it replaces", "Our courier partner is Swiftbox.", "We switched courier partner to Parcelhop."],
-    ["a call that moved", "Call with Dana Pell on 6 May.", "The call with Dana Pell was pushed to 9 May."],
-    ["a weekday that moved", "The team meets on Tuesday.", "The team now meets on Thursday."],
     ["paid as an adjective", "Sam's paid ad budget is 8,000 pounds.", "Sam's paid ad budget is 9,000 pounds."],
   ])("pairs a new value: %s", (_kind, older, newer) => {
     expect(flagged(older, newer)).toBe(true);
@@ -72,7 +67,50 @@ describe("looksLikeUpdate", () => {
     ["two currencies", "The blanket costs 60 pounds.", "The blanket costs 70 euros."],
     ["same text", "The pillow costs 29 pounds.", "The pillow costs 29 pounds."],
   ])("leaves apart: %s", (_kind, older, newer) => {
-    expect(flagged(older, newer)).toBe(false);
+    expect(grade(older, newer)).toBeUndefined();
+  });
+
+  // Both may be true, or only world knowledge can tell, so the calling agent judges: never folded.
+  it.each([
+    ["date", "The lease ends on 3 June.", "The lease ends on June 30."],
+    ["role", "Farid leads the design team.", "Greta leads the design team."],
+    ["tool", "Error tracking runs on Trackly.", "Error tracking moved to Faultline."],
+    ["one holder, no word of change", "The podcast host is Rina Cole.", "The podcast host is Jude Amari."],
+    ["a list, but the newer line says it replaces", "Our courier partner is Swiftbox.", "We switched courier partner to Parcelhop."],
+    ["a weekday that moved", "The team meets on Tuesday.", "The team now meets on Thursday."],
+    ["a call that moved", "Call with Dana Pell on 6 May.", "The call with Dana Pell was pushed to 9 May."],
+    ["two holders of one thing", "Rina handles Harlow invoices.", "Farid handles Harlow invoices."],
+    ["a brother", "Rina's brother is Tom.", "Rina's brother is Sam."],
+    ["a dog", "Rina's dog is Rex.", "Rina's dog is Bella."],
+    ["an advisor", "Snoozly's advisor is Dana Pell.", "Snoozly's advisor is Ivo Marsh."],
+    ["an event that no word list knows", "Farid lent Jude 50 pounds.", "Farid lent Jude 80 pounds."],
+    ["the next event", "The fire drill is on 2 April.", "The fire drill is on 8 October."],
+    ["the value names the thing", "The 40 litre bag is back in stock.", "The 60 litre bag is back in stock."],
+    ["at least and at most", "Workshops hold at least 6 people.", "Workshops hold at most 20 people."],
+    ["his and her", "His rent is 700 pounds.", "Her rent is 900 pounds."],
+    ["there and back", "The train from Leeds to Bristol takes 4 hours.", "The train from Bristol to Leeds takes 5 hours."],
+    ["who owes whom", "Harlow owes Orbell 300 pounds.", "Orbell owes Harlow 120 pounds."],
+    ["one of several", "One of the lamps costs 20 pounds.", "One of the lamps costs 45 pounds."],
+  ])("leaves to the agent: %s", (_kind, older, newer) => {
+    expect(grade(older, newer)).toBe("check");
+  });
+
+  it.each([
+    ["Delivery costs 4 pounds.", "Delivery costs 9 pounds for express."],
+    ["The warranty is 2 years.", "The warranty is 5 years for business buyers."],
+    ["The shop opens at 9am.", "The shop opens at 11am on Sundays."],
+    ["The discount is 10 percent.", "The discount is 20 percent for nurses."],
+    ["The pillow costs 29 pounds.", "The pillow now costs 24 pounds for subscribers."],
+    ["The shop is open.", "The shop is closed on bank holidays."],
+    ["Guests are allowed in the studio.", "Guests are not allowed in the studio overnight."],
+    ["Dana manages the Harlow account.", "Ivo manages the Penrose account."],
+    ["Greta owns the Bristol launch.", "Jude owns the Cardiff launch."],
+  ])("says nothing about a rule and its exception, or two holders of two things: %s | %s", (older, newer) => {
+    expect(grade(older, newer)).toBeUndefined();
+  });
+
+  it("pairs two values of the same exception", () => {
+    expect(grade("Delivery costs 9 pounds for express.", "Delivery costs 11 pounds for express.")).toBe("new_value");
   });
 
   it("uses where a line is filed", () => {
@@ -123,7 +161,7 @@ describe("compareAge", () => {
   });
 });
 
-describe("findOutdated", () => {
+describe("findUpdates", () => {
   it("maps every older value to the newest one", () => {
     const [a, b, c, other] = [
       doc("The pillow costs 29 pounds.", "2026-01-01"),
@@ -131,17 +169,29 @@ describe("findOutdated", () => {
       doc("The pillow costs 35 pounds.", "2026-03-01"),
       doc("The blanket costs 60 pounds.", "2026-03-01"),
     ];
-    const out = findOutdated([c!, a!, other!, b!]);
+    const { outdated: out, compare } = findUpdates([c!, a!, other!, b!]);
+    expect(compare.size).toBe(0);
     expect([...out].map(([id, d]) => [id, d.id]).sort()).toEqual([[a!.id, c!.id], [b!.id, c!.id]].sort());
   });
 
   it("leaves out history sections, file-level docs, same-day lines, and an inferred line against a stated one", () => {
     const old = "The pillow costs 29 pounds.";
     const next = "The pillow costs 35 pounds.";
-    expect(findOutdated([doc(old, "2026-01-01", { section: "History" }), doc(next, "2026-02-01")]).size).toBe(0);
-    expect(findOutdated([doc(old, "2026-01-01", { fileLevel: true }), doc(next, "2026-02-01")]).size).toBe(0);
-    expect(findOutdated([doc(old, "2026-02-01"), doc(next, "2026-02-01")]).size).toBe(0);
-    expect(findOutdated([doc(old, "2026-01-01"), doc(next, "2026-02-01", { tag: "inferred" })]).size).toBe(0);
-    expect(findOutdated([doc(old, "2026-01-01", { tag: "inferred" }), doc(next, "2026-02-01")]).size).toBe(1);
+    expect(findUpdates([doc(old, "2026-01-01", { section: "History" }), doc(next, "2026-02-01")]).outdated.size).toBe(0);
+    expect(findUpdates([doc(old, "2026-01-01", { fileLevel: true }), doc(next, "2026-02-01")]).outdated.size).toBe(0);
+    expect(findUpdates([doc(old, "2026-02-01"), doc(next, "2026-02-01")]).outdated.size).toBe(0);
+    expect(findUpdates([doc(old, "2026-01-01"), doc(next, "2026-02-01", { tag: "inferred" })]).outdated.size).toBe(0);
+    expect(findUpdates([doc(old, "2026-01-01", { tag: "inferred" }), doc(next, "2026-02-01")]).outdated.size).toBe(1);
+  });
+
+  it("names the newest line to compare with, and never one that is itself outdated", () => {
+    const [tom, sam, sam2] = [
+      doc("The podcast host is Tom.", "2026-01-01", { key: undefined }),
+      doc("The podcast host is Sam.", "2026-02-01", { key: "podcast.host" }),
+      doc("Sam Reed hosts it now.", "2026-03-01", { key: "podcast.host" }),
+    ];
+    const { outdated, compare } = findUpdates([tom!, sam!, sam2!]);
+    expect([...outdated].map(([id, d]) => [id, d.id])).toEqual([[sam!.id, sam2!.id]]);
+    expect([...compare].map(([id, d]) => [id, d.id])).toEqual([[tom!.id, sam2!.id]]);
   });
 });

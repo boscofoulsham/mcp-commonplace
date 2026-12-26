@@ -84,7 +84,9 @@ describe("update pairs", () => {
       pair("b", "Farid likes phone calls.", "Write to him instead.", true),
       pair("c", "The wholesale price is 14 pounds.", "The retail price is 29 pounds.", false),
     ]);
-    expect(r).toMatchObject({ updates: 2, unrelated: 1, tp: 1, fp: 0, fn: 1, precision: 1, recall: 0.5, falseAlarms: [], missed: ["b"] });
+    expect(r).toMatchObject({ updates: 2, unrelated: 1, tp: 1, fp: 0, fn: 1, precision: 1, recall: 0.5, falseAlarms: [], updatesToCheck: [], unrelatedToCheck: [], missed: ["b"] });
+    const s = scorePairs([pair("d", "The podcast host is Rina.", "The podcast host is Jude.", true), pair("e", "Rina's dog is Rex.", "Rina's dog is Bella.", false)]);
+    expect(s).toMatchObject({ tp: 0, fp: 0, updatesToCheck: ["d"], unrelatedToCheck: ["e"], missed: [] });
   });
 });
 
@@ -96,6 +98,11 @@ describe("folding in the suites", () => {
     const res = await runStale([c], [folding, fake("v3-lexical+also", {})], ["test"]);
     expect(res.systems[0]!.splits.test!.unmarked).toMatchObject({ staleLeakRate: 0, staleFlaggedRate: 1, currentFoldedRate: 0 });
     expect(res.systems[1]!.unavailable).toMatch(/no other phrasings/);
+    const shown = (noted: string[]): BenchSystem => ({ ...fake("v3-lexical", { q: ["old1", "cur"] }), folded: async () => new Map(), compared: async () => new Map(noted.map((id) => [id, "cur"])) });
+    for (const [noted, rate] of [[["old1"], 0], [[], 1]] as const) {
+      const r = await runStale([c], [shown([...noted])], ["test"]);
+      expect(r.systems[0]!.splits.test!.unmarked).toMatchObject({ staleLeakRate: 1, staleUnnotedRate: rate });
+    }
   });
 
   it("names queries whose gold line was folded away", async () => {

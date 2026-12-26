@@ -56,6 +56,7 @@ describe("memory_append possible_updates", () => {
         line: 8,
         current_text: OLD,
         at: "2026-03-01",
+        grade: "new_value",
         supersede_with: { path: "areas/shop.md", line_id: OLD_ID, new_line: `[stated] ${NEW}` },
       },
     ]);
@@ -79,6 +80,13 @@ describe("memory_append possible_updates", () => {
     const found = (await call("memory_search", { query: "who is Snoozly stocked by" })).data?.results as { text: string; outdated?: unknown[] }[];
     expect(found.filter((r) => r.text.startsWith("Snoozly is"))).toHaveLength(3);
     expect(found.some((r) => r.outdated?.length)).toBe(false);
+  });
+
+  it("says when both lines may be true, and stays quiet about an exception", async () => {
+    await store.seed({ "areas/shop.md": `${SHOP}- [stated] The office manager is Tom Hale. <!-- by:grok at:2026-03-01 -->\n` });
+    const out = await call("memory_append", { path: "areas/shop.md", lines: ["[stated] The office manager is Sam Roe.", "[stated] The pillow costs 24 pounds for nurses."] });
+    expect(out.data?.possible_updates).toMatchObject([{ index: 0, current_text: "The office manager is Tom Hale.", grade: "check" }]);
+    expect(out.text).toContain('"The office manager is Tom Hale." (or both are true');
   });
 
   it("is empty for unrelated lines, new files and duplicates", async () => {
@@ -157,6 +165,17 @@ describe("closing the old line after the append", () => {
       }
     });
 
+    it("never writes a second copy when the old lines have different keys, on any day", async () => {
+      await store.seed({ "areas/shop.md": `${SHOP.replace("at:2026-03-01 -->", "at:2026-03-01 key:a.one -->")}- [stated] ${MID} <!-- by:grok at:2026-05-01 key:b.two -->\n` });
+      const calls = await append();
+      await call("memory_supersede", calls[0]!);
+      for (const d of [TODAY, "2026-12-10"]) {
+        day = d;
+        await expect(call("memory_supersede", calls[1]!)).rejects.toMatchObject({ code: "INVALID_FORMAT", details: { line_id: NEW_ID, key: "a.one" } });
+      }
+      expect((await facts()).filter((f) => f.text === NEW)).toHaveLength(1);
+    });
+
     it("does not move the start of a line that already replaced another", async () => {
       await seed();
       const calls = await append();
@@ -179,6 +198,27 @@ describe("memory_search", () => {
     expect(results.map((r) => r.text)).not.toContain(OLD);
     expect(results.map((r) => r.text)).toContain("The pillow case costs 9 pounds.");
     expect(out.text).toContain(`may be outdated, newer line: areas/shop.md:${top.line} | areas/shop.md:8 [stated] ${OLD} (at 2026-03-01) id:${OLD_ID}`);
+  });
+
+  it.each([
+    ["how much is delivery", "Delivery costs 4 pounds.", "Delivery costs 9 pounds for express."],
+    ["who manages the Harlow account", "Dana manages the Harlow account.", "Ivo manages the Penrose account."],
+  ])("keeps a rule beside its exception, and one owner beside another: %s", async (query, a, b) => {
+    await store.seed({ "areas/shop.md": `${SHOP}- [stated] ${a} <!-- by:grok at:2026-01-01 -->\n- [stated] ${b} <!-- by:grok at:2026-02-01 -->\n` });
+    const out = await call("memory_search", { query });
+    expect((out.data?.results as { text: string }[]).map((r) => r.text)).toEqual(expect.arrayContaining([a, b]));
+    expect(out.text).not.toMatch(/may be outdated|compare with/);
+  });
+
+  it("keeps a line that may still be true in its place, with the newer one to compare", async () => {
+    const [tom, sam] = ["Rina's brother is Tom.", "Rina's brother is Sam."];
+    await store.seed({ "areas/shop.md": `${SHOP}- [stated] ${tom} <!-- by:grok at:2026-01-01 -->\n- [stated] ${sam} <!-- by:grok at:2026-02-01 -->\n` });
+    const out = await call("memory_search", { query: "brother Tom" });
+    const results = out.data?.results as { text: string; compare_with?: unknown }[];
+    expect(results[0]).toMatchObject({ text: tom, compare_with: { path: "areas/shop.md", line: 12, text: sam, tag: "stated", at: "2026-02-01" } });
+    expect(results.find((r) => r.text === sam)?.compare_with).toBeUndefined();
+    expect(out.text).toContain(`compare with newer line areas/shop.md:12 | [stated] ${sam} (at 2026-02-01)`);
+    expect(out.text).toContain("or both may be true");
   });
 
   it("finds a differently worded line through also, and refuses too many phrasings", async () => {

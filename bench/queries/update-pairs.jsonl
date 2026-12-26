@@ -269,3 +269,45 @@
 {"id":"exc-up-06","kind":"same scope","older":"Her rent is 900 pounds.","newer":"Her rent is 950 pounds.","update":true}
 {"id":"exc-up-07","kind":"same scope","older":"The loft sensor is broken.","newer":"The loft sensor is fixed.","update":true}
 {"id":"exc-up-08","kind":"same scope","older":"Workshops hold at most 20 people.","newer":"Workshops hold at most 24 people.","update":true}
+{"id":"new-no-01","kind":"exception","older":"Parking costs 3 pounds.","newer":"Parking costs 6 pounds at weekends.","update":false}
+{"id":"new-no-02","kind":"exception","older":"The help desk closes at 6pm.","newer":"The help desk closes at 4pm during August.","update":false}
+{"id":"new-no-03","kind":"exception","older":"Payslips are kept for 6 years.","newer":"Payslips are kept for 2 years once someone leaves.","update":false}
+{"id":"new-no-04","kind":"exception","older":"The free trial lasts 14 days.","newer":"The free trial lasts 30 days with a voucher.","update":false}
+{"id":"new-no-05","kind":"exception","older":"The studio holds 40 people.","newer":"The studio holds 25 people seated.","update":false}
+{"id":"new-no-06","kind":"exception","older":"Ivo is available for calls.","newer":"Ivo is not available for calls before noon.","update":false}
+{"id":"new-no-07","kind":"exception","older":"The rate limit was raised to 200 requests.","newer":"The rate limit was raised to 900 requests for partners.","update":false}
+{"id":"new-no-08","kind":"exception","older":"Overtime is paid at 20 pounds an hour.","newer":"On Sundays overtime is paid at 30 pounds an hour.","update":false}
+{"id":"new-no-09","kind":"holder and object","older":"Farid chairs the safety board.","newer":"Dana chairs the grants board.","update":false}
+{"id":"new-no-10","kind":"holder and object","older":"Greta is responsible for payroll.","newer":"Ivo is responsible for hiring.","update":false}
+{"id":"new-no-11","kind":"several of a kind","older":"Ivo's sister is Clara.","newer":"Ivo's sister is Nell.","update":false}
+{"id":"new-no-12","kind":"several of a kind","older":"Our auditor is Marlow Finch.","newer":"Our auditor is Tessel Ray.","update":false}
+{"id":"new-no-13","kind":"several of a kind","older":"The meeting room is called Birch.","newer":"The meeting room is called Alder.","update":false}
+{"id":"new-no-14","kind":"event","older":"Dana lost 3 kilos.","newer":"Dana lost 5 kilos.","update":false}
+{"id":"new-no-15","kind":"event","older":"Snoozly gave 200 pounds to the hospice.","newer":"Snoozly gave 350 pounds to the hospice.","update":false}
+{"id":"new-no-16","kind":"event","older":"Rina is flying to Oslo on 3 May.","newer":"Rina is flying to Oslo on 21 September.","update":false}
+{"id":"new-no-17","kind":"event","older":"Greta has a check-up on 5 March.","newer":"Greta has a check-up on 5 September.","update":false}
+{"id":"new-no-18","kind":"event","older":"The fire drill is on 2 April.","newer":"The fire drill is on 8 October.","update":false}
+{"id":"new-no-19","kind":"event","older":"Jude has bought 2 lamps.","newer":"Jude has bought 6 lamps.","update":false}
+{"id":"new-no-20","kind":"hidden difference","older":"The bus to Leeds takes 50 minutes.","newer":"The bus from Leeds takes 70 minutes.","update":false}
+{"id":"new-no-21","kind":"hidden difference","older":"My phone plan is 12 pounds a month.","newer":"Her phone plan is 18 pounds a month.","update":false}
+{"id":"new-no-22","kind":"hidden difference","older":"The queue is under 10 minutes.","newer":"The queue is over 40 minutes.","update":false}
+{"id":"new-no-23","kind":"hidden difference","older":"The 40 litre bag is sold out.","newer":"The 60 litre bag is sold out.","update":false}
+{"id":"new-no-24","kind":"hidden difference","older":"Harlow owes Orbell 300 pounds.","newer":"Orbell owes Harlow 120 pounds.","update":false}
+{"id":"new-no-25","kind":"hidden difference","older":"The ticket is 9 pounds before June.","newer":"The ticket is 14 pounds after June.","update":false}
+{"id":"new-no-26","kind":"hidden difference","older":"The upstairs flat is 60 square metres.","newer":"The downstairs flat is 45 square metres.","update":false}
+{"id":"new-no-27","kind":"hidden difference","older":"Lunch is 8 pounds.","newer":"Lunch is 6 pounds with a staff card.","update":false}
+{"id":"new-no-28","kind":"hidden difference","older":"One of the lamps costs 20 pounds.","newer":"One of the lamps costs 45 pounds.","update":false}
+{"id":"new-no-29","kind":"hidden difference","older":"A bed frame weighs 30 kilos.","newer":"A bed frame weighs 42 kilos.","update":false}
+{"id":"new-no-30","kind":"hidden difference","older":"The deposit is 10 percent.","newer":"The deposit is 200 pounds.","update":false}
+{"id":"new-up-01","kind":"number","older":"The archive holds 900 recordings.","newer":"The archive holds 1,150 recordings.","update":true}
+{"id":"new-up-02","kind":"number","older":"Parking costs 6 pounds at weekends.","newer":"Parking costs 7 pounds at weekends.","update":true}
+{"id":"new-up-03","kind":"number","older":"The deposit is 10 percent.","newer":"The deposit went up to 15 percent.","update":true}
+{"id":"new-up-04","kind":"date","older":"The grant application is due on 4 April.","newer":"The grant application is due on 18 April.","update":true}
+{"id":"new-up-05","kind":"time","older":"The help desk closes at 6pm.","newer":"The help desk now closes at 7pm.","update":true}
+{"id":"new-up-06","kind":"duration","older":"Payslips are kept for 6 years.","newer":"Payslips are kept for 7 years.","update":true}
+{"id":"new-up-07","kind":"status","older":"The Harlow contract is pending.","newer":"The Harlow contract is signed.","update":true}
+{"id":"new-up-08","kind":"negation","older":"Pets are allowed in the office.","newer":"Pets are not allowed in the office.","update":true}
+{"id":"new-up-09","kind":"name","older":"The head of sales is Dana Pell.","newer":"The head of sales is Ivo Marsh.","update":true}
+{"id":"new-up-10","kind":"name","older":"The archive is stored on Coldstore.","newer":"The archive was moved to Vaultly.","update":true}
+{"id":"new-up-11","kind":"number","older":"Ivo earns 31,000 pounds.","newer":"Ivo earns 34,000 pounds.","update":true}
+{"id":"new-up-12","kind":"number","older":"Fee: 40 pounds.","newer":"Fee: 55 pounds.","update":true}

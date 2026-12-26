@@ -28,5 +28,5 @@ export {
   type SearchMode,
   type SearchOutcome,
 } from "./search.ts";
-export { compareAge, findOutdated, looksLikeUpdate, type UpdateLine } from "./updates.ts";
+export { compareAge, findUpdates, gradeUpdate, type FoundUpdates, type UpdateGrade, type UpdateLine } from "./updates.ts";
 export { mrr, ndcgAtK, recallAtK } from "./metrics.ts";
