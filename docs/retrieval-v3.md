@@ -30,7 +30,7 @@ Search (`src/core/retrieval/*`):
 - **Rerank blends** instead of replacing: half the reranker's score, half the fused score. Still opt-in.
 - **Outdated lines are folded.** When two current lines give different values for the same fact, the newer takes the better place and the older is shown under it: `may be outdated, newer line: path:line | ...` in the text, `results[].outdated` in the data, with its id for `memory_supersede`. A folded line is not a result of its own, so `count` does not include it.
 
-Writing (`memory_append`): the line is saved as before. `possible_updates` names each older line of that file it seems to replace, with the exact `memory_supersede` arguments in `supersede_with`. `memory_supersede` used to refuse a fact already in the file; it now reuses the plain line just saved and moves it into the chain, so closing the old line is one call and nothing is repeated. Only the same file is checked at write time. Search checks across files.
+Writing (`memory_append`): the line is saved as before. `possible_updates` names each older line of that file it seems to replace, with the exact `memory_supersede` arguments in `supersede_with`. `memory_supersede` used to refuse a fact already in the file; it now reuses the plain line just saved and moves it into the chain, so closing the old line is one call and nothing is repeated. The line keeps its topic key. When several old lines piled up, each call works in turn: the first links the new line into the chain, the others only close their old line against it, so several closed lines can share one `superseded_by:` while the new line's `supersedes:` names the first (the tidy job already writes this shape). (Two old lines with different keys cannot share one successor, so the second call is then refused.) Only the same file is checked at write time. Search checks across files.
 
 **After deploying**, every line's embedded text has changed, so the whole memory is embedded again. The Worker's reconcile pass does this by itself, a bounded number of lines at a time, or `npm run reindex` does it at once. Old vectors answer until their file is done. Changing a file's description now re-embeds that file.
 
@@ -41,7 +41,9 @@ Writing (`memory_append`): the line is saved as before. `possible_updates` names
 - exactly one kind of value differs ("September churn 4 percent" and "October churn 5 percent" differ in two);
 - neither has subject words the other lacks, unless the newer line tells the change itself ("raised from 60 to 120");
 - they are filed where they can be about one thing: not two people, not two projects, not short lines under two headings;
-- one is clearly newer. Same-day lines are left alone, and an `[inferred]` line never casts doubt on a `[stated]` one.
+- a name or a weekday differs only where the slot holds one at a time ("the podcast host is", "run by", "lives in"), or the newer line says the old one is gone ("switched to", "instead", "no longer"). "Now" is not enough for a name: "now stocked by Penrose" may be one more shop. A line with "also" or "another" never replaces anything;
+- it is not something that happens again (orders, calls, payments, scores) and not a price in another currency;
+- one is clearly newer. Same-day lines are left alone in search. `memory_append` takes the new line as the newer one, unless its `from:` is before the old line's start. In both, an `[inferred]` line never casts doubt on a `[stated]` one.
 
 Two current lines with the same `key:` always pair; two different keys never do.
 
@@ -83,7 +85,7 @@ Against what I expected:
 
 ## Results (test split, 81 queries, 26 December 2026)
 
-From `bench/results/latest.md`, run from an empty embedding cache. Every v2 row is the same as before.
+From `bench/results/latest.md`, first run from an empty embedding cache. Every v2 row is the same as before. The rerun after the last change to the outdated check gave the same figure in every row.
 
 **These rows move with batching.** The local model is quantised, so a line's vector depends slightly on which lines are embedded with it. The same code gave v3 hybrid 0.858 as the benchmark runs it, and 0.833 (MRR 0.738 and 0.754, paraphrases 0.797) with two other batchings. v2 hybrid stayed at 0.667 in all three, "v3 hybrid + also" at 0.932. Read v3 hybrid as 0.83 to 0.86.
 
@@ -111,10 +113,13 @@ Where v3 hybrid is worse than v2 hybrid on test: alias queries (recall@5 0.875 a
 
 | Where | Result |
 |---|---|
-| Labelled lookalike pairs, dev | 0 of 31 wrongly flagged, 24 of 25 updates caught |
-| Labelled lookalike pairs, test | 1 of 59 wrongly flagged, 36 of 43 updates caught |
+| First 158 labelled pairs, dev | 0 of 31 wrongly flagged, 22 of 25 updates caught (24 before the rule for names) |
+| First 158 labelled pairs, test | 1 of 59 wrongly flagged, 35 of 43 updates caught (36 before) |
+| Facts that add up or repeat, first 35 lookalikes and 12 updates | 0 of 35 wrongly flagged (24 of 35 before), 9 of 12 updates caught (10 before). The rule was written with these in view |
+| The same kind, 26 more lookalikes written after that rule | **10 of 26 wrongly flagged on the first run** (18 of 26 with the old check). After one more change made with them in view: 3 of 26 |
+| All labelled pairs as in the bench report | dev 0 of 52 flagged, 24 of 27 caught; test 4 of 99 flagged, 42 of 53 caught |
 | All 430 current lines of the corpus | 21 flagged. 11 are labelled updates. 8 are labelled conflicts, which share a `key:` and so are flagged by rule, not by skill. The other 2 are people whose joining date differs between two files: real contradictions, but not later updates. By my reading 1 of the 21 is a false alarm: retention "across all cohorts" (31 percent) against "for the v2 beta cohort" (36 percent), paired because both lines have the same key |
-| Marked updates with their metadata ignored | 44 of 44 pairs recognised |
+| Marked updates with their history ignored | 44 of 44 pairs recognised, but only because each pair shares a `key:`. With the keys ignored too: 21 of 44 (22 before) |
 | Unmarked update pairs in the corpus | dev 3 of 6, test 8 of 17 |
 | Gold line of a retrieval query folded away | 0 of 117 queries, every v3 system |
 | Current line of a stale query folded away | 0 of 59 queries |
@@ -126,10 +131,14 @@ Where v3 hybrid is worse than v2 hybrid on test: alias queries (recall@5 0.875 a
 - The corpus run of the check showed me one false alarm ("no more than two people from one team may be away" against "the team is 18 people") in a file outside the tuning slice. I fixed its causes in general terms (a limit against a size, "from" without "to") and measured again, so the corpus counts are not held out either. Before that fix: 22 flagged, 1 unrelated.
 - A unit test then found that "the pillow now costs 35 pounds" outdated "the pillow case costs 9 pounds". No lookalike pair had a word like "now" in it, so I fixed the rule and added 28 pairs that do. One of them is still wrongly flagged (`cue-no-06`).
 - The test phrasings for `also` were written from the query text, without the test labels. But I knew the file names, the dev labels and the README, and some phrasings use names learnt there. Treat the "+also" rows as what an agent that already knows the memory gets, not a new one.
+- **Facts that add up are the weak side of this check.** The first 158 pairs held none, so an earlier version of this page gave a false alarm rate that did not cover them: it folded every stockist, customer and order under the latest one. A review found it. The check now needs a reason to think a slot holds one name, but it works from word lists, so take the first-run rate (10 of 26), not 3 of 26, as the upper guess for wording it has not seen; the rate after the last change is unmeasured on fresh pairs. Known misses: "our advisor is Dana" then "our advisor is Ivo", "our reseller in Wales is ..." twice, "bug fixed on 2 June" then "on 9 July". The price is some missed updates: "the app is now written in Kotlin" no longer outdates "the app is written in Swift".
+- For that reason `possible_updates` says "may be out of date" and "if both are true, do nothing", and the agent must decide.
 - The description gain needs descriptions that say what a file is about. Files with the "TODO" placeholder get none of it.
 - The reranked rows use the local int8 copy of the model. None of the v3 rows has been run on Cloudflare.
 
 ## CPU
+
+Two runs after the last change to the outdated check gave figures in the same range: cached 0.8 and 1.0, hybrid cached 1.2, append 2.1 and 2.2, first after a write 47.8 and 49.4.
 
 `node scripts/cpu-search.ts 60`, Node 22 on a shared, busy 4-core machine, medians in ms of CPU time, one figure per run. "Before" is commit 4155ed9 with the same script. The hybrid rows stub the models and the vector index, which run outside the Worker.
 

@@ -1450,6 +1450,8 @@ function chainHead(facts: FactLine[], next: FactLine, old: FactLine, asOf: strin
       isLiveAt(f, asOf) &&
       !f.until &&
       f.supersedes !== undefined &&
+      // Closing a line against the one it replaced itself would make a loop.
+      f.id !== old.supersedes &&
       (!f.key || f.key === (old.key ?? next.key ?? f.key)) &&
       f.id === computeLineId(f.text, f.at) &&
       !droppedCommentWords(f.raw),

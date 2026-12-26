@@ -1,7 +1,7 @@
 {
   "meta": {
-    "date": "2026-12-26T15:25:42.843Z",
-    "commit": "0e62b5f9b163810652bb26475c9586bdb944715c (uncommitted changes)",
+    "date": "2026-12-26T15:45:49.901Z",
+    "commit": "b1c08fe7af6e6bf13307912855bd2cca6b5d8f94",
     "embedder": "Xenova/bge-small-en-v1.5",
     "reranker": "Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)",
     "node": "v22.24.0",
@@ -1760,35 +1760,44 @@
       "dev": {
         "tp": 24,
         "fp": 0,
-        "fn": 1,
+        "fn": 3,
         "precision": 1,
-        "recall": 0.96,
-        "updates": 25,
-        "unrelated": 31,
+        "recall": 0.8888888888888888,
+        "updates": 27,
+        "unrelated": 52,
         "falseAlarms": [],
         "missed": [
+          "up-037",
+          "up-038",
           "up-053"
         ]
       },
       "test": {
-        "tp": 36,
-        "fp": 1,
-        "fn": 7,
-        "precision": 0.972972972972973,
-        "recall": 0.8372093023255814,
-        "updates": 43,
-        "unrelated": 59,
+        "tp": 42,
+        "fp": 4,
+        "fn": 11,
+        "precision": 0.9130434782608695,
+        "recall": 0.7924528301886793,
+        "updates": 53,
+        "unrelated": 99,
         "falseAlarms": [
-          "cue-no-06"
+          "cue-no-06",
+          "add2-no-11",
+          "add2-no-12",
+          "add2-no-21"
         ],
         "missed": [
           "up-005",
+          "up-035",
           "up-039",
           "up-051",
           "up-052",
           "up-054",
           "up-055",
-          "up-056"
+          "up-056",
+          "add-up-02",
+          "add-up-06",
+          "add-up-08"
         ]
       }
     },

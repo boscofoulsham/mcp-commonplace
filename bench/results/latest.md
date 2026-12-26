@@ -1,7 +1,7 @@
 # Benchmark results
 
-- Date: 2026-12-26T15:25:42.843Z
-- Commit: 0e62b5f9b163810652bb26475c9586bdb944715c (uncommitted changes)
+- Date: 2026-12-26T15:45:49.901Z
+- Commit: b1c08fe7af6e6bf13307912855bd2cca6b5d8f94
 - Embedder: Xenova/bge-small-en-v1.5
 - Reranker: Xenova/bge-reranker-base (int8-quantised q8 weights; Workers AI runs the model unquantised)
 - Node: v22.24.0
@@ -259,12 +259,12 @@ v3-hybrid+also: the stale queries have no other phrasings.
 
 ## Suite 5: unmarked update check
 
-Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months). Written by the author of the check: the first 130 before the code, 28 more with words of change ("now", "raised to") after a unit test showed such lines were missing.
+Labelled pairs of lines: updates (same fact, new value) and lookalikes (wholesale and retail price, two people, two projects, two months, one more customer, one more order). Written by the author of the check: the first 130 before the code, 28 more with words of change ("now", "raised to") after a unit test showed such lines were missing, and 73 more after a review showed that facts that add up were missing.
 
 | Split | Updates | Caught | Lookalikes | Wrongly flagged | Precision | Recall |
 | --- | --- | --- | --- | --- | --- | --- |
-| dev | 25 | 24 | 31 | 0 | 1.000 | 0.960 |
-| test | 43 | 36 | 59 | 1 | 0.973 | 0.837 |
+| dev | 27 | 24 | 52 | 0 | 1.000 | 0.889 |
+| test | 53 | 42 | 99 | 4 | 0.913 | 0.792 |
 
 Whole corpus: 21 of 430 current lines flagged as possibly outdated, 19 of them in the gold labels. The other 2 need a person to judge (docs/retrieval-v3.md):
 
