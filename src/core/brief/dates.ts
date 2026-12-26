@@ -34,6 +34,11 @@ export function leadTime(text: string): { day: string; time: string } | null {
   return month ? { day: `${month[2]}-${pad(monthOf(month[1]!))}-01`, time: "" } : null;
 }
 
+/** "Early" and "mid" end well before the month does. */
+function part(word: string): string | null {
+  return /^early$/i.test(word) ? "10" : /^mid$/i.test(word) ? "20" : null;
+}
+
 /** The first day of the month, or of the `n` months, that end on this day. */
 function monthsBack(end: string, n: number): string {
   return `${end.slice(0, 5)}${pad(Number(end.slice(5, 7)) - n + 1)}-01`;
@@ -52,6 +57,7 @@ const UNCLEAR = /\b(?:January|February|March|April|May|June|July|August|Sept(?:e
 /** The line goes on after its date. */
 const OPEN_ENDED = /\b(?:since|start(?:s|ed|ing)?|begin(?:s|ning)?|began|onwards?|as of|after|not before|earliest|every|each|daily|weekly|monthly|quarterly|yearly|annual(?:ly)?|renews|recurring|birthday|born|anniversary|next (?:week|month|quarter|year|spring|summer|autumn|winter))\b/i;
 const FROM = /\bfrom\s*$/i;
+const RANGE = /\d\D{1,8}\d{1,2}\D/;
 const TO = /^\s*(?:-|\u2013|to|until|till)\b/i;
 
 /**
@@ -77,7 +83,7 @@ export function passedDate(text: string, recorded: string | null, today: string)
         const first = wholeMonths > 0 ? monthsBack(end, wholeMonths) : end;
         if (first > recorded) ahead = true;
       }
-      if (FROM.test(whole.slice(0, at)) && !TO.test(whole.slice(at + m[0]!.length))) sure = false;
+      if (!RANGE.test(m[0]!) && FROM.test(whole.slice(0, at)) && !TO.test(whole.slice(at + m[0]!.length))) sure = false;
       return " | ";
     });
   };
@@ -96,7 +102,7 @@ export function passedDate(text: string, recorded: string | null, today: string)
   take(MONTH_DAY, (m) => on(m[3]!, m[1]!, m[4]));
   take(MONTH_YEAR, (m) => lastDay(Number(m[2]), monthOf(m[1]!)), 1);
   take(QUARTER, (m) => lastDay(Number(m[2]), Number(m[1]) * 3), 3);
-  take(IN_MONTH, (m) => (ALSO_A_NAME.test(m[2]!) && !/^(?:in|early|mid|late|end of|start of)$/i.test(m[1]!) ? null : next((y) => lastDay(y, monthOf(m[2]!)))), 1);
+  take(IN_MONTH, (m) => (ALSO_A_NAME.test(m[2]!) && !/^(?:in|early|mid|late|end of|start of)$/i.test(m[1]!) ? null : next((y) => (part(m[1]!) ? `${y}-${pad(monthOf(m[2]!))}-${part(m[1]!)}` : lastDay(y, monthOf(m[2]!))))), 1);
   if (!sure || ends.length === 0 || UNCLEAR.test(rest) || OPEN_ENDED.test(rest)) return null;
   // A year alone, "the 2027 plan", reaches to its end.
   if ([...rest.matchAll(/\b20\d{2}\b/g)].some(([y]) => y >= today.slice(0, 4))) return null;

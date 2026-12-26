@@ -21,8 +21,9 @@ export const BRIEF_LIMITS = Object.freeze({ defaultTokens: 2000, minTokens: 300,
 
 /** Most of the budget each kind may take, so none can crowd out the facts for the task itself. */
 const SHARE = { own: 0.4, rule: 0.06, latest: 0.22, check: 0.22, runs: 0.12, toRead: 0.12 };
-/** A line that takes more of the budget than this has to matter more to get in: see worth(). */
+/** A line that takes more of the budget than this, and more than so many characters, has to matter more to get in: see worth(). */
 const LONG = 0.1;
+const LONG_CHARS = 300;
 /** Words that sound like a rule, and a match with the task, put a line of the user's own files first. Length puts it back. */
 const OWN_RULE = 1;
 const OWN_OTHER = 0.7;
@@ -34,6 +35,7 @@ const CHECK_FLOOR = 0.4;
 const MAX_VALUES_PER_CHECK = 4;
 /** A fact worth less than this waits until the user's own lines are in. */
 const WEAK = 0.3;
+const MAX_TOP_UPS = 6;
 const MAX_TASK_ECHO = 160;
 const LATEST = "Latest in the log of this work (newest first)";
 /** How the reasons in left_out start that share a line in the text. */
@@ -378,8 +380,8 @@ export async function buildMemoryBrief(
     if (cost === undefined) costs.set(c.doc, (cost = sourced(itemOf(c)).split("\n").reduce((n, l) => n + size(l), 2)));
     return cost;
   };
-  /** The value of a line for the room it takes. Up to a tenth of the brief length does not count. */
-  const worth = (c: Candidate): number => c.value * Math.min(1, Math.sqrt((room * LONG) / lineCost(c)));
+  /** The value of a line for the room it takes, which only counts for a long one. */
+  const worth = (c: Candidate): number => c.value * Math.min(1, Math.sqrt(Math.max(room * LONG, LONG_CHARS) / lineCost(c)));
   // Only an exact copy under the same heading is skipped. Similar wording is no proof: "Germany" and "France" make two rules.
   const copies = new Set<string>();
   const show = (d: RetrievalDoc): void => {
@@ -516,11 +518,14 @@ export async function buildMemoryBrief(
     toRead.push(first);
   }
 
-  // 6. Lay it out, then drop the least useful lines if the estimate was short.
-  for (;;) {
-    const parts = { ...layout(index, found.files.slice(0, 2).map((f) => f.file.path), head, picked, runs, chosen, []), toRead };
+  // 6. Lay it out, then drop the least useful lines if the estimate was short, or add some if it was long.
+  const stands = new Map(latest.map((c, i) => [c, 0.6 - i / 1000]));
+  /** What a chosen line is worth when one has to go: not its match alone for a line that got in as the user's, or as the newest. */
+  const standing = (c: Candidate): number => stands.get(c) ?? (c.own ? Math.max(0.5, c.value) : worth(c));
+  const compose = (guidanceToo: boolean): { text: string; tokens: number; parts: Parts; unnamed: number } => {
+    const parts = { ...layout(index, found.files.slice(0, 2).map((f) => f.file.path), head, picked, runs, chosen, []), toRead: [...toRead] };
     const { sure, rest, guidance } = leftOut(index, found, { shown, missed, droppedRules });
-    const fit = (keep: LeftOut[], cut: LeftOut[]): string => {
+    const fit = (keep: LeftOut[], cut: LeftOut[]): { text: string; tokens: number; parts: Parts; unnamed: number } => {
       parts.leftOut = keep;
       const moreRuns = allRuns.length - runs.length;
       const s = moreRuns === 1 ? "" : "s";
@@ -528,31 +533,37 @@ export async function buildMemoryBrief(
       const moreToRead = found.toRead.length - toRead.length;
       const readNote = `${moreToRead} more saved document${moreToRead === 1 ? "" : "s"} or file${moreToRead === 1 ? "" : "s"} may match: use memory_search.`;
       parts.notes = [...notes, ...(moreRuns > 0 || atLimit ? [runNote] : []), ...(moreToRead > 0 ? [readNote] : []), ...unlisted(cut.filter((l) => !guidance.has(l)), cut.filter((l) => guidance.has(l)))];
-      return render(parts);
+      const text = render(parts);
+      return { text, tokens: estimate(text), parts, unnamed: cut.length };
     };
     let keep = rest.length;
-    let text = fit([...sure, ...rest], []);
-    while (estimate(text) > maxTokens && keep > 0) {
+    let made = fit([...sure, ...rest], []);
+    while (made.tokens > maxTokens && keep > 0) {
       keep--;
-      text = fit([...sure, ...rest.slice(0, keep)], rest.slice(keep));
+      made = fit([...sure, ...rest.slice(0, keep)], rest.slice(keep));
     }
+    // Guidance in more files than a small budget can name: count the ones that go.
+    for (let n = sure.length; guidanceToo && made.tokens > maxTokens && n > 0; ) {
+      n--;
+      made = fit(sure.slice(0, n), [...rest, ...sure.slice(n)]);
+    }
+    return made;
+  };
+  for (;;) {
     const last = lowest(chosen.filter((c) => !kept.has(c)));
     const nothingElse = !last && picked.length === 0 && runs.length === 0 && toRead.length === 0;
-    // Guidance in more files than a small budget can name: count the ones that go.
-    for (let n = sure.length; nothingElse && estimate(text) > maxTokens && n > 0; ) {
-      n--;
-      text = fit(sure.slice(0, n), [...rest, ...sure.slice(n)]);
-    }
-    if (estimate(text) <= maxTokens || (nothingElse && kept.size === 0 && notes.length === 0)) {
+    const made = compose(nothingElse);
+    if (made.tokens <= maxTokens || (nothingElse && kept.size === 0 && notes.length === 0)) {
+      const { text, tokens, parts } = topUp(made);
       return {
         task,
         brief: text,
-        tokens: estimate(text),
+        tokens,
         sections: parts.sections,
-        open_runs: runs,
+        open_runs: parts.runs,
         lessons: parts.lessons,
         check_first: parts.checks,
-        to_read: toRead,
+        to_read: parts.toRead,
         left_out: parts.leftOut,
         notes: parts.notes,
       };
@@ -575,6 +586,31 @@ export async function buildMemoryBrief(
         drop(c);
       }
     } else notes.pop();
+  }
+
+  /** The room kept for the list of what was left out is often more than it needs. Lines that fit in the rest go in, best first. */
+  function topUp(made: ReturnType<typeof compose>): ReturnType<typeof compose> {
+    const waiting = [...own, ...byWorth].filter((c) => droppedRules.includes(c.doc) || missed.includes(c));
+    let tries = 0;
+    for (const c of waiting) {
+      if (tries >= MAX_TOP_UPS) break;
+      if (!free(c) || lineCost(c) > (maxTokens - made.tokens) * 4) continue;
+      tries++;
+      const [list, entry] = c.own ? [droppedRules as unknown[], c.doc as unknown] : [missed as unknown[], c as unknown];
+      const at = list.indexOf(entry);
+      list.splice(at, 1);
+      chosen.push(c);
+      shown.add(c.doc);
+      const next = compose(false);
+      // Never at the cost of naming another line.
+      if (next.tokens <= maxTokens && next.unnamed <= made.unnamed) made = next;
+      else {
+        chosen.pop();
+        shown.delete(c.doc);
+        list.splice(at, 0, entry);
+      }
+    }
+    return made;
   }
 
   function drop(c: Candidate): void {
@@ -605,7 +641,7 @@ export async function buildMemoryBrief(
   }
 
   function lowest(list: Candidate[]): Candidate | undefined {
-    return list.reduce<Candidate | undefined>((low, c) => (!low || c.value < low.value ? c : low), undefined);
+    return list.reduce<Candidate | undefined>((low, c) => (!low || standing(c) < standing(low) ? c : low), undefined);
   }
 
   function layout(ix: LineIndex, main: string[], top: string[], cs: Check[], rs: Run[], picks: Candidate[], ns: string[]): Omit<Parts, "toRead"> {
@@ -615,12 +651,11 @@ export async function buildMemoryBrief(
     const add = (title: string, list: Candidate[]): void => {
       if (list.length > 0) sections.push({ title, items: items(list) });
     };
-    const inGuidance = (c: Candidate): boolean => isGuidance(c.doc.path);
-    const rules = of("rule").sort((a, b) => Number(b.own ?? false) - Number(a.own ?? false) || b.value - a.value || byId(a.doc, b.doc));
     const byValue = (list: Candidate[]): Candidate[] => list.sort((a, b) => b.value - a.value || byId(a.doc, b.doc));
-    add("Rules the user has set", rules.filter(inGuidance));
+    const rules = byValue(of("rule"));
+    add("Rules the user has set", rules.filter((c) => c.own));
     add("Preferences", byValue(of("preference")));
-    add("Rules for agents in other files", rules.filter((c) => !inGuidance(c)));
+    add("Rules from other files", rules.filter((c) => !c.own));
     add(LATEST, latest.filter((c) => picks.includes(c)));
     const facts = byValue(of("fact").filter((c) => !latest.includes(c)));
     // What a log said before its last lines is history, so it stays in the order of a log.

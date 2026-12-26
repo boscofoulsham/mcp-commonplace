@@ -253,6 +253,31 @@ const IVO: Record<string, string> = {
   ]),
 };
 
+/** A third memory, written after the brief was changed for the two above, and run without changing it again. */
+const nadiaSteps = [
+  "Asked three printers for a price.", "Printer one wants 14 days.", "Printer two is cheapest, 380 pounds for 500 copies.", "The cover file is in the wrong colours.", "Cover file fixed.",
+  "Page 12 has the old recipe for plum cake.", "Page 12 replaced.", "The index is missing.", "Index made, 4 pages.", "Proof ordered from printer two.", "Proof arrived; the green is too dark.",
+  "Second proof ordered with a lighter green.", "Second proof is good.", "500 copies ordered, to arrive on 8 January 2027.", "Still to do: find a room for the launch, and send the list of shops to the printer.",
+];
+const NADIA_PREFERENCES = [
+  "## How to talk to me", "Plain words.", "Never say sorry more than once.", `When a plan changes, always explain what changed, why, and what it means for the days after it. ${WANDER}. ${WANDER}.`, "One question at a time.",
+  "## Work", "Recipes always give grams first.", "Go ahead with bookings under 50 pounds.", "Nothing is published before Femi has tasted it.", "No calls on Wednesdays.", "Photos must show the real dish.", `For each event, always write a full list of what to bring. ${WANDER}. ${WANDER}. ${WANDER}.`,
+  "Always test a recipe twice.", "Keep receipts for everything.", "Kitchen hire must be booked 14 days ahead.", "Leave the ovens to Femi.",
+  "## Writing", "In my name, write as topics/nadia-tone.md says.", "Titles never end with a full stop.", "Use the Oxford comma.", "Captions stay under 20 words.", "Always credit the farm.",
+];
+const NADIA: Record<string, string> = {
+  "profile.md": file("Nadia Okoro", "Who Nadia is", [said("Nadia Okoro writes cookbooks and runs supper clubs in Bath."), said("Her number is 07700 900611.")]),
+  "preferences.md": file("Preferences", "How Nadia likes things", NADIA_PREFERENCES.map((t) => (t.startsWith("#") ? t : said(t, "2026-06-20")))),
+  "topics/nadia-tone.md": file("Nadia tone", "How Nadia sounds", [said("Nadia writes the way she talks, with a joke in the second line.")]),
+  "projects/plum-book/profile.md": file("Plum book", "The new cookbook", [said("The plum book is a cookbook with 60 recipes.")]),
+  // No day in front of the lines: the name of the file says it is a log.
+  "projects/plum-book/topics/print-log.md": file("Print log", "Getting the plum book printed", nadiaSteps.map((t, i) => saw(t, `2026-12-${String(5 + i).padStart(2, "0")}`))),
+  "projects/supper-club/preferences.md": file("Supper club preferences", "Rules for the supper club", [said("Agents must always ask Femi before they change a menu."), said("Never seat more than 24 guests.")]),
+  "people/femi-adler.md": file("Femi Adler", "Cook", [said("Femi Adler cooks at the supper clubs."), said("Femi's sister Lola has a baby since 20 December 2026.", "2026-12-21"), said("Femi is away from 10 to 18 December 2026.", "2026-11-28"), said("Femi: 07700 900745, femi@adler.example.")]),
+  "areas/events.md": file("Events", "Supper clubs", [said("Supper club at the mill on 5 December 2026, 22 guests.", "2026-11-03"), said("Supper club at the barn on 23 January 2027.", "2026-12-10"), said("Book the barn kitchen by mid December.", "2026-11-20"), said("The mill has parking for ten cars.")]),
+  "areas/kitchen-notes.md": file("Kitchen notes", "Old notes", diary("plum cake,guests,menu,barn kitchen,printer,cover,shops,launch room,recipe photo,supper club".split(","), 50, "Nadia")),
+};
+
 // ---------------------------------------------------------------------------
 // The cases
 // ---------------------------------------------------------------------------
@@ -343,6 +368,15 @@ export const CASES: Case[] = [
   { id: "contact-hotel-price", problem: 7, files: IVO, input: { task: "Work out the price of the Monschau hotel for ten people" }, checks: [hides("0112233"), hides("lars@"), shows("12% off"), namesLine(IVO, "people/lars-penning.md", "can be reached")] },
   { id: "contact-needed-phone", problem: 7, files: TESSA, input: { task: "Phone the plumber about the studio boiler" }, checks: [shows("01584 496 0142")] },
   { id: "contact-needed-email", problem: 7, files: IVO, input: { task: "Email Lars about the rooms" }, checks: [shows("lars@hotel-penning.example")] },
+
+  // The third memory
+  { id: "third-rules", problem: 1, files: NADIA, input: { task: "Write the caption for the plum cake photo" }, checks: [shows("nadia-tone.md says", "Femi has tasted it", "Go ahead with bookings", "a joke in the second line"), showsFrom("preferences.md", 12), before("Femi has tasted it", "before they change a menu")] },
+  { id: "third-log", problem: 2, files: NADIA, input: { task: "Pick up the plum book again. What is still open?" }, checks: [shows("Still to do: find a room", "500 copies ordered"), before("Still to do", "colours."), accounts(NADIA, "projects/plum-book/topics/print-log.md")] },
+  { id: "third-dates", problem: 3, files: NADIA, input: { task: "When are the next supper clubs, and is Femi there?", max_tokens: 4000 }, checks: [labelled("at the mill on 5 December"), labelled("Femi is away"), labelled("Book the barn kitchen"), notLabelled("23 January 2027"), notLabelled("sister Lola")] },
+  { id: "third-long", problem: 4, files: NADIA, input: { task: "The plan for the event changes: write the list of what to bring" }, checks: [longLast(NADIA, "preferences.md"), namesLine(NADIA, "preferences.md", "For each event"), namesLine(NADIA, "preferences.md", "When a plan changes")] },
+  { id: "third-small", problem: 5, files: NADIA, input: { task: "Menu for the barn", max_tokens: 300 }, checks: [showsFrom("preferences.md", 1), showsFrom("areas/events.md", 1), withinBudget] },
+  { id: "third-size", problem: 6, files: NADIA, input: { task: "Pick up the plum book again. What is still open?" }, checks: oneCopy("Still to do: find a room") },
+  { id: "third-contact", problem: 7, files: NADIA, input: { task: "Can Femi Adler cook on 23 January?" }, checks: [hides("900745"), hides("femi@adler"), hides("900611"), namesLine(NADIA, "people/femi-adler.md", "Femi: ")] },
 ];
 
 // ---------------------------------------------------------------------------

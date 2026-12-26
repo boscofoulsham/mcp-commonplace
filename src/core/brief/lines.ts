@@ -117,17 +117,23 @@ export function underOtherHeading(a: RetrievalDoc, b: RetrievalDoc): boolean {
 /** A log has this many lines that start with a day, and they are this much of it. */
 const LOG_LINES = 6;
 const LOG_SHARE = 0.3;
+/** Or it says so in its name, and then the day each line was recorded will do. */
+const LOG_NAME = /(?:^|-)(?:log|progress|status|changelog)(?:-|$)/;
 
 /**
  * The lines of a log by the day and time they start with. A line without one stands where the line written before it
  * stands: the day it was recorded says little, because a whole log is often brought in on one day. The file is read
  * from its end, or from its top when the newest days stand there.
  */
-function newestFirst(lines: RetrievalDoc[]): LogLine[] | null {
+function newestFirst(path: string, lines: RetrievalDoc[]): LogLine[] | null {
   if (lines.length < LOG_LINES) return null;
-  const times = lines.map((d) => leadTime(d.text));
+  // A day after the one the line was recorded on is what it plans, not when it was written.
+  let times = lines.map((d) => leadTime(d.text)).map((t, i) => (t && t.day <= (lines[i]!.at ?? t.day) ? t : null));
   const led = times.filter(Boolean).length;
-  if (led < LOG_LINES || led < lines.length * LOG_SHARE) return null;
+  if (led < LOG_LINES || led < lines.length * LOG_SHARE) {
+    if (!LOG_NAME.test(slugOf(path))) return null;
+    times = times.map((t, i) => t ?? (lines[i]!.at ? { day: lines[i]!.at, time: "" } : null));
+  }
   const keyed = lines.map((d, i) => ({ d, key: times[i] ? `${times[i].day} ${times[i].time}` : "" }));
   const keys = keyed.filter((k) => k.key !== "").map((k) => k.key);
   const falls = keys.filter((k, i) => i > 0 && k < keys[i - 1]!).length;
@@ -213,7 +219,7 @@ export function lineIndex(visible: RetrievalDoc[], corpus: RetrievalDoc[], snaps
       f = { path: d.path, name, description: looksLikeInjection(d.description) ? "" : d.description, doc: d, blocks: source.blocks, lines: [], names: unique, subject: new Set(unique.flatMap((n) => tokenise(n.phrase))), order: files.size, log: () => null };
       const lines = f.lines;
       let log: LogLine[] | null | undefined;
-      f.log = () => (log === undefined ? (log = newestFirst(lines)) : log);
+      f.log = () => (log === undefined ? (log = newestFirst(d.path, lines)) : log);
       files.set(d.path, f);
     }
     if (d.fileLevel) {
