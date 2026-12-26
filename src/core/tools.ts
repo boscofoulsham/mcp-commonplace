@@ -39,7 +39,7 @@ import { listDocuments } from "./documents.ts";
 import { memoryCleanUpFiles, memoryCompleteUpload, memoryDeleteFile, memoryGetFile, memoryRequestUpload } from "./file-tools.ts";
 import { listFiles } from "./files.ts";
 import { entryKind, isMemoryPath, normalisePath, parseDocumentPath, slugOf } from "./paths.ts";
-import { byteLength, commitInfo, defineTool, errorCode, normalisePrefix, notifyWrite, RO, today, truncate } from "./tool-kit.ts";
+import { BOTH_TRUE, byteLength, commitInfo, defineTool, errorCode, normalisePrefix, notifyWrite, RO, today, truncate } from "./tool-kit.ts";
 import { assertNoPrivateData } from "./privacy.ts";
 import { SESSION_TOOLS } from "./session-tools.ts";
 import { gradeUpdate, MAX_ALSO, searchMemory, type UpdateLine } from "./retrieval/index.ts";
@@ -1113,7 +1113,7 @@ function possibleUpdatesText(list: PossibleUpdate[]): string {
   return (
     `\nSaved. The new text may replace ${list.length === 1 ? "an older line" : "older lines"}, or both may be true; you decide by what the lines mean:${lines.join("")}` +
     `\nIf the fact changed, call memory_supersede with path, that line_id and new_line set to the line you just added (possible_updates[].supersede_with): ` +
-    `the saved line is reused, not repeated, and the old one is closed${list.length > 1 ? " (one call for each old line)" : ""}. If both are true, do nothing.`
+    `the saved line is reused, not repeated, and the old one is closed${list.length > 1 ? " (one call for each old line)" : ""}. ${BOTH_TRUE}`
   );
 }
 
@@ -1199,13 +1199,13 @@ const memoryAppend = defineTool({
   name: "memory_append",
   title: "Append facts to memory",
   description:
-    "Add one or more facts to a memory file; this is the main way to save something new. Use it whenever you learn a durable fact worth remembering across tasks and agents " +
+    "Add a fact to a memory file now. Use it whenever you learn a durable fact worth remembering across tasks and agents; to save what a whole session taught you, or several things the user asks you to remember, use memory_save_session " +
     "(preferences, decisions, people, project details, lessons). Each line is one fact starting with a provenance tag: [stated] the user said it, [inferred] you concluded it, " +
     "[observed] it comes from evidence such as tests or outcomes. The server adds the bullet and a by:/at: comment, with at: always today. Creates the file (with your description) if missing. " +
     "For a fact that can change later, add a topic key, e.g. \"[stated] Snoozly launches on 3 March 2027. <!-- key:snoozly.launch-date -->\", and optionally from:YYYY-MM-DD (on or before today) for when it became true. " +
     "A line whose key already has a current value in that file is not written: the result names the line to replace with memory_supersede (needs_supersede). Other files are not checked. " +
     "A line that reads like an existing one is saved, and possible_updates names the older line, with the memory_supersede call that would close it. " +
-    "This is a guess from the words (grade is always \"check\"): both may be true (two suppliers, two lamps), so compare them and close the old line only if the fact changed. " +
+    "This is a guess from the words (grade is always \"check\"): both may be true (two suppliers, two lamps), so compare them and close the old line only if the fact changed. None named does not prove that no line is out of date. " +
     "until, supersedes, superseded_by and id are refused: memory_supersede writes history. " +
     "No version needed. Exact duplicates of current facts are skipped and reported. Do not store secrets, payment or bank details, government ids or personal health records (PRIVACY_REFUSED). " +
     "Errors: INVALID_FORMAT (missing tag, line break in a line or in description, server-owned metadata, a malformed date or line id, a malformed or repeated key: or by:, text a metadata comment would drop, an at: other than today, a future from:), INVALID_PATH, TOO_LARGE. Returns the new version. " +

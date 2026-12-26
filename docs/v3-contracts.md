@@ -58,6 +58,7 @@ memory_append   possible_updates: [{ index, new_line_id, line_id, path, line, cu
 - `older_same_key`: the only fold. Two current lines of one file share a topic key, and the older is shown under the newer instead of as a result.
 - The same key in two files is ignored, unless it is dotted (`app.launch`). Then it is a `compare_with`.
 - `possible_updates`: the new line is saved in any case. The agent closes the old one with `supersede_with` only if the fact changed.
+- `similar` in `memory_save_session` (section D) is found in another way, so its lines can differ, but the advice is the same: close the old line if the fact changed, and do nothing if both are true. Either tool's way of closing works on a line the other one saved.
 
 ## C. Context brief
 
@@ -96,9 +97,9 @@ action:   added | merged | superseded | already_known | dropped | needs_decision
 
 **What the server may decide by itself** (narrowed by the lead on 26 December 2026, after a fourth review: rules made of word lists were asked to be complete, and never were. Do not add one. The calling agent is a language model and makes these judgements.)
 
-- **Closing a line.** Only when the caller names it in `replaces` (line id or exact text), or when the new fact carries the same `key` as exactly one current line in the same file. `[inferred]` never closes `[stated]` or `[observed]`. The server trusts the key: it does not compare subjects, units or negation.
-- **Which file.** The one in `path`; or, without `path`, the only existing file the fact names by its name or an alias. Otherwise, and whenever a fact without `path` says "the user", it is `needs_decision` with file options. The server never guesses whom a sentence is about. The tool description tells the agent to pass `path` for facts about the user (`profile.md`, `preferences.md`).
-- **Similar lines.** The server never says that two lines contradict each other. Every added fact comes back with the closest current lines, at most 3, ranked by shared words (rarer words count more, and lines in the same file come first when equally close), and the sentence "Saved. If one of these is now out of date, call again with replaces."
+- **Closing a line.** Only when the caller names it in `replaces` (line id or exact text), or when the new fact carries the same `key` as exactly one current line in the same file, or, for a dotted key (`app.launch`), anywhere if no file is known. A plain key (`birthday`) means nothing in another file, as in section B. `[inferred]` never closes `[stated]` or `[observed]`. The server trusts the key: it does not compare subjects, units or negation.
+- **Which file.** The one in `path`; or, without `path`, the only existing file the fact names by its name or an alias. A project's folder name is a name of all its files, unless one of them has that name itself. Otherwise, and whenever a fact without `path` says "the user", it is `needs_decision` with file options. The server never guesses whom a sentence is about. The tool description tells the agent to pass `path` for facts about the user (`profile.md`, `preferences.md`).
+- **Similar lines.** The server never says that two lines contradict each other. Every added fact comes back with the closest current lines, at most 3, ranked by shared words (rarer words count more, and lines in the same file come first when equally close), and the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces. If both are true, do nothing."
 - **`replaces` after the fact.** It closes the named line and stores the fact in one call, also when the fact was stored a moment ago: then the stored line takes the old one's place and the fact is not stored twice. Undo covers it.
 - **`already_known`** only when the text is identical after trivial normalisation (case, spacing, final full stop, curly quotes). `merged` needs `replaces` too.
 - **`needs_decision`** only for what the code can state exactly: no file, a `replaces` or `key` that cannot be followed, or a text that is stored as history. The other facts of the call are saved, not held back.

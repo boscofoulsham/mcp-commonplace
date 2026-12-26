@@ -25,18 +25,28 @@ The other facts of the call are saved, not held back. Everything a call writes i
 
 ### Similar lines
 
-Every added fact comes back with `similar`: `[{ id, path, line, text, text_below?, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If one of these is now out of date, call again with replaces." (`note` in the structured result). The other facts of the same call are left out.
+Every added fact comes back with `similar`: `[{ id, path, line, text, text_below?, date }]`, the current lines closest to it, at most 3, and with the sentence "Saved. If the fact changed and one of these is now out of date, call again with replaces. If both are true, do nothing." (`note` in the structured result). The other facts of the same call are left out.
 
 This is a ranking, not a finding. A line scores for each word it shares with the fact, more for a rarer word and less for a number, and long lines score lower. A line in the fact's own file scores 1.25 times as much. The lines may have nothing to do with the fact, and the server does not say that they do.
 
 To replace one, send the same fact again with `replaces` set to its id (`<path>#<id>` if the id is in two files) or its exact text. The named line is closed, and the fact, which is stored by now, takes its place: it is not stored twice, and it gets the old line's key, and the stronger tag if this call sends one. A fact that is not stored yet is written next to the line it replaces, in that line's file, whatever `path` says. `memory_undo` reverses either.
+
+### Next to `memory_append`
+
+`memory_append` is for one fact now, `memory_save_session` for the end of a session or several things at once. The server's instructions say so to every client, so no client hook is needed.
+
+Both save the new line and then name older lines like it: `possible_updates` there, `similar` here. They look in different ways. `possible_updates` checks one file for lines that seem to hold another value of the same fact, and often names none. `similar` ranks the whole memory by shared words, and nearly always names some. So one can show a line that the other does not. The advice is the same: if the fact changed, close the old line; if both are true, do nothing. Either way of closing it (`memory_supersede`, or this tool with `replaces`) works on a line saved by the other, and the fact is not stored twice.
+
+They differ for a `key` that already has a current value in the file. `memory_append` does not write the line and names the one to supersede. `memory_save_session` replaces it.
+
+Search, saving and the tidy see the same memory files. Documents, stored files and `evals/` are searched or kept elsewhere, and are never compared with a fact. One line is treated differently: under a "History" heading and without an end date, search still returns it, while saving takes it as closed.
 
 ### When a line is closed
 
 Only in these two cases:
 
 1. The caller named it in `replaces`, by id or by its exact text.
-2. The new fact has the same `key` as exactly one current line in the file it goes in; without a file, as exactly one current line anywhere. The key is the caller's word that both are the same attribute. The server trusts it and compares nothing else, so never give one key to two things that can both be true, such as two meetings or a launch in two countries.
+2. The new fact has the same `key` as exactly one current line in the file it goes in; without a file, as exactly one current line anywhere, if the key has a dot (`snoozly.launch-date`). A key without one, such as `birthday`, means something else in every file and counts only within one, as in search. The key is the caller's word that both are the same attribute. The server trusts it and compares nothing else, so never give one key to two things that can both be true, such as two meetings or a launch in two countries.
 
 An `[inferred]` fact never closes a `[stated]` or `[observed]` line, even with `replaces`.
 
@@ -44,7 +54,7 @@ An `[inferred]` fact never closes a `[stated]` or `[observed]` line, even with `
 
 - It cannot tell the file (below), or `path` is not a valid one.
 - `replaces` names no line, a closed one, more than one, another fact of the same call, or one that a mere `[inferred]` fact may not close.
-- The key is on several current lines, on a line in another file, on a line with a stronger tag, an end date, no tag or a safety flag, or on another fact of the same call.
+- The key is on several current lines, on a line in another file (a key with a dot only), on a line with a stronger tag, an end date, no tag or a safety flag, or on another fact of the same call.
 - The same text is stored as history, closed and perhaps replaced: it may come from an old source.
 - The file is full, or the line cannot be closed without losing something in it.
 
@@ -58,7 +68,7 @@ The same text, apart from case, spacing, the final full stop and curly quotes. S
 
 Pass `path` whenever you know it, and always for facts about the user: `preferences.md` for how they like things done, `profile.md` for the rest.
 
-Without `path` the server picks a file only when the fact names exactly one existing file, by the `name` or an alias in its frontmatter. It asks when the fact names two files or none, and whenever it says "the user" (or starts with "User"), which can be the person or a product's user. It then offers the files the fact names, the files of the closest lines, and `profile.md` and `preferences.md` if the fact says "the user" or names no file; at most 5.
+Without `path` the server picks a file only when the fact names exactly one existing file, by the `name` or an alias in its frontmatter. The folder name of a project is also a name of its files, as in search: "Alpha" is the file `projects/alpha/overview.md` if the project has no other file. If it has more, the server asks which one, unless one of them has that name itself. It asks when the fact names two files or none, and whenever it says "the user" (or starts with "User"), which can be the person or a product's user. It then offers the files the fact names, the files of the closest lines, and `profile.md` and `preferences.md` if the fact says "the user" or names no file; at most 5.
 
 How a name is found: the longest one wins where two overlap. A one-word name needs a capital, or its spelling in the file, so "the launch" is not the file "Launch". A person's one-word name next to another capitalised word is asked about, because "Priya Marsh" need not be the Priya of `people/priya-example.md`. "Profile", "User", "The user", "Me" and "I" never count as names, nor do the name and aliases of `preferences.md`.
 
@@ -103,7 +113,7 @@ If the text result would be over the limit, quoted lines are shortened first, th
 `[triggers]` in `wrangler.toml` runs it at 03:17 UTC. It works on the whole memory.
 
 - **Folds** lines with the same text, by the rule above. It keeps the one with the stronger tag, then with a key, then the newer. The other stays in its file, closed and pointing at the kept line. Lines that name no file's subject are folded only under the same heading of one file, and lines of two different projects never. At most 20 a night.
-- **Lists** current lines that share a key, and then the most similar pairs of lines, the most alike first, at most 20 in all and each line in at most 3 pairs. These are only candidates, and the log says so: the tidy cannot tell an update from two true facts, and it settles nothing. The next `memory_save_session` returns up to five as `open_decisions`, also in a new month, until the first tidy that writes to that month's log. If both are true, sending one of them with `replaces: "none"` takes the group off the list. That is a commit with no `save_id`, because no line changed.
+- **Lists** current lines that share a key (one without a dot only within one file), and then the most similar pairs of lines, the most alike first, at most 20 in all and each line in at most 3 pairs. These are only candidates, and the log says so: the tidy cannot tell an update from two true facts, and it settles nothing. The next `memory_save_session` returns up to five as `open_decisions`, also in a new month, until the first tidy that writes to that month's log. If both are true, sending one of them with `replaces: "none"` takes the group off the list. That is a commit with no `save_id`, because no line changed.
 
 Pairs are scored by shared words as above, from 0 (none) to 1 (the same words), and listed from 0.45. Not listed: two lines with different keys, lines of two different projects, and pairs recorded as separate. Words that are in more than 150 lines are skipped, to stay fast.
 

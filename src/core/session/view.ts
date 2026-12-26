@@ -1,6 +1,7 @@
 // The memory as one save sees it: every current and closed fact line, the names files go by, and the edits made so
 // far, so a later fact in the same call is compared with the earlier ones too.
 import { isMemoryPath } from "../paths.ts";
+import { isDotted } from "../retrieval/updates.ts";
 import { isLiveAt } from "../temporal.ts";
 import type { FactLine, StoredFile } from "../types.ts";
 import { bulletAt, Draft, factsOf, headOf, plainText, type Bullet } from "./lines.ts";
@@ -111,8 +112,12 @@ export class MemoryView {
     return new SimilarLines([...this.all()].filter((l) => l.open && !l.fresh));
   }
 
-  withKey(key: string): StoredLine[] {
-    return [...this.all()].filter((l) => l.fact.key === key && !l.closed);
+  /**
+   * The lines that hold the same attribute as a fact with this key in this file. A plain key such as "birthday" means
+   * something else in every file, so it counts only there; a dotted one names its subject. Search has the same rule.
+   */
+  withKey(key: string, path: string | null): StoredLine[] {
+    return [...(isDotted(key) ? this.all() : this.linesIn(path ?? ""))].filter((l) => l.fact.key === key && !l.closed);
   }
 
   withId(id: string): StoredLine[] {

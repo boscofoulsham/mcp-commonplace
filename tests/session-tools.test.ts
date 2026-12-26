@@ -177,7 +177,7 @@ describe("memory_save_session", () => {
     const similar = first.results[0]!.similar!;
     expect(similar.length).toBeLessThanOrEqual(3);
     expect(similar).toContainEqual({ id: old.id, path, line: old.line, text: stored, date: "2026-11-02" });
-    expect(first.note).toBe("Saved. If one of these is now out of date, call again with replaces.");
+    expect(first.note).toBe("Saved. If the fact changed and one of these is now out of date, call again with replaces. If both are true, do nothing.");
     expect(first.text).toContain(first.note!);
     // Following that advice closes the old line and does not store the fact twice.
     const added = await t.all();

@@ -2,6 +2,7 @@
 // nothing else. The most similar lines are listed as candidates for an agent to look at; the tidy does not know whether
 // they disagree. A folded line stays in its file, closed and pointing at the line that was kept.
 import { scanPrivacy } from "../privacy.ts";
+import { isDotted } from "../retrieval/updates.ts";
 import { errorCode } from "../tool-kit.ts";
 import type { Actor, FileChange, MemoryStore } from "../types.ts";
 import { sameSection } from "./lines.ts";
@@ -79,6 +80,9 @@ function sameMeaningHere(a: StoredLine, b: StoredLine, view: MemoryView): boolea
   return (a.path === b.path && sameSection(a.fact, b.fact)) || namesFile(a.fact.text, view);
 }
 
+/** Lines with one key for one attribute: a plain key means that only within a file, as in MemoryView.withKey. */
+const keyGroup = (l: StoredLine): string => (isDotted(l.fact.key!) ? l.fact.key! : `${l.path}#${l.fact.key!}`);
+
 /** Plans the tidy on the view's drafts. */
 export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: ReadonlySet<string> } = {}): TidyPlan {
   const maxEdits = opts.maxEdits ?? TIDY_MAX_EDITS;
@@ -90,7 +94,7 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
     if (!l.open) continue;
     // The parser reads a bullet's first line. With more text below it, two bullets that start alike may say different things.
     if (!l.more) push(repeats, view.plainOf(l), l);
-    if (l.fact.key) push(keys, l.fact.key, l);
+    if (l.fact.key) push(keys, keyGroup(l), l);
   }
 
   const gone = new Set<StoredLine>();
@@ -126,10 +130,11 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
     listed.add(id);
     plan.decisions.push({ kind, ...(key ? { key } : {}), lines: lines.map(lineView), why });
   };
-  for (const [key, group] of keys) {
+  for (const group of keys.values()) {
     const lines = group.filter((l) => !lost(l)).sort(prefer);
     const first = lines[0];
     if (!first) continue;
+    const key = first.fact.key!;
     const others = lines.filter((l) => l !== first && !otherProject(l.path, first.path));
     if (others.length > 0) list("same_key", [first, ...others].slice(0, 5), `More than one current line has the key ${key}. Keep the right one with memory_supersede, or change the key of a line that is about something else. ${BOTH_TRUE}`, key);
   }
@@ -138,8 +143,8 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
   for (const { a, b } of view.similar().pairs(ALIKE)) {
     if (plan.decisions.length >= MAX_DECISIONS) break;
     const [newer, older] = dateOf(a) < dateOf(b) ? [b, a] : [a, b];
-    // Two different keys are two attributes; the same key is listed above.
-    if (newer.fact.key && older.fact.key) continue;
+    // Two different keys are two attributes, and one key is listed above, unless it is a plain one in two files.
+    if (newer.fact.key && older.fact.key && (newer.fact.key !== older.fact.key || keyGroup(newer) === keyGroup(older))) continue;
     if (otherProject(newer.path, older.path) || opts.keep?.has(pairKey(lineKeyed(newer), lineKeyed(older)))) continue;
     // The same text twice may be here because someone undid folding it.
     if (view.plainOf(newer) === view.plainOf(older) && [newer, older].some((l) => opts.keep?.has(lineKey(lineKeyed(l))))) continue;

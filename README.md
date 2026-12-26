@@ -181,7 +181,7 @@ The design, with the reasons for each choice, is section 7 of [docs/DESIGN.md](d
 | `memory_read` | Read a file with line numbers, frontmatter and version; paginated. v2: line ids and temporal metadata per fact, `as_of` marks lines that were not current on a date |
 | `memory_search` | Ranked lines across all files, saved documents and stored files' extracted text (at most 3 hits from any one document or file; `type` filters), with type, path, line, line id and version. v2: hybrid or lexical `mode`, `as_of` for what was true on a date, `include_history` for replaced lines, per-channel ranks in `structuredContent`. v3: `also` for other phrasings, and similar lines name each other (`compare_with`) so the agent can compare them; nothing is hidden for its wording |
 | `memory_write` | Create a file, or overwrite one when given its current `version` |
-| `memory_append` | Add fact lines to a file (creates it if missing); no version needed. v2: a line whose `key:` already has a current value is held back with a hint to use `memory_supersede` |
+| `memory_append` | Add fact lines to a file (creates it if missing); no version needed. v2: a line whose `key:` already has a current value is held back with a hint to use `memory_supersede`. v3: `possible_updates` names older lines of the file that the new one may replace |
 | `memory_str_replace` | Replace one exact, unique occurrence of text; needs `version` |
 | `memory_supersede` | v2: record that a fact changed. One commit closes the old line (`until`, `superseded_by`) and adds the new one after it (`supersedes`); nothing is deleted |
 | `memory_delete` | Delete a file; needs `version` |

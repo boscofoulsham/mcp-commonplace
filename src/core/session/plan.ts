@@ -213,7 +213,7 @@ export function planFacts(facts: FactInput[], opts: PlanOptions): SessionPlan {
     const me = { path: r.path, id: r.id };
     const key = view.linesIn(me.path).find((l) => l.fact.id === me.id)?.fact.key;
     const sent = facts[i]!.key?.trim() ? normaliseKey(facts[i]!.key!) : null;
-    const keyed = [sent, key].flatMap((k) => (k ? view.withKey(k) : []));
+    const keyed = [sent, key].flatMap((k) => (k ? view.withKey(k, me.path) : []));
     for (const l of [...index.closest(r.text, r.path, MAX_SIMILAR), ...keyed]) separate.add(pairKey(me, { path: l.path, id: l.fact.id }));
     for (const group of opts.listed ?? []) if (group.includes(lineKey(me))) for (const other of group) separate.add([lineKey(me), other].sort().join(" | "));
   });
@@ -346,7 +346,7 @@ function planFact(input: FactInput, opts: PlanOptions, unplaced: Unplaced): Fact
   // 4. The same topic key as one current line of the file it goes in. Without a file, that line decides the file.
   const place = path === undefined ? placeFact(text, view.names) : { path };
   if (key && !separate) {
-    const all = view.withKey(key).filter((l) => place.path === null || !otherProject(place.path, l.path));
+    const all = view.withKey(key, place.path).filter((l) => place.path === null || !otherProject(place.path, l.path));
     const holders = all.some((l) => l.path === place.path) ? all.filter((l) => l.path === place.path) : all;
     if (holders.length > 1) return ask(`Several current lines have the key ${key}. ${HOW}`, holders);
     const holder = holders[0];
@@ -443,7 +443,7 @@ function repeat(line: StoredLine, named: boolean, f: { text: string; tag: Proven
   f.view.protect(line);
   const base = { text: f.text, path: line.path, id: stored.id, existing: lineView(line) };
   const stronger = line.open && stored.tag !== null && rank(f.tag) > rank(stored.tag);
-  const key = line.open && stored.tag !== null && f.key && !stored.key && f.view.withKey(f.key).length === 0 ? f.key : undefined;
+  const key = line.open && stored.tag !== null && f.key && !stored.key && f.view.withKey(f.key, line.path).length === 0 ? f.key : undefined;
   if (named && (stronger || key)) {
     const raw = rewriteFact(stored, { ...(stronger ? { tag: f.tag } : {}), ...(key ? { key } : {}) });
     const d = f.view.draft(line.path);
@@ -482,7 +482,7 @@ function replaceWithStored(old: StoredLine, keep: StoredLine, f: { text: string;
   if (rank(tag) < rank(old.fact.tag)) return problem(`is [${old.fact.tag}] and the stored one only [${tag}]. If the user confirmed it, call again with the tag "stated".`);
   if (!closeInto(old, keep, view)) return problem("could not be closed safely. Use memory_supersede or memory_str_replace if the old line is wrong.");
   const wanted = keep.fact.key ? undefined : (old.fact.key ?? f.key);
-  const key = wanted && view.withKey(wanted).every((l) => l.path !== keep.path || !l.open) ? wanted : undefined;
+  const key = wanted && view.withKey(wanted, keep.path).every((l) => l.path !== keep.path || !l.open) ? wanted : undefined;
   if (tag && keep.fact.tag && (tag !== keep.fact.tag || key)) {
     const d = view.draft(keep.path);
     const undo = d.checkpoint();
@@ -536,7 +536,7 @@ function supersede(old: StoredLine, f: NewFact, why: string): FactResult | null 
   const refused = refusal(f.text, old.path);
   if (refused) return { text: WITHHELD, action: "dropped", path: null, id: null, reason: refused };
   // The old line's key stays with the value; a new key is used only if no other current line has it.
-  const key = old.fact.key ?? (f.key && view.withKey(f.key).filter((l) => l.path === old.path && l !== old).length === 0 ? f.key : undefined);
+  const key = old.fact.key ?? (f.key && view.withKey(f.key, old.path).filter((l) => l.path === old.path && l !== old).length === 0 ? f.key : undefined);
   const d = view.draft(old.path);
   const { id, explicit } = freeId(f.text, view.today, d.facts());
   const closed = closedLine(old.fact, view.today, id, key);

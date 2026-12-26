@@ -285,7 +285,7 @@ function sameContext(a: UpdateLine, b: UpdateLine, sharedWords: number): boolean
 export type UpdateGrade = "same_key" | "check";
 
 /** "snoozly.launch-date" names its subject; "birthday" or "owner" means something else in each file. */
-const isDotted = (key: string): boolean => key.includes(".");
+export const isDotted = (key: string): boolean => key.includes(".");
 
 /**
  * Whether `newer` may give a new value for `older`. Order matters only for words of change ("now", "moved to"), which

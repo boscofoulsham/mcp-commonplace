@@ -6,7 +6,7 @@ import { commitChange, fileRecord, MAX_ATTEMPTS, newSaveId, parseRecord, recordP
 import { KEEP_PATH, keepFile, lastTidy, parseKeep, unsettled, type TidyDecision } from "./session/tidy.ts";
 import { planUndo } from "./session/undo.ts";
 import { MemoryView } from "./session/view.ts";
-import { defineTool, errorCode, notifyWrite, today, truncate } from "./tool-kit.ts";
+import { BOTH_TRUE, defineTool, errorCode, notifyWrite, today, truncate } from "./tool-kit.ts";
 import { DATA_NOTICE, LIMITS, MemoryError, type FileChange, type StoredFile, type ToolContext, type ToolDef } from "./types.ts";
 
 export const MAX_FACTS = 50;
@@ -28,7 +28,7 @@ const FactSchema = z.object({
     .max(300)
     .optional()
     .describe('The file it belongs in, e.g. "areas/snoozly.md" or "people/priya-example.md". Always pass it for facts about the user: "preferences.md" for how they like things done, "profile.md" for other facts about them. Without it the server picks a file only when the fact names exactly one existing file by its name or an alias, and otherwise asks.'),
-  key: z.string().max(200).optional().describe('Optional topic key for a fact that has one current value and can change: <subject>.<attribute>, e.g. "snoozly.launch-date". A new fact closes the current line with the same key, so never share a key between things that can both be true.'),
+  key: z.string().max(200).optional().describe('Optional topic key for a fact that has one current value and can change: <subject>.<attribute>, e.g. "snoozly.launch-date". A new fact closes the current line with the same key, so never share a key between things that can both be true. A key without a dot, such as "birthday", counts only within one file.'),
   replaces: z.string().max(8000).optional().describe('Optional: the stored line this fact replaces, by id (e.g. "L1a2b3c4d", from similar, candidates or memory_search) or by its exact text. Works for a fact you have just saved too: it is not stored twice. Or "none" when you have checked that it is a separate fact.'),
 });
 
@@ -50,8 +50,8 @@ const LABEL: Record<Action, string> = {
 const WROTE: ReadonlySet<Action> = new Set<Action>(["added", "merged", "superseded"]);
 
 /** Said when an added fact comes back with similar lines. */
-const SAVED_NOTE = "Saved. If one of these is now out of date, call again with replaces.";
-const DRY_NOTE = "Not saved, this is a dry run. If one of these would be out of date, send the fact with replaces.";
+const SAVED_NOTE = `Saved. If the fact changed and one of these is now out of date, call again with replaces. ${BOTH_TRUE}`;
+const DRY_NOTE = "Not saved, this is a dry run. If the fact changed and one of these would be out of date, send it with replaces.";
 
 /** How much of each thing the text shows. The structured result always has everything. */
 interface Room {
@@ -127,7 +127,7 @@ const memorySaveSession = defineTool({
   name: "memory_save_session",
   title: "Save what this session taught you",
   description:
-    "Save the durable facts from this conversation to the user's shared memory in one go. Call it at the end of a session, or after a stretch in which you learnt things worth keeping. " +
+    "Save the durable facts from this conversation to the user's shared memory in one go. Call it yourself at the end of a session, and whenever the user asks you to remember several things. For one fact now, use memory_append. " +
     "You pick the facts; the server skips what is stored word for word, saves the rest as one commit, and shows you the closest stored lines for each new fact so that you can say which one it replaces.\n\n" +
     "PICK facts that will still be true and useful in a month to an agent who never saw this conversation: decisions and their reasons, preferences and standing rules, names, roles and relationships, " +
     "dates, prices and numbers that were settled, how a system or process works, what was tried and why it failed, lessons.\n" +
@@ -140,7 +140,7 @@ const memorySaveSession = defineTool({
     "Without path the server picks a file only when the fact names exactly one existing file by its name or an alias, and does not say \"the user\"; otherwise it asks.\n\n" +
     "WHEN SOMETHING CHANGED, write the new value as a full fact (\"Snoozly launches on 14 April 2027.\") and name the old line in replaces (its id or its exact text), or give both facts the same key, such as \"snoozly.launch-date\". " +
     "The server closes a line only when you name it like that, and it does not detect contradictions. Each added fact comes back with similar: up to 3 current lines that share the most words with it. Read them. " +
-    "If one is now out of date, call again with the same fact and replaces set to its id: that line is closed and the fact is not stored twice. If none is, do nothing.\n\n" +
+    "If one is now out of date, call again with the same fact and replaces set to its id: that line is closed and the fact is not stored twice. If both are true (two suppliers, two lamps), do nothing.\n\n" +
     "Each result has an action: added, superseded (it replaced the line you named or the one with the same key, which stays as history), merged (the same text was stored, and the line you named got a stronger tag or a key), already_known (the same text is stored), dropped (private data, an instruction, or not one plain line; see the reason) or needs_decision. " +
     "For needs_decision nothing was written for that fact, though the others were saved: call again with only those facts, as the reason and next say, with a path, or with replaces set to the id of the line it takes the place of or \"none\" if both are true. Judge from the conversation; ask the user if you cannot tell. " +
     "Use dry_run to see the plan first. Calling again with the same facts changes nothing. memory_undo with the returned save_id reverses the whole save. " +

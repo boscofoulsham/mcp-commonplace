@@ -69,6 +69,10 @@ function labelAbove(rows: string[], line: number): string {
   return label;
 }
 
+/** A key without a dot closes a line only in the file the fact goes in: the one given, or the one it names. */
+const keyCounts = (s: Record<string, unknown>, path: string): boolean =>
+  String(s.key).includes(".") || (s.path === undefined ? path.includes(String(s.text).split(/['\s]/)[0]!.toLowerCase()) : s.path === path);
+
 const SEEDS = Number(process.env.SESSION_SEEDS ?? 80);
 const STEPS = 14;
 
@@ -114,7 +118,7 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
       text,
       tag: pick(["stated", "stated", "observed", "inferred"]),
       ...(next() < 0.4 ? { path: pick(["areas/snoozly.md", "areas/tideglow.md", "people/dana-wray.md", "topics/new.md"]) } : {}),
-      ...(next() < 0.2 ? { key: pick(["snoozly.launch", "snoozly.price", "tideglow.price"]) } : {}),
+      ...(next() < 0.2 ? { key: pick(["snoozly.launch", "snoozly.price", "tideglow.price", "price", "price"]) } : {}),
       ...(next() < 0.3 ? { replaces: next() < 0.3 ? "none" : pick([pick(lines).f.id, pick(lines).f.text, pick(wholes)]) } : {}),
     };
   };
@@ -239,7 +243,7 @@ async function run(seed: number): Promise<{ saves: number; undone: number; refus
           if (labelAbove(r, replacing.f.line) !== labelAbove(r, y.f.line)) problems.push(`under another label: ${y.path} ${replacing.f.raw}`);
           count.beside++;
         }
-        const named = roll < 0.5 ? sent.some((s) => s.replaces === y.f.id || s.replaces === `${y.path}#${y.f.id}` || (s.replaces !== undefined && texts.has(plainText(s.replaces as string))) || (s.key !== undefined && s.key === x.f.key)) : undo || now_.some((z) => z.f.id === y.f.supersededBy && plainText(z.f.text) === plainText(y.f.text));
+        const named = roll < 0.5 ? sent.some((s) => s.replaces === y.f.id || s.replaces === `${y.path}#${y.f.id}` || (s.replaces !== undefined && texts.has(plainText(s.replaces as string))) || (s.key !== undefined && s.key === x.f.key && keyCounts(s, x.path))) : undo || now_.some((z) => z.f.id === y.f.supersededBy && plainText(z.f.text) === plainText(y.f.text));
         if (!named) problems.push(`closed without being named: ${y.f.raw}`);
         const successor = now_.filter((z) => z.f.id === y.f.supersededBy && !(z.path === y.path && z.f.line === y.f.line));
         if (successor.length === 0) problems.push(`closed without a successor: ${y.f.raw}`);

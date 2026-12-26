@@ -23,9 +23,18 @@ export class FileNames {
   private readonly names: Name[];
 
   constructor(heads: Iterable<FileHead>) {
-    this.names = [...heads]
-      .filter((h) => h.path !== "preferences.md")
-      .flatMap((h) => [h.name, ...h.aliases].map((n) => ({ path: h.path, written: spaced(n), text: lower(spaced(n)) })))
+    const all = [...heads].filter((h) => h.path !== "preferences.md");
+    const own = all.flatMap((h) => [h.name, ...h.aliases].map((n) => ({ path: h.path, written: spaced(n), text: lower(spaced(n)) })));
+    const taken = new Set(own.map((n) => `${/^projects\/[^/]+\//.exec(n.path)?.[0]}${n.text}`));
+    // As in search, a project's folder name is a name of its files, "alpha" of projects/alpha/overview.md. All of them,
+    // so it settles the file only if there is one, and none if one of them has that name itself.
+    const folders = all.flatMap((h): Name[] => {
+      const folder = /^projects\/([^/]+)\//.exec(h.path)?.[1];
+      const text = folder && spaced(folder);
+      if (!text || taken.has(`projects/${folder}/${text}`)) return [];
+      return [{ path: h.path, written: text, text }];
+    });
+    this.names = [...own, ...folders]
       .filter((n) => n.text !== "" && !NOT_NAMES.has(n.text))
       .sort((a, b) => b.text.length - a.text.length);
   }
