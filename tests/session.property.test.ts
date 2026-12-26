@@ -1,0 +1,160 @@
+// Property test for session saving: seeded random sequences of saves, nightly tidies, undos (also of undos, and with
+// other edits in between) and plain appends. After every step:
+//   A. a save or a tidy loses no line: every fact text that was in a file is still in that file;
+//   B. an undo loses nothing for good: a line it takes out is still in the records under evals/saves/;
+//   C. no line stops being current without a successor that exists (seeded history aside);
+//   D. an undo straight after a change restores every byte, and a refused call changes nothing;
+//   E. an [inferred] line never closes a [stated] or [observed] one, and nothing is saved twice.
+// Each seed is fixed, so a failure reproduces; the failing sequence is printed. Fictional data only.
+import { describe, expect, it } from "vitest";
+import { parseMemoryFile } from "../src/core/format.ts";
+import { runTidy } from "../src/core/session/tidy.ts";
+import { TOOLS } from "../src/core/tools.ts";
+import { MemoryError, type FactLine, type ToolContext } from "../src/core/types.ts";
+import { InMemoryStore } from "../src/store/memory.ts";
+
+const DAY = 86_400_000;
+const START = Date.parse("2026-12-09T03:17:00Z");
+const file = (name: string, body: string): string => `---\nname: ${name}\ndescription: Facts about ${name}\nsources: [seed]\nupdated: 2026-11-02\n---\n${body}`;
+const SEED: Record<string, string> = {
+  "areas/snoozly.md": file("Snoozly", "- [stated] Snoozly launches on 3 March 2027. <!-- by:x at:2026-11-02 key:snoozly.launch -->\n- [observed] Snoozly costs 4 pounds a month. <!-- by:x at:2026-11-02 -->\n\n## History\n\n- [stated] Snoozly costs 3 pounds a month. <!-- by:x at:2026-01-02 until:2026-11-02 -->\n"),
+  "areas/tideglow.md": file("Tideglow", "- [stated] Tideglow costs 9 pounds.\n- [stated] Tideglow costs 9 pounds.").replace(/\n/g, "\r\n"),
+  "people/priya-example.md": file("Priya Example", "- [stated] Priya Example leads support. <!-- by:x at:2026-11-02 -->\n"),
+  "profile.md": file("Alex Example", "- [stated] Alex Example founded Snoozly.\n"),
+};
+
+function random(seed: number): () => number {
+  let s = seed;
+  return () => {
+    s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff;
+    return s / 0x80000000;
+  };
+}
+
+type Files = Record<string, string>;
+const factsIn = (files: Files): Array<{ path: string; f: FactLine }> => Object.entries(files).flatMap(([path, c]) => parseMemoryFile(c).facts.map((f) => ({ path, f })));
+const isOpen = (f: FactLine): boolean => !f.until && !f.supersededBy;
+
+const SEEDS = Number(process.env.SESSION_SEEDS ?? 80);
+const STEPS = 14;
+
+async function run(seed: number): Promise<{ saves: number; undone: number; refused: number; folded: number; superseded: number }> {
+  const next = random(seed * 7919 + 17);
+  for (let i = 0; i < 5; i++) next();
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)]!;
+  const store = new InMemoryStore();
+  await store.seed(SEED);
+  let now = START;
+  const ctx: ToolContext = { store, actor: { client: "tester", user: "alex" }, now: () => new Date(now) };
+  const call = (name: string, input: Record<string, unknown>) => TOOLS.find((t) => t.name === name)!.handler(ctx, input);
+  const all = async (evals = false): Promise<Files> => Object.fromEntries((await store.snapshot({ includeEvals: evals })).files.map((f) => [f.path, f.content]));
+  const log: string[] = [];
+  const count = { saves: 0, undone: 0, refused: 0, folded: 0, superseded: 0 };
+  const ids: string[] = [];
+  let last: { id: string; before: Files } | null = null;
+
+  const fact = async (): Promise<Record<string, unknown>> => {
+    const n = 2 + Math.floor(next() * 4);
+    const subject = pick(["Snoozly", "Tideglow", "Priya Example", "Dana Wray"]);
+    const text = pick([
+      `${subject} costs ${n} pounds${pick(["", " a month"])}.`,
+      `${subject} costs £${n} per month.`,
+      `${subject} launches on ${n} March 2027.`,
+      `${subject} has ${n} beta testers.`,
+      `${subject} leads ${pick(["support", "design", "support in Leeds"])}.`,
+      `${subject} prefers ${pick(["morning meetings", "meetings in the morning"])}.`,
+      `${subject}'s launch moved from ${n} March 2027 to ${n + 1} March 2027.`,
+    ]);
+    const lines = factsIn(await all());
+    return {
+      text,
+      tag: pick(["stated", "stated", "observed", "inferred"]),
+      ...(next() < 0.2 ? { path: pick(["areas/snoozly.md", "areas/tideglow.md", "people/dana-wray.md", "topics/new.md"]) } : {}),
+      ...(next() < 0.2 ? { key: pick(["snoozly.launch", "snoozly.price", "tideglow.price"]) } : {}),
+      ...(next() < 0.3 ? { replaces: next() < 0.3 ? "none" : pick(lines).f.id } : {}),
+    };
+  };
+
+  for (let step = 0; step < STEPS; step++) {
+    now += Math.floor(next() * 2) * DAY;
+    const before = await all();
+    const roll = next();
+    let op = "";
+    let undo = false;
+    let changed: string | null = null;
+    try {
+      if (roll < 0.5) {
+        const facts = await Promise.all(Array.from({ length: 1 + Math.floor(next() * 3) }, fact));
+        op = `save ${JSON.stringify(facts)}`;
+        const out = (await call("memory_save_session", { facts })).data as { save_id: string | null; results: Array<{ action: string }> };
+        op += ` -> ${out.results.map((r) => r.action).join(",")}`;
+        count.superseded += out.results.filter((r) => r.action === "superseded").length;
+        changed = out.save_id;
+        const after = await all();
+        const again = (await call("memory_save_session", { facts: facts.filter((_, i) => ["added", "already_known"].includes(out.results[i]!.action) && !facts[i]!.replaces && !facts[i]!.key).concat([{ text: "Thanks!", tag: "stated" }]) })).data as { save_id: string | null };
+        // E. The same facts again change nothing (their tag can only go up once).
+        if (out.results.every((r) => r.action === "added")) expect(again.save_id, op).toBeNull();
+        if (again.save_id) await call("memory_undo", { save_id: again.save_id });
+        expect(await all(), op).toEqual(after);
+        if (changed) count.saves++;
+      } else if (roll < 0.7) {
+        op = "tidy";
+        const out = await runTidy({ store, now: new Date(now), maxEdits: pick([1, 20]) });
+        if (out.status === "done") {
+          changed = out.save_id;
+          count.folded += out.plan.folded.length;
+        }
+      } else if (roll < 0.9 && ids.length > 0) {
+        undo = true;
+        const id = next() < 0.45 ? ids[ids.length - 1]! : pick(ids);
+        op = `undo ${id}`;
+        changed = ((await call("memory_undo", { save_id: id })).data as { save_id: string }).save_id;
+        count.undone++;
+        // D. Straight after the change: byte for byte.
+        if (last?.id === id) expect(await all(), op).toEqual(last.before);
+      } else {
+        op = "append";
+        await call("memory_append", { path: pick(["areas/snoozly.md", "people/priya-example.md"]), lines: [`[stated] ${pick(["Snoozly", "Priya Example"])} has code ${Math.floor(next() * 1e6)}.`] });
+      }
+    } catch (err) {
+      if (!(err instanceof MemoryError)) throw new Error(`seed ${seed} step ${step} ${op}\n${log.join("\n")}`, { cause: err });
+      count.refused++;
+      op += ` !${err.code}`;
+      expect(await all(), op).toEqual(before);
+    }
+    log.push(op);
+    if (changed) ids.push(changed);
+    const after = await all();
+    if (JSON.stringify(after) !== JSON.stringify(before)) last = changed ? { id: changed, before } : null;
+
+    const problems: string[] = [];
+    const now_ = factsIn(after);
+    const records = undo ? Object.entries(await all(true)).filter(([p]) => p.startsWith("evals/saves/")).map(([, c]) => c).join("\n") : "";
+    const total = (facts: Array<{ path: string; f: FactLine }>, x: { path: string; f: FactLine }): number => facts.filter((y) => y.path === x.path && y.f.text === x.f.text).length;
+    const was = factsIn(before);
+    for (const x of was) {
+      if (total(now_, x) < total(was, x) && !(undo && records.includes(JSON.stringify(x.f.text).slice(1, -1)))) problems.push(`lost: ${x.path} ${x.f.raw}`);
+      const y = now_.find((z) => z.path === x.path && z.f.id === x.f.id);
+      if (isOpen(x.f) && y && !isOpen(y.f)) {
+        const successor = now_.filter((z) => z.f.id === y.f.supersededBy && !(z.path === y.path && z.f.line === y.f.line));
+        if (successor.length === 0) problems.push(`closed without a successor: ${y.f.raw}`);
+        else if (!undo && y.f.tag !== "inferred" && successor.every((z) => z.f.tag === "inferred")) problems.push(`closed by an inferred line: ${y.f.raw}`);
+      }
+    }
+    for (const x of now_) if (x.f.supersededBy && !now_.some((z) => z.f.id === x.f.supersededBy)) problems.push(`points at nothing: ${x.f.raw}`);
+    if (problems.length > 0) throw new Error(`seed ${seed} step ${step}\n${problems.join("\n")}\n${log.join("\n")}`);
+  }
+  return count;
+}
+
+describe("random saves, tidies and undos", () => {
+  it(`keep the rules over ${SEEDS} sequences of ${STEPS} steps`, { timeout: 120_000 }, async () => {
+    const total = { saves: 0, undone: 0, refused: 0, folded: 0, superseded: 0 };
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const c = await run(seed);
+      for (const k of Object.keys(total) as Array<keyof typeof total>) total[k] += c[k];
+    }
+    // The sequences must really exercise each path.
+    for (const [k, n] of Object.entries(total)) expect(n, `${k}: ${JSON.stringify(total)}`).toBeGreaterThan(10);
+  });
+});

@@ -135,6 +135,9 @@ const VALUE_PATTERNS: Array<{ type: ValueType; re: RegExp; parts: (m: RegExpExec
   { type: "number", re: re(`${EDGE}(${Object.keys(WORD_NUMBERS).join("|")})${STOPS}`), parts: (m) => ({ n: WORD_NUMBERS[m[1]!.toLowerCase()]! }) },
 ];
 
+/** The patterns that can match a text without a digit: seasons, months, weekdays and numbers in words. */
+const WORD_PATTERNS = VALUE_PATTERNS.filter((p) => ["spring in 2027", "in March", "on Monday", "five people"].some((x) => new RegExp(p.re.source, p.re.flags).test(x.replace(/ in \d+/, ""))));
+
 const PERIODS: Record<string, string> = { monthly: "month", yearly: "year", annually: "year", annual: "year", weekly: "week", daily: "day", hourly: "hour" };
 const stems = new Map<string, string>();
 
@@ -164,13 +167,11 @@ export const USER = "@user";
 export function readStatement(text: string, entities: EntityIndex = new Map()): Statement {
   const taken: Item[] = [];
   const free = (s: number, e: number): boolean => taken.every((i) => e <= i.start || s >= i.end);
-  if (/\d|day|spring|summer|autumn|winter|[A-Z]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|hundred/i.test(text)) {
-    for (const p of VALUE_PATTERNS) {
-      p.re.lastIndex = 0;
-      for (let m = p.re.exec(text); m; m = p.re.exec(text)) {
-        const end = m.index + m[0].length;
-        if (free(m.index, end)) taken.push({ t: `#${p.type}`, start: m.index, end, value: { type: p.type, parts: p.parts(m) }, name: false });
-      }
+  for (const p of /\d/.test(text) ? VALUE_PATTERNS : WORD_PATTERNS) {
+    p.re.lastIndex = 0;
+    for (let m = p.re.exec(text); m; m = p.re.exec(text)) {
+      const end = m.index + m[0].length;
+      if (free(m.index, end)) taken.push({ t: `#${p.type}`, start: m.index, end, value: { type: p.type, parts: p.parts(m) }, name: false });
     }
   }
 

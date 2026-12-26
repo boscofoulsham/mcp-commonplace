@@ -192,8 +192,11 @@ function planFact(input: FactInput, { client, view }: PlanOptions): FactResult {
     .sort((a, b) => sameness(b, path) - sameness(a, path))[0];
   if (same) {
     const exact = same.rel.kind === "same" && same.rel.exact;
-    if (target?.line && target.line !== same.line && target.line.open) return replaceWithStored(target.line, same.line, tag, { text, view });
-    return repeat(same.line, exact, { text, tag, key, view });
+    const known = repeat(same.line, exact, { text, tag, key, view });
+    if (!target?.line || target.line === same.line || !target.line.open) return known;
+    // Read both again: the repeat may just have given the stored line a stronger tag.
+    const again = (l: StoredLine): StoredLine => view.linesIn(l.path).find((x) => x.fact.id === l.fact.id) ?? l;
+    return replaceWithStored(again(target.line), again(same.line), { text, view });
   }
   if (startsWithPronoun(text)) return ask(UNNAMED);
 
@@ -363,15 +366,15 @@ function repeat(line: StoredLine, exact: boolean, f: { text: string; tag: Proven
 }
 
 /** The new fact is already stored as `keep`, and the agent says it replaces another line: close that one. */
-function replaceWithStored(old: StoredLine, keep: StoredLine, tag: Provenance, f: { text: string; view: MemoryView }): FactResult {
-  const strongest = rank(tag) > rank(keep.fact.tag) ? tag : keep.fact.tag;
-  if (rank(strongest) < rank(old.fact.tag) || !closeInto(old, keep, f.view)) {
+function replaceWithStored(old: StoredLine, keep: StoredLine, f: { text: string; view: MemoryView }): FactResult {
+  const weaker = rank(keep.fact.tag) < rank(old.fact.tag);
+  if (weaker || !closeInto(old, keep, f.view)) {
     return {
       text: f.text,
       action: "needs_decision",
       path: keep.path,
       id: null,
-      reason: `The memory already has this fact, but the line it should replace ${rank(strongest) < rank(old.fact.tag) ? `is [${old.fact.tag}] and this one only [${strongest}]` : "could not be closed safely"}. Use memory_supersede or memory_str_replace if the old line is wrong.`,
+      reason: `The memory already has this fact, but the line it should replace ${weaker ? `is [${old.fact.tag}] and the stored one only [${keep.fact.tag}]` : "could not be closed safely"}. Use memory_supersede or memory_str_replace if the old line is wrong.`,
       existing: lineView(old),
       candidates: [lineView(old)],
     };

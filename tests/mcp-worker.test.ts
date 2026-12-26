@@ -34,7 +34,7 @@ vi.mock("../src/worker/retrieval.ts", () => ({
   },
 }));
 
-const { apiHandler, VERSION } = await import("../src/worker/index.ts");
+const { apiHandler, VERSION, default: worker } = await import("../src/worker/index.ts");
 
 function env(overrides: Record<string, string> = {}): Env {
   return {
@@ -117,5 +117,20 @@ describe("server version", () => {
     const text = await res.text();
     const data = JSON.parse(text.split("\n").find((l) => l.startsWith("data: "))!.slice(6)) as { result: { serverInfo: unknown } };
     expect(data.result.serverInfo).toEqual({ name: "mcp-commonplace", version: "2.0.0" });
+  });
+});
+
+describe("the nightly trigger", () => {
+  const controller = { scheduledTime: Date.parse("2026-12-10T03:17:00Z"), cron: "17 3 * * *", noRetry() {} } as unknown as ScheduledController;
+
+  it('does nothing with TIDY = "off", and never throws', async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await worker.scheduled(controller, env({ TIDY: "off" }), execCtx());
+    expect(error).not.toHaveBeenCalled();
+    // The store in this file has no methods, so the tidy fails; a missing setting stops it before that.
+    await worker.scheduled(controller, env(), execCtx());
+    await worker.scheduled(controller, env({ MEMORY_REPO: "" }), execCtx());
+    expect(error.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining("nightly tidy failed"), expect.stringContaining("not configured")]);
+    error.mockRestore();
   });
 });

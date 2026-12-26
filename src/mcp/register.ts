@@ -26,6 +26,8 @@ While working:
 
 Documents and files: never leave a document only as a link other accounts cannot open. Save its text with memory_save_document (you extract it: export the Google Doc, run pdftotext, transcribe the call), and read it back with memory_read_document. For binary files (PDFs, images, .docx), memory_request_upload gives a signed URL to PUT the bytes with curl, then memory_complete_upload records it; memory_get_file gives a download URL. Pass extracted text where you can: it is privacy-checked and searchable.
 
+At the end of a session, use memory_save_session to save the durable facts in one go; it finds repeats and changes for you, and memory_undo reverses it.
+
 At the end of a task, call log_handback with what you did, the claims you made, the tests you ran and the files you changed. Be accurate: handbacks are scored later against real outcomes.
 
 memory_search returns facts current today, and memory_read marks lines that are not. For "what was true on" questions, pass as_of (YYYY-MM-DD) to memory_search or memory_read; include_history=true shows superseded facts too.

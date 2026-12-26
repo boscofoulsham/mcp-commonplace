@@ -43,7 +43,9 @@ export class MemoryView {
   private readonly contents = new Map<string, string>();
   private readonly drafts = new Map<string, Draft>();
   private readonly lines = new Map<string, StoredLine[]>();
-  private readonly postings = new Map<string, Set<StoredLine>>();
+  /** Word stem to the lines that have it; built when first needed, which the tidy never does. */
+  private postings: Map<string, Set<StoredLine>> | undefined;
+  private readonly stems = new Map<string, string[]>();
   private readonly statements = new WeakMap<FactLine, Statement>();
   private readonly freshIds = new Set<string>();
 
@@ -59,7 +61,7 @@ export class MemoryView {
   }
 
   private load(path: string, facts: FactLine[]): void {
-    for (const old of this.lines.get(path) ?? []) for (const k of new Set(roughKeys(old.fact.text))) this.postings.get(k)?.delete(old);
+    if (this.postings) for (const old of this.lines.get(path) ?? []) for (const k of this.keysOf(old.fact.text)) this.postings.get(k)?.delete(old);
     const lines = facts.map((fact): StoredLine => {
       const history = fact.section?.trim().toLowerCase() === "history";
       const live = isLiveAt(fact, this.today) && !history;
@@ -72,13 +74,23 @@ export class MemoryView {
       };
     });
     this.lines.set(path, lines);
+    if (this.postings) this.index(this.postings, lines);
+  }
+
+  private index(postings: Map<string, Set<StoredLine>>, lines: Iterable<StoredLine>): void {
     for (const l of lines) {
-      for (const k of roughKeys(l.fact.text)) {
-        const set = this.postings.get(k);
+      for (const k of this.keysOf(l.fact.text)) {
+        const set = postings.get(k);
         if (set) set.add(l);
-        else this.postings.set(k, new Set([l]));
+        else postings.set(k, new Set([l]));
       }
     }
+  }
+
+  private keysOf(text: string): string[] {
+    let keys = this.stems.get(text);
+    if (!keys) this.stems.set(text, (keys = roughKeys(text)));
+    return keys;
   }
 
   private addEntities(): void {
@@ -144,6 +156,7 @@ export class MemoryView {
     const keys = new Set(roughKeys(text));
     // A file's other names too: "EF" finds the lines that say "Entrepreneur First".
     for (const id of names) for (const list of this.entities.values()) for (const e of list) if (e.id === id) for (const w of e.words) keys.add(roughKeys(w)[0] ?? w);
+    if (!this.postings) this.index((this.postings = new Map()), this.all());
     const score = new Map<StoredLine, number>();
     for (const k of keys) {
       const list = this.postings.get(k);

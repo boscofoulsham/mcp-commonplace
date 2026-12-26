@@ -1,0 +1,101 @@
+// A session save, its undo and a nightly tidy through the real GitHubStore against a fake GitHub, counting requests:
+// a Worker on the free plan may make 50 per call. Fictional data only.
+import { describe, expect, it } from "vitest";
+import { runTidy, tidyLogPath } from "../src/core/session/tidy.ts";
+import { SESSION_TOOLS } from "../src/core/session-tools.ts";
+import type { ToolContext } from "../src/core/types.ts";
+import { COMMIT_MUTATION, GitHubStore, SNAPSHOT_QUERY, base64ToUtf8, utf8ToBase64 } from "../src/store/github.ts";
+import { gitBlobSha } from "../src/store/memory.ts";
+
+const TOKEN = ["github", "pat", "SYNTHETIC", "session"].join("_");
+const NOW = new Date("2026-12-10T03:17:00Z");
+
+class FakeGitHub {
+  requests: string[] = [];
+  head = 1;
+  subject = "memory: memory_append areas/snoozly.md";
+  at = "2026-12-09T10:00:00Z";
+  readonly files: Map<string, string>;
+  constructor(files: Record<string, string>) {
+    this.files = new Map(Object.entries(files));
+  }
+  private async tree(prefix: string): Promise<unknown[]> {
+    const names = new Set([...this.files.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length).split("/")[0]!));
+    return Promise.all(
+      [...names].map(async (name) => {
+        const text = this.files.get(prefix + name);
+        return text === undefined
+          ? { name, type: "tree", mode: 0o040000, object: { entries: await this.tree(`${prefix}${name}/`) } }
+          : { name, type: "blob", mode: 0o100644, object: { oid: await gitBlobSha(text), text, isTruncated: false, isBinary: false, byteSize: text.length } };
+      }),
+    );
+  }
+  fetch = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const u = new URL(String(url));
+    if (!u.pathname.endsWith("/graphql")) {
+      const path = decodeURIComponent(u.pathname.split("/contents/")[1]!);
+      this.requests.push(`get ${path}`);
+      const text = this.files.get(path);
+      return text === undefined ? Response.json({ message: "Not Found" }, { status: 404 }) : Response.json({ type: "file", encoding: "base64", content: utf8ToBase64(text), sha: await gitBlobSha(text) });
+    }
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { input: { expectedHeadOid: string; message: { headline: string }; fileChanges: { additions: Array<{ path: string; contents: string }>; deletions: Array<{ path: string }> } } } };
+    if (query === SNAPSHOT_QUERY) {
+      this.requests.push("snapshot");
+      return Response.json({ data: { repository: { ref: { target: { oid: `h${this.head}` } }, object: { entries: await this.tree("") } } } });
+    }
+    if (query === COMMIT_MUTATION) {
+      this.requests.push("commit");
+      if (variables.input.expectedHeadOid !== `h${this.head}`) return Response.json({ errors: [{ type: "STALE_DATA", message: "stale" }] });
+      for (const a of variables.input.fileChanges.additions) this.files.set(a.path, base64ToUtf8(a.contents));
+      for (const d of variables.input.fileChanges.deletions) this.files.delete(d.path);
+      this.subject = variables.input.message.headline;
+      return Response.json({ data: { createCommitOnBranch: { commit: { oid: `h${++this.head}` } } } });
+    }
+    this.requests.push("last commit");
+    return Response.json({ data: { repository: { ref: { target: { oid: `h${this.head}`, committedDate: this.at, messageHeadline: this.subject } } } } });
+  };
+}
+
+const SEED = {
+  "areas/snoozly.md":
+    "---\nname: Snoozly\ndescription: The sleep app\n---\n- [stated] Snoozly launches on 3 March 2027. <!-- by:x at:2026-11-02 -->\n- [stated] Snoozly has a web app. <!-- by:x at:2026-11-02 -->\n- [inferred] Snoozly has a web app. <!-- by:x at:2026-11-09 -->\n",
+};
+
+function setup() {
+  const gh = new FakeGitHub(SEED);
+  const store = new GitHubStore({ owner: "alice", repo: "memory", token: TOKEN, apiBase: "https://api.example.test", sleep: async () => {}, fetch: gh.fetch as typeof fetch });
+  const ctx: ToolContext = { store, actor: { client: "claude-work", user: "alex" }, now: () => NOW };
+  const call = (name: string, input: Record<string, unknown>) => SESSION_TOOLS.find((t) => t.name === name)!.handler(ctx, input);
+  return { gh, store, call };
+}
+
+describe("on GitHub", () => {
+  it("saves with three requests and undoes with three", async () => {
+    const { gh, call } = setup();
+    const out = await call("memory_save_session", { facts: [{ text: "Snoozly launches on 14 April 2027.", tag: "stated" }] });
+    expect(out.data).toMatchObject({ commit: "h2", results: [{ action: "superseded" }] });
+    expect(gh.requests).toEqual(["snapshot", "commit", `get ${tidyLogPath(NOW)}`]);
+    expect(gh.subject).toMatch(/^memory: memory_save_session sv_2026-12-10_[0-9a-f]{8} \(1 fact\)$/);
+    gh.requests = [];
+    const undo = await call("memory_undo", { save_id: out.data!.save_id });
+    expect(undo.data).toMatchObject({ commit: "h3" });
+    expect(gh.requests).toHaveLength(3);
+    expect(gh.files.get("areas/snoozly.md")).toBe(SEED["areas/snoozly.md"]);
+  });
+
+  it("tidies with six requests, then skips with one until something else is written", async () => {
+    const { gh, store } = setup();
+    expect(await runTidy({ store, now: NOW })).toMatchObject({ status: "done", commit: "h2", plan: { folded: [{ path: "areas/snoozly.md" }] } });
+    expect(gh.requests).toEqual(["last commit", "snapshot", `get ${tidyLogPath(NOW)}`, "get evals/tidy/keep.json", "last commit", "commit"]);
+    gh.requests = [];
+    expect(await runTidy({ store, now: new Date("2026-12-11T03:17:00Z") })).toEqual({ status: "skipped", why: "nothing has changed since the last tidy" });
+    expect(gh.requests).toEqual(["last commit"]);
+  });
+
+  it("does not tidy while someone is working", async () => {
+    const { gh, store } = setup();
+    gh.at = "2026-12-10T03:05:00Z";
+    expect((await runTidy({ store, now: NOW })).status).toBe("skipped");
+    expect(gh.requests).toEqual(["last commit"]);
+  });
+});

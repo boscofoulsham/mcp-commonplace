@@ -48,6 +48,17 @@ export const lineKey = (l: { path: string; id: string }): string => `${l.path}#$
 
 const MONTH = /^(?:jan(?:uary|uari)?|feb(?:ruary|ruari)?|march|april|june?|july?|august|sept(?:ember)?|october|november|december|one|two|three|four|five|six|seven|eight|nine|ten)$/;
 
+/** The common other ways to write a value, so that "£4 per month" and "4 pounds a month" are looked at together. */
+function plainValues(text: string): string {
+  return /[£$€%]|\d(?:st|nd|rd|th)\b|\d,\d/.test(text)
+    ? text
+        .replace(/(\d),(?=\d{3})/g, "$1")
+        .replace(/([£$€])\s?(\d[\d.]*)/g, (_, c: string, n: string) => `${n} ${c === "£" ? "pounds" : c === "$" ? "dollars" : "euros"}`)
+        .replace(/%/g, " percent")
+        .replace(/(\d)(?:st|nd|rd|th)\b/g, "$1")
+    : text;
+}
+
 function dateOf(l: StoredLine): string {
   return l.fact.from ?? l.fact.at ?? "";
 }
@@ -79,7 +90,7 @@ export function planTidy(view: MemoryView, opts: { maxEdits?: number; keep?: Rea
   const push = (m: Map<string, StoredLine[]>, k: string, l: StoredLine): void => void (m.get(k)?.push(l) ?? m.set(k, [l]));
   for (const l of view.all()) {
     if (!l.open) continue;
-    const words = roughKeys(l.fact.text).sort();
+    const words = roughKeys(plainValues(l.fact.text)).sort();
     if (words.length < 2) continue;
     push(repeats, words.join(" "), l);
     push(frames, words.filter((w) => !/\d/.test(w) && !MONTH.test(w)).join(" "), l);
