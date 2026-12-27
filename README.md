@@ -145,6 +145,14 @@ Memory files are also MCP resources (`memory://<path>`), and there are two promp
 - **Similar lines are guesses.** Search, append and session saving may point at a line that looks like an older or newer value. The app compares them. Nothing is hidden or closed because of its wording. Two current lines with the same `key:` in one file are different: search shows the older one under the newer.
 - **The nightly tidy** runs at 03:17 UTC. It folds exact repeats in one place only, at most 20 a night, in one commit that `memory_undo` can reverse. It only lists similar lines. `TIDY = "off"` stops it. With hybrid search on, the same schedule then brings the vector index up to date.
 
+## Part of a set
+
+Each works alone. Together they are one setup for running agents:
+
+- **mcp-commonplace**: this repo, the memory, and the live list of jobs.
+- [markscheme](https://github.com/boscofoulsham/markscheme): checks whether "done" is true.
+- [longrun](https://github.com/boscofoulsham/longrun): long jobs that survive being cut off.
+
 ## Running it
 
 - **Deploy on every merge:** Cloudflare can build from GitHub and run `npm run deploy:live`, which keeps your live settings and rolls back a bad deploy where Cloudflare allows it ([docs/deploy.md](docs/deploy.md)).
