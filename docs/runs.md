@@ -39,6 +39,8 @@ or `{ notice, run, events, events_truncated }`).
   is not stored twice. A different status or result is refused (`INVALID_FORMAT`). If a run was marked
   done or failed by `run_update`, `run_finish` with that status adds the result.
 - `parent_id` must be one of your own runs.
+- `kind`, `text` and `data` go inside `event`. Sent beside it, `run_update` and `run_finish` refuse the
+  whole call, so a check or handback is never dropped while the answer says ok.
 - A `check` event needs `data.claim` and `data.verdict` (`verified`, `refuted`, `unproven`, `skipped`);
   `evidence` and `checker` are `null` when not given. Other keys are kept.
 - Events are ordered by time; events with the same time stay in the order they were written. Writes from
@@ -66,6 +68,9 @@ or `{ notice, run, events, events_truncated }`).
 | event.data | 8,000 characters of JSON, 6 levels deep |
 | events per run | 2,000 stored (`TOO_LARGE` after that); the newest 500 are returned |
 | `limit` | 200 (default 50) |
+
+Emoji are fine. Emoji joined from several (a family, a profession) are refused as `PRIVACY_REFUSED`, as in memory
+lines: they hold an invisible character, and the filter refuses those because they can hide instructions.
 
 A tool result also stays under 45,000 characters: a long list or event history is cut and marked
 `truncated` or `events_truncated`.

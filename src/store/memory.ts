@@ -48,6 +48,8 @@ export class InMemoryStore implements MemoryStore {
   }
 
   async put(path: string, content: string, expectedVersion: Version | null, info: CommitInfo): Promise<StoredFile> {
+    // Before the check: nothing may wait between the check and the write, or two writers with one version both succeed.
+    const version = await sha1Hex(content);
     const current = this.files.get(path);
     if (expectedVersion === null && current) {
       throw new MemoryError("ALREADY_EXISTS", `${path} already exists`, { details: { current: current.version } });
@@ -61,7 +63,7 @@ export class InMemoryStore implements MemoryStore {
         });
       }
     }
-    const file = { path, content, version: await sha1Hex(content) };
+    const file = { path, content, version };
     this.files.set(path, file);
     this.commits.push({ op: "put", path, info });
     return { ...file };

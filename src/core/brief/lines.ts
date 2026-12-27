@@ -101,7 +101,7 @@ function fileText(f: FileInfo): { phrase: string; words: Set<string> } {
 /** One line of plain text: whatever stands in memory or in the input cannot start a line of its own. */
 export function oneLine(text: string, max = 300): string {
   const t = text.replace(/[\s\u0085]+/g, " ").trim();
-  return t.length <= max ? t : `${t.slice(0, max - 3).trimEnd()}...`;
+  return t.length <= max ? t : `${t.slice(0, max - 3).replace(/[\ud800-\udbff]$/, "").trimEnd()}...`; // never half an emoji
 }
 
 const HEADING_SEPARATOR = " > ";
