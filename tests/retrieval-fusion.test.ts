@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRankingFeatures, featureMultiplier, RANKING, rrf } from "../src/core/retrieval/index.ts";
+import { applyRankingFeatures, ALSO_WEIGHT, DENSE_SHARE, featureMultiplier, RANKING, rrf, scoreFusion } from "../src/core/retrieval/index.ts";
 import type { RetrievalDoc, ScoredDoc } from "../src/core/types.ts";
 
 const now = new Date("2026-12-09T10:00:00Z");
@@ -24,6 +24,42 @@ function doc(id: string, over: Partial<RetrievalDoc> = {}): RetrievalDoc {
 }
 
 const item = (d: RetrievalDoc, score = 1) => ({ doc: d, score });
+
+describe("scoreFusion", () => {
+  const a = doc("topics/a.md#La", { line: 1 });
+  const b = doc("topics/b.md#Lb", { line: 2 });
+  const c = doc("topics/c.md#Lc", { line: 3 });
+
+  it("keeps the line dense ranks first above one that is middling in both lists, where rrf does not", () => {
+    const filler = Array.from({ length: 5 }, (_, i) => doc(`topics/f.md#Lf${i}`, { line: i }));
+    const dense = [item(a, 0.8), ...filler.slice(0, 3).map((d) => item(d, 0.6)), item(b, 0.55)];
+    const lexical = [...filler.slice(3).map((d) => item(d, 1)), item(b, 0.9)];
+    expect(rrf([{ name: "lexical", items: lexical }, { name: "dense", items: dense }])[0]!.doc.id).toBe(b.id);
+    expect(scoreFusion([{ lexical: { items: lexical, maxScore: 10 }, dense }])[0]!.doc.id).toBe(a.id);
+  });
+
+  it("matches hand-computed scores, giving a line dense left out its last score", () => {
+    const out = scoreFusion([{ lexical: { items: [item(c, 5), item(a, 2)], maxScore: 10 }, dense: [item(a, 0.9), item(b, 0.5)] }]);
+    const by = new Map(out.map((r) => [r.doc.id, r]));
+    expect(by.get(a.id)!.score).toBeCloseTo(DENSE_SHARE * 0.9 + (1 - DENSE_SHARE) * 0.2, 12);
+    expect(by.get(b.id)!.score).toBeCloseTo(DENSE_SHARE * 0.5, 12);
+    expect(by.get(c.id)!.score).toBeCloseTo(DENSE_SHARE * 0.5 + (1 - DENSE_SHARE) * 0.5, 12);
+    expect(by.get(a.id)!.channels).toEqual({ lexical: { rank: 2, score: 2 }, dense: { rank: 1, score: 0.9 } });
+  });
+
+  it("averages phrasings with the user's own words counting most", () => {
+    const own = { dense: [item(a, 0.8), item(b, 0.4)] };
+    const other = { dense: [item(b, 0.8), item(a, 0.4)] };
+    const out = scoreFusion([own, other]);
+    expect(out[0]!.doc.id).toBe(a.id);
+    expect(out[0]!.score).toBeCloseTo((0.8 + ALSO_WEIGHT * 0.4) / (1 + ALSO_WEIGHT), 12);
+  });
+
+  it("copes with empty lists and refuses a share outside 0 to 1", () => {
+    expect(scoreFusion([{ lexical: { items: [], maxScore: 0 }, dense: [] }])).toEqual([]);
+    expect(() => scoreFusion([], 1.5)).toThrow(RangeError);
+  });
+});
 
 describe("rrf", () => {
   const a = doc("topics/a.md#La", { line: 1 });

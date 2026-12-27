@@ -33,10 +33,20 @@ MEMORY_BRANCH = "main"
 # COMMIT_AUTHOR_NAME = "mcp-commonplace"
 # COMMIT_AUTHOR_EMAIL = "<you>@users.noreply.github.com"
 # Hybrid search only (see the end of this file): "on" adds the Workers AI reranker. Off by default: it was within
-# noise on the benchmark's dev split, where the decision was made (see the README).
+# noise on the benchmark's dev split, where the decision was made (see bench/results/latest.md).
 # RERANK = "on"
+# The nightly tidy (see [triggers]) folds repeated facts and lists similar ones. "off" turns it off.
+# TIDY = "off"
+# The memory object (see [[durable_objects.bindings]]): "off" does all work in the Worker instead, which then does
+# not offer memory_brief once deployed, and skips the nightly tidy.
+# USE_MEMORY_ENGINE = "off"
 # Live run state dashboards on other origins (docs/runs.md): exact https origins, comma-separated. Default none.
 # DASHBOARD_ORIGINS = "https://dashboard.example.com"
+
+# Once a night, 03:17 UTC: the tidy, then the vector index if hybrid search is on. It runs in the memory object; without
+# it a deployed Worker skips it. Every tidy is one commit that memory_undo can reverse. See docs/session-saving.md.
+[triggers]
+crons = ["17 3 * * *"]
 
 # OAuth state (clients, grants, hashed tokens). Create with: npx wrangler kv namespace create OAUTH_KV
 [[kv_namespaces]]
@@ -45,6 +55,19 @@ id = "<kv-namespace-id>"
 
 [observability]
 enabled = true
+
+# The memory object: one Durable Object that does the heavy work (reading, searching and briefing a whole memory),
+# because Workers Free gives an ordinary request 10 ms of CPU. SQLite-backed objects are on the Free plan too. It stores
+# nothing itself. See docs/architecture.md, "Where the work runs".
+# The binding and the migration belong together: keep both, also when the object is switched off, and never change or
+# remove a migration that has been deployed.
+[[durable_objects.bindings]]
+name = "MEMORY_ENGINE"
+class_name = "MemoryEngine"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MemoryEngine"]
 
 # Hybrid search (optional, v2). It needs all three bindings below; with any of them missing memory_search is
 # lexical (BM25) only, exactly as before. Enabling them is your choice: Workers AI, Vectorize and KV have their own
@@ -55,7 +78,7 @@ enabled = true
 #    1,000 free KV writes a day that sign-ins need:
 #      npx wrangler kv namespace create INDEX_KV
 # 3. Uncomment the three blocks below, put in the INDEX_KV id that step 2 printed, and redeploy.
-#    The index fills itself on the first searches after the deploy.
+#    The index fills itself after the first searches, and at night if [triggers] is there.
 # [ai]
 # binding = "AI"
 #

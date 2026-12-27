@@ -90,6 +90,42 @@ export const ASSIGNMENT =
 /** Key words that hold a password: any non-placeholder value is a finding. */
 export const PASSWORD_KEYS = /^(?:passwords?|passwd|passphrase)$/i;
 
+// A password, passcode, PIN or login secret given with its value in a sentence: "The wifi password is ...", "PIN 4821".
+// The words alone are not enough ("a password reset takes two days"), so a value must follow and must look like one: see
+// looksLikeStatedSecret in privacy.ts. Every repeat is bounded, so the time stays linear.
+const SECRET_NOUN =
+  "(passwords?|passwd|pwd|pass[ -]?codes?|pass[ -]?phrases?|PINs?(?: (?:codes?|numbers?))?|(?:login|log-in|sign-in|unlock|access|door|gate|alarm|entry|entrance|keypad|key ?box|lock ?box|(?:key ?)?safe) (?:codes?|secrets?))(?![A-Za-z0-9_]|-[A-Za-z]| of practice)";
+const VALUE = "([\"'`\\u2018\\u201c(]?)([^\\s\"'`\\u2018\\u2019\\u201c\\u201d,;]{1,200})";
+const ABOUT = "(?:\\s(?:for|to|on|of|at|in|with|that|which|we|they|he|she|I)(?:\\s[^\\s;:!?=]{0,39}[^\\s.;:!?=]){1,8}?)?";
+const STATE = "(?:\\s(?:now|still|currently|just|set to|changed to|reset to|updated to)){0,2}";
+/** A line without any of these has no SECRET_NOUN. Checked first, because the patterns below cost more. */
+export const SECRET_HINT = /pass|pwd|pin|code|secret/i;
+/** Group 1 is the word for the secret, 2 an opening quote or bracket, 3 the value. */
+export const STATED_SECRET = new RegExp(`(?<![A-Za-z0-9])${SECRET_NOUN}["'*_\`]{0,3}${ABOUT}(?:["'*_\`]{0,3}\\s?[:=]["'*_\`]{0,3}\\s{0,3}|\\s(?:is|are|was|were|(?:has|have) been)${STATE}:?\\s)${VALUE}`, "gi");
+/**
+ * "The code for the front door is 4821": the lock after the code. Group 1 is what is between them, 2 the value, digits with
+ * at most one letter before them. A code with a word of its own ("the paint code for the door") is something else.
+ */
+export const LOCK_CODE =
+  /(?:^|[^\w\s-]\s?|\b(?:the|an?|my|our|his|her|their|your|new|current|user's|and)\s)codes?\s((?:for|to|on|of|at)\s(?:[^\s.;:!?=,]{1,30}\s){0,5}?(?:door|gate|alarm|entrance|keypad|key ?box|lock ?box|(?:key ?)?safe))(?:\s(?:to|of|at|in|on|for)(?:\s[^\s.;:!?=,]{1,30}){1,5}?)?(?:\s?[:=]\s?|\s(?:is|was)\s(?:(?:now|still|currently)\s)?)(\*?[A-Za-z]?\d{4,12}[#*]?)(?![\w-]|[.,:/]\d)/gi;
+/** "... changed the password to X". Same groups. */
+export const CHANGED_SECRET = new RegExp(`\\b(?:set|sets|change|changed|reset|update|updated)\\s(?:[^\\s.;:!?=]{1,40}\\s){0,5}?${SECRET_NOUN} to ${VALUE}`, "gi");
+/** "PIN 4821", "wifi password X". Same groups; stricter on the value, because nothing says that it is one. */
+export const ADJACENT_SECRET = new RegExp(`(?<![A-Za-z0-9])${SECRET_NOUN}\\s${VALUE}`, "gi");
+/** "X is the user's password". Group 1 is the value, 2 the word for the secret. */
+export const SECRET_IS = new RegExp(`(?<![^\\s"'\`(])([^\\s"'\`(),;]{4,200})["'\`]?\\s(?:is|was)\\s(?:the|my|his|her|their|our|your|[A-Z][a-z]{0,30}'s)\\s(?:[\\w'-]{1,30}\\s){0,3}?${SECRET_NOUN}(?=\\s(?:for|to|on|of|at|in)\\b|\\s?[.,;!?)]|\\s*$)`, "gi");
+/** The value of a PIN is a number. "GPIO17" and "D4" are pins of a chip or connector. */
+export const PIN_VALUE = /^\*?\d+[#*]?$/;
+/** A number with one of these after it counts something. */
+export const COUNTED = /^\s?(?:[-\u2013+]|to|or)?\s?(?:\d+\s)?(?:characters?|chars?|digits?|letters?|symbols?|words?|bits?|bytes?|pixels?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|times?|attempts?|users?|people|staff|customers?|accounts?|devices?|requests?|tickets?|rounds?|percent|%|pounds?|dollars?|euros?)\b/i;
+/** After a name with a digit, these say what the password is like: "KeePass2 generated", "TLS1.3 only". */
+export const DESCRIBES = /^\s(?:[a-z]{2,}ed|only|compliant|compatible|ready|hash(?:es)?|variants?|strength|style|format)\b/;
+/** Names with a digit that a sentence about passwords uses: methods, standards and products. */
+export const NOT_A_SECRET =
+  /^(?:sha-?\d|md5|aes-?\d|rsa-?\d|argon2|pbkdf2|base64|utf-?8|oauth-?2|saml-?2|fido2|wpa[23]|[23]fa|x509|rfc-?\d|iso-?\d|sp-?\d{3}|soc-?2|1password|auth0|office-?365|microsoft-?365|[om]365|route-?53|windows-?\d|web3|v\d+(?:\.\d+)*$|\d+(?:st|nd|rd|th|px|pt|ms|[dhmsxk])$|\d+-(?:digit|character|char|letter|word|bit|day|week|month|year|hour|minute))/i;
+/** Words a sentence may put in quotes after "the password is". */
+export const QUOTED_STATE = /^(?:weak|strong|wrong|right|correct|incorrect|invalid|valid|expired|missing|blank|same|safe|unsafe|secure|insecure|changed|unknown|hidden|private|shared|temporary|default|locked|disabled|enabled)$/i;
+
 /** Values that are clearly placeholders, references or types, not credentials. */
 export const PLACEHOLDER_VALUES: readonly RegExp[] = [
   /^<[^>]*>?$/,
@@ -179,6 +215,12 @@ export const IBAN_LENGTHS: Readonly<Record<string, number>> = {
 export const SORT_CODE = /(?<![\d-])\d{2}-\d{2}-\d{2}(?![\d-])/g;
 export const ACCOUNT_NUMBER = /(?<![\d-])\d{8}(?![\d-])/g;
 export const BANK_LABEL = /sort[ -]?code|\bs\/c\b|account (?:number|no\b|#)|\bacc(?:t|ount)? no\b|\ba\/c\b/i;
+/** Said to be an account number, with the eight digits of a UK one. */
+export const STATED_ACCOUNT = /\baccount (?:number|no\.?)(?:\s?[:=]\s?|\s(?:is|was)\s)\d{8}(?![\d-])/i;
+/** The three or four digits on a card, given as its code: "CVV is 123". */
+export const CARD_CHECK_CODE = /\b(?:CVV2?|CVC2?|CVN)(?:\s(?:number|code))?(?:\s?[:=]\s?|\s(?:is|was)\s)\d{3,4}(?![\w-]|[.,]\d)/;
+/** "CVV 123" alone can be a name with a number ("CVC 2024"), so the word card has to stand near it. */
+export const CARD_CHECK_CODE_BY_CARD = /\bcards?\b.{0,40}\b(?:CVV2?|CVC2?|CVN)(?:\s(?:number|code))?\s\d{3,4}(?![\w-]|[.,]\d)|\b(?:CVV2?|CVC2?|CVN)(?:\s(?:number|code))?\s\d{3,4}(?![\w-]|[.,]\d).{0,40}\bcards?\b/;
 export const COMPANY_LABEL = /compan(?:y|ies)|\bcrn\b|registered (?:number|no)|reg(?:istration)?\.? (?:number|no)|\bvat\b/i;
 
 // ---------------------------------------------------------------------------

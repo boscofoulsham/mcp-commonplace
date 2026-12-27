@@ -1,5 +1,6 @@
 // Contract A (docs/v3-contracts.md): live run state. Every behaviour runs against both stores, the
 // in-memory one and D1's SQL on node:sqlite, so they cannot drift. Fictional data only (Snoozly Ltd).
+import { oneLine } from "../src/core/brief/lines.ts";
 import { describe, expect, it } from "vitest";
 import { RUN_TOOLS } from "../src/core/run-tools.ts";
 import { LIMITS_RUNS, type Run, type RunEvent } from "../src/core/runs/types.ts";
@@ -326,6 +327,33 @@ describe("validation", () => {
     await expect(call(ctx(), "run_start", input)).rejects.toMatchObject({ code: "INVALID_FORMAT" });
   });
 
+  it("takes emoji in every text field, and refuses half of one", async () => {
+    const c = ctx();
+    const party = "Launch \u{1F389} \u{1F44D}\u{1F3FD} \u{1F1EC}\u{1F1E7}";
+    const { id } = await start(c, { title: party, agent: party, repo: party, needs: { question: party, options: [party] } });
+    const data = { claim: party, verdict: "verified", evidence: { [party]: party }, checker: party };
+    const out = await call(c, "run_update", { id, event: { kind: "check", text: party, data } });
+    expect(out.data!.event).toMatchObject({ text: party, data });
+    const half = party.slice(0, 8);
+    await expect(call(c, "run_update", { id, title: half })).rejects.toThrow(/control characters/);
+    await expect(call(c, "run_update", { id, event: { kind: "progress", text: half } })).rejects.toThrow(/control characters/);
+    await expect(call(c, "run_update", { id, event: { kind: "progress", data: { note: half } } })).rejects.toThrow(/control characters/);
+  });
+
+  it("refuses an event's fields sent beside event, and still takes extra fields it does not know", async () => {
+    const c = ctx();
+    const { id } = await start(c);
+    const loose = { id, status: "checking", kind: "check", data: { claim: "c", verdict: "verified" } };
+    await expect(call(c, "run_update", loose)).rejects.toMatchObject({ code: "INVALID_FORMAT", message: expect.stringContaining("inside event") });
+    expect((await withEvents(c, id)).run.status).toBe("running");
+    expect((await update(c, { id, status: "checking", model: "extra" })).run).toMatchObject({ status: "checking" });
+    const end = { id, status: "done", result: "r" };
+    await expect(call(c, "run_finish", { ...end, kind: "handback", text: "lost?" })).rejects.toMatchObject({ code: "INVALID_FORMAT", message: expect.stringContaining("inside event") });
+    expect((await withEvents(c, id)).run.status).toBe("checking");
+    const done = await call(c, "run_finish", { ...end, event: { kind: "handback", text: "kept" } });
+    expect(done.data!.event).toMatchObject({ kind: "handback", text: "kept" });
+  });
+
   it("limits event text, data size and data depth", async () => {
     const c = ctx();
     const { id } = await start(c);
@@ -489,5 +517,12 @@ describe("D1 store", () => {
     expect(plan("owner = 1")).not.toContain("TEMP B-TREE");
     expect(plan("owner = 1 AND repo = 'x'")).toContain("USING INDEX runs_by_repo");
     expect(plan("owner = 1 AND parent_id = 'x'")).toContain("USING INDEX runs_by_parent");
+  });
+});
+
+describe("oneLine", () => {
+  it("never cuts an emoji in half", () => {
+    const cut = oneLine(`${"a".repeat(156)}\u{1F389} and more`, 160);
+    expect(cut).toBe(`${"a".repeat(156)}...`);
   });
 });

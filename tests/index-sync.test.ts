@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { InMemoryVectorIndex } from "../src/store/index/local.ts";
 import { cacheKey, createOnWrite, desiredVectorIds, syncIndex, vectorId } from "../src/store/index/sync.ts";
 import type { BatchingVectorIndex, EmbeddingCache } from "../src/store/index/sync.ts";
-import { contentHash, embeddingText, normalise, queryText, QUERY_INSTRUCTION } from "../src/store/index/text.ts";
+import { describedPassageText, passageText } from "../src/core/retrieval/index.ts";
+import { contentHash, embeddingText, embeddingTextV2, normalise, queryText, QUERY_INSTRUCTION } from "../src/store/index/text.ts";
 import { FakeEmbedder, makeDoc } from "./index-fakes.ts";
 
 class MapCache implements EmbeddingCache {
@@ -21,12 +22,33 @@ describe("text helpers", () => {
     expect(embeddingText(makeDoc("areas/snoozly.md", "L1", "Launches.", { section: "Plans" }))).toBe("Snoozly > Plans: Launches.");
   });
 
+  it("adds the file's description to its lines, but not a placeholder, and not to the file-level doc", () => {
+    const described = makeDoc("areas/snoozly.md", "L1", "Launches.", { section: "Plans", description: "The sleep app; read for product questions." });
+    expect(embeddingText(described)).toBe("Snoozly > Plans (The sleep app; read for product questions.): Launches.");
+    expect(embeddingTextV2(described)).toBe("Snoozly > Plans: Launches.");
+    expect(embeddingText({ ...described, description: "TODO: describe when to read this file" })).toBe("Snoozly > Plans: Launches.");
+    expect(embeddingText({ ...described, description: "y".repeat(500) })).toBe(`Snoozly > Plans (${"y".repeat(200)}): Launches.`);
+    expect(embeddingText({ ...described, fileLevel: true, section: undefined, text: "The sleep app." })).toBe("Snoozly: The sleep app.");
+  });
+
   it("folds aliases into file-level docs only", () => {
     const aliases = ["the sleep app", "Snz"];
     expect(embeddingText(makeDoc("areas/snoozly.md", "file", "Sleep tracker.", { fileLevel: true, aliases }))).toBe(
       "Snoozly: Sleep tracker. (also known as the sleep app, Snz)",
     );
     expect(embeddingText(makeDoc("areas/snoozly.md", "L1", "Fact.", { aliases }))).toBe("Snoozly: Fact.");
+  });
+
+  it("names the project a file belongs to, unless its name already does, and leaves the v2 text alone", () => {
+    const doc = makeDoc("projects/alpha/overview.md", "L1", "The budget is 900 pounds.", { fileName: "overview", section: "Money" });
+    expect(embeddingText(doc)).toBe("alpha > overview > Money: The budget is 900 pounds.");
+    expect(embeddingText({ ...doc, description: "Costs." })).toBe("alpha > overview > Money (Costs.): The budget is 900 pounds.");
+    expect(embeddingText({ ...doc, fileName: "Alpha overview" })).toBe("Alpha overview > Money: The budget is 900 pounds.");
+    expect(embeddingTextV2(doc)).toBe("overview > Money: The budget is 900 pounds.");
+    // What the reranker reads.
+    expect(describedPassageText({ ...doc, description: "Costs." })).toBe("alpha > overview > Money (Costs.): The budget is 900 pounds.");
+    expect(describedPassageText(doc)).toBe("alpha > overview (Money): The budget is 900 pounds.");
+    expect(passageText(doc)).toBe("overview (Money): The budget is 900 pounds.");
   });
 
   it("truncates very long text", () => {
@@ -216,6 +238,7 @@ describe("syncIndex", () => {
       },
       query: (v, k, f) => inner.query(v, k, f),
       idsForPath: (p) => inner.idsForPath(p),
+      unsureForPath: async () => [],
       batch: async (fn) => {
         events.push("begin");
         const out = await fn();

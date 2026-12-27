@@ -31,8 +31,22 @@ const STOPWORDS = new Set([
   "we", "what", "when", "where", "which", "who", "why", "with", "you", "your",
 ]);
 
+/** Stems worked out so far: memory uses a few thousand different words, many of them hundreds of times. Emptied when full. */
+const stems = new Map<string, string>();
+const MAX_STEMS = 50_000;
+
 /** Light English stemming so plural and -ing/-ed variants ("meetings", "meeting") line up. */
 export function stem(word: string): string {
+  let s = stems.get(word);
+  if (s === undefined) {
+    s = stemOf(word);
+    if (stems.size >= MAX_STEMS) stems.clear();
+    stems.set(word, s);
+  }
+  return s;
+}
+
+function stemOf(word: string): string {
   let w = word;
   // Plurals first, then verb endings, so "meetings" and "meeting" both give "meet".
   if (w.length > 4 && w.endsWith("ies")) w = `${w.slice(0, -3)}y`;
@@ -66,11 +80,26 @@ export function stripHtmlComments(text: string): string {
 
 /** Lowercases, strips punctuation, drops stop words and stems. */
 export function tokenise(text: string): string[] {
-  const words = stripHtmlComments(text.toLowerCase())
-    .replace(/'s\b/g, "")
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length > 0 && !STOPWORDS.has(w));
-  return words.map(stem);
+  return tokensOf(
+    stripHtmlComments(text.toLowerCase())
+      .replace(/'s\b/g, "")
+      .split(/[^\p{L}\p{N}]+/u),
+  );
+}
+
+function tokensOf(words: string[]): string[] {
+  const out: string[] = [];
+  for (const w of words) if (w.length > 0 && !STOPWORDS.has(w)) out.push(stem(w));
+  return out;
+}
+
+/** The phrase a text is compared by (lowercase words with single spaces), its words and tokenise(text), reading the text once where that gives the same. */
+export function phraseAndTokens(text: string): { phrase: string; words: string[]; tokens: string[] } {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const phrase = words.join(" ");
+  // tokenise leaves out comments and a possessive 's, which the phrase keeps.
+  const plain = !text.includes("<!--") && !/'s/i.test(text);
+  return { phrase, words, tokens: plain ? tokensOf(words) : tokenise(text) };
 }
 
 function phraseOf(text: string): string {
@@ -121,12 +150,14 @@ function firstMatch(text: string, phrases: string[], qTokens: string[]): { index
   let best = { index: -1, length: 0 };
   for (const p of phrases) {
     const q = p.trim().toLowerCase();
-    if (q.length === 0) continue;
+    if (q.length === 0 || !lower.includes(q)) continue;
     const m = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(q)}(?![\\p{L}\\p{N}])`, "u").exec(lower);
     if (m && (best.index < 0 || m.index < best.index)) best = { index: m.index, length: q.length };
   }
   if (best.index >= 0) return best;
   for (const t of qTokens) {
+    // Cheaper than a pattern, and most tokens of a query are not in every line.
+    if (!lower.includes(t)) continue;
     const m = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(t)}[\\p{L}\\p{N}]*`, "u").exec(lower);
     if (m && (best.index < 0 || m.index < best.index)) best = { index: m.index, length: m[0].length };
   }

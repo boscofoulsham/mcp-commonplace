@@ -1,6 +1,6 @@
 // In-memory MemoryStore for tests and demos. Versions are content hashes, like Git blob SHAs.
-import { assertDocumentChanges } from "../core/paths.ts";
-import { MemoryError, type CommitInfo, type FileChange, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
+import { assertCommitPaths } from "../core/paths.ts";
+import { MemoryError, type CommitInfo, type CommittedFiles, type FileChange, type LastCommit, type MemoryStore, type Snapshot, type StoredFile, type Version } from "../core/types.ts";
 
 async function sha1Hex(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);
@@ -24,6 +24,8 @@ export interface RecordedCommit {
 export class InMemoryStore implements MemoryStore {
   private files = new Map<string, StoredFile>();
   readonly commits: RecordedCommit[] = [];
+  /** Set by tests of the nightly tidy; this store has no clock of its own. */
+  last: LastCommit | null = null;
 
   /** Seed files without recording commits. */
   async seed(entries: Record<string, string>): Promise<void> {
@@ -46,6 +48,8 @@ export class InMemoryStore implements MemoryStore {
   }
 
   async put(path: string, content: string, expectedVersion: Version | null, info: CommitInfo): Promise<StoredFile> {
+    // Before the check: nothing may wait between the check and the write, or two writers with one version both succeed.
+    const version = await sha1Hex(content);
     const current = this.files.get(path);
     if (expectedVersion === null && current) {
       throw new MemoryError("ALREADY_EXISTS", `${path} already exists`, { details: { current: current.version } });
@@ -59,7 +63,7 @@ export class InMemoryStore implements MemoryStore {
         });
       }
     }
-    const file = { path, content, version: await sha1Hex(content) };
+    const file = { path, content, version };
     this.files.set(path, file);
     this.commits.push({ op: "put", path, info });
     return { ...file };
@@ -77,13 +81,14 @@ export class InMemoryStore implements MemoryStore {
     this.commits.push({ op: "delete", path, info });
   }
 
-  async commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]> {
-    assertDocumentChanges(changes.map((c) => c.path));
+  async commitMany(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<CommittedFiles> {
+    assertCommitPaths(changes.map((c) => c.path), info.tool);
     const head = (await this.snapshot()).head;
     if (head !== expectedHead) {
       throw new MemoryError("VERSION_CONFLICT", "The memory changed since it was read", { details: { current: head } });
     }
-    const out: StoredFile[] = [];
+    for (const c of changes) if (c.create && this.files.has(c.path)) throw new MemoryError("ALREADY_EXISTS", `${c.path} already exists`);
+    const out: CommittedFiles = [];
     for (const c of changes) {
       if (c.content === null) {
         this.files.delete(c.path);
@@ -94,6 +99,10 @@ export class InMemoryStore implements MemoryStore {
       out.push({ ...file });
     }
     this.commits.push({ op: "commit", path: subject, info });
-    return out;
+    return Object.assign(out, { commit: (await this.snapshot()).head });
+  }
+
+  async lastCommit(): Promise<LastCommit | null> {
+    return this.last;
   }
 }

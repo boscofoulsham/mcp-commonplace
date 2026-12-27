@@ -3,7 +3,8 @@
 // command before it uploads anything, and a failing build command ends the deploy.
 //
 // It lets through `wrangler dev`, any `--dry-run`, and a deploy of another config file (`-c wrangler.local.toml`,
-// which scripts/setup.sh and docs/setup.md use; copies of wrangler.toml carry this command with them).
+// which scripts/setup.sh and docs/setup.md use; copies of wrangler.toml carry this command with them). It warns, and
+// goes on, when such a file was written before there was a memory object.
 // Wrangler tells a build command only which command is running (WRANGLER_COMMAND), so the flags are read from the
 // parent processes' command lines: /proc on Linux, `ps` elsewhere. Where neither works (Windows), it refuses.
 import { execFileSync } from "node:child_process";
@@ -50,6 +51,23 @@ export function refusal(input: GuardInput): string | null {
   return config !== undefined && resolve(config) !== resolve("wrangler.toml") ? null : stop;
 }
 
+/**
+ * What to say about a deploy of your own config that lacks the memory object, or null. That deploy works, but without
+ * memory_brief. `read` gives a file's text, or null when it cannot be read.
+ */
+export function warning(input: GuardInput, read: (path: string) => string | null): string | null {
+  if (input.command === undefined || !/deploy|upload|preview/.test(input.command)) return null;
+  const config = configFlag(input.argv ?? []);
+  if (!config?.endsWith(".toml") || resolve(config) === resolve("wrangler.toml")) return null;
+  const text = read(config)?.replace(/^\s*#.*$/gm, "");
+  if (text === undefined || (/^\s*class_name\s*=\s*["']MemoryEngine["']/m.test(text) && /^\s*new_sqlite_classes\s*=\s*\[[^\]]*["']MemoryEngine["']/m.test(text))) return null;
+  return (
+    `Warning: ${basename(config)} has no memory object, so this Worker will not offer memory_brief and does all work within the plan's CPU limit for Workers.\n` +
+    "To add it, run scripts/setup.sh (main instance) or scripts/new-instance.ts --name <name> (a second one) again; both keep your settings.\n" +
+    "Or copy the [[durable_objects.bindings]] and [[migrations]] blocks from wrangler.toml into your file and deploy again."
+  );
+}
+
 function parentOf(pid: number): { ppid: number; argv: string[] } {
   if (existsSync(`/proc/${pid}/cmdline`)) {
     const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
@@ -77,13 +95,13 @@ function wranglerArgv(): string[] | null {
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const reason = refusal({
-    command: process.env.WRANGLER_COMMAND,
-    argv: wranglerArgv(),
-    toml: readFileSync("wrangler.toml", "utf8"),
-  });
+  const input = { command: process.env.WRANGLER_COMMAND, argv: wranglerArgv(), toml: readFileSync("wrangler.toml", "utf8") };
+  const reason = refusal(input);
   if (reason !== null) {
     console.error(reason);
     process.exitCode = 1;
+  } else {
+    const note = warning(input, (path) => (existsSync(path) ? readFileSync(path, "utf8") : null));
+    if (note !== null) console.warn(note);
   }
 }

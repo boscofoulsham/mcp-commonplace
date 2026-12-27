@@ -1,7 +1,7 @@
 // Lexical channel (DESIGN 7.4): BM25F over the v1 tokeniser and stemmer, with v1's alias synonym
 // groups as a query expansion. The inverted index is built once per corpus array and cached.
-import { slugOf } from "../paths.ts";
-import { tokenise } from "../search.ts";
+import { projectNameOf, slugOf } from "../paths.ts";
+import { phraseAndTokens, tokenise } from "../search.ts";
 import type { RetrievalDoc, Retriever } from "../types.ts";
 import { compareDocs } from "./corpus.ts";
 
@@ -17,6 +17,8 @@ export interface Bm25Options {
    * lexical candidate). Default 0.3.
    */
   minRelativeScore?: number;
+  /** Count a project's folder name as a name of its files, as strongly as their own (default false, as v2 did). */
+  projectNames?: boolean;
 }
 
 /**
@@ -61,6 +63,9 @@ interface AliasGroup {
   members: string[];
 }
 
+/** The groups' member phrases by their first word, so a text is checked against the few that could stand in it. */
+type AliasLookup = Map<string, { member: string; group: number }[]>;
+
 interface Bm25Index {
   docs: RetrievalDoc[];
   postings: Map<string, Posting>;
@@ -71,7 +76,7 @@ interface Bm25Index {
   aliasCandidates: { member: string; group: number }[];
 }
 
-/** Index cache: corpus array, then the options that shape the index (b and weights; k1 is query-time). */
+/** Index cache: corpus array, then the options that shape the index (b, weights and projectNames; k1 is query-time). */
 const indexCache = new WeakMap<RetrievalDoc[], Map<string, Bm25Index>>();
 
 /** Lowercase words separated by single spaces, as v1 compares phrases. */
@@ -99,15 +104,56 @@ function aliasGroups(docs: RetrievalDoc[]): AliasGroup[] {
   return groups;
 }
 
-/** Concept tokens for the alias groups whose members appear in `phrase` as whole words. */
-function conceptsIn(phrase: string, groups: AliasGroup[]): string[] {
-  if (groups.length === 0 || phrase.length === 0) return [];
-  const padded = ` ${phrase} `;
-  const out: string[] = [];
-  groups.forEach((g, i) => {
-    if (g.members.some((m) => padded.includes(` ${m} `))) out.push(conceptToken(i));
+function aliasLookup(groups: AliasGroup[]): AliasLookup {
+  const out: AliasLookup = new Map();
+  groups.forEach((g, group) => {
+    for (const member of g.members) {
+      const first = member.split(" ", 1)[0]!;
+      const list = out.get(first);
+      if (list) list.push({ member, group });
+      else out.set(first, [{ member, group }]);
+    }
   });
   return out;
+}
+
+/** Concept tokens for the alias groups whose members appear in a text as whole words, in group order. */
+function conceptsIn({ words, phrase }: TextStats, aliases: AliasLookup): string[] {
+  let found: Set<number> | undefined;
+  for (const w of words) {
+    for (const { member, group } of aliases.get(w) ?? []) {
+      // A member of one word is the word itself.
+      if (member === w || phrase.includes(` ${member} `)) (found ??= new Set()).add(group);
+    }
+  }
+  return found ? [...found].sort((a, b) => a - b).map(conceptToken) : [];
+}
+
+/** What a text gives whatever the rest of memory holds. */
+export interface TextStats {
+  /** Terms and how often each occurs. */
+  tf: Map<string, number>;
+  length: number;
+  /** " <phrase of text> " */
+  phrase: string;
+  /** The words of the phrase, in order. */
+  words: readonly string[];
+}
+
+function textStats(text: string): TextStats {
+  const tf = new Map<string, number>();
+  const { phrase, words, tokens } = phraseAndTokens(text);
+  for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
+  return { tf, length: tokens.length, phrase: ` ${phrase} `, words };
+}
+
+/** Per line, kept as long as the line's doc is: every index that holds the line needs the same, and after a write most lines are the old ones. */
+const lineStats = new WeakMap<RetrievalDoc, TextStats>();
+
+export function statsOf(doc: RetrievalDoc): TextStats {
+  let s = lineStats.get(doc);
+  if (!s) lineStats.set(doc, (s = textStats(doc.text)));
+  return s;
 }
 
 interface FieldStats {
@@ -115,23 +161,38 @@ interface FieldStats {
   length: number;
 }
 
+function withConcepts(s: TextStats, aliases: AliasLookup): FieldStats {
+  const concepts = conceptsIn(s, aliases);
+  if (concepts.length === 0) return s;
+  const tf = new Map(s.tf);
+  for (const c of concepts) tf.set(c, 1);
+  return { tf, length: s.length };
+}
+
 /** Term frequencies and length of a field made of one or more separate phrases (aliases are a list). */
-function fieldStats(parts: string[], groups: AliasGroup[]): FieldStats {
+function fieldStats(parts: string[], aliases: AliasLookup): FieldStats {
   const tf = new Map<string, number>();
   let length = 0;
   for (const part of parts) {
-    const tokens = tokenise(part);
-    length += tokens.length;
-    for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
-    for (const c of conceptsIn(phraseOf(part), groups)) tf.set(c, 1);
+    const s = textStats(part);
+    length += s.length;
+    for (const [t, n] of s.tf) tf.set(t, (tf.get(t) ?? 0) + n);
+    for (const c of conceptsIn(s, aliases)) tf.set(c, 1);
   }
   return { tf, length };
 }
 
 const EMPTY: FieldStats = { tf: new Map(), length: 0 };
 
-function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, number>): Bm25Index {
+function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, number>, projectNames: boolean): Bm25Index {
   const groups = aliasGroups(docs);
+  const aliases = aliasLookup(groups);
+  const sections = new Map<string, FieldStats>();
+  const sectionStats = (section: string): FieldStats => {
+    let s = sections.get(section);
+    if (!s) sections.set(section, (s = fieldStats([section], aliases)));
+    return s;
+  };
   // File metadata is shared by every doc of a file: tokenise it once per path.
   const meta = new Map<string, Pick<Record<Bm25Field, FieldStats>, "name" | "aliases" | "description">>();
   const perDoc: Record<Bm25Field, FieldStats>[] = docs.map((d) => {
@@ -140,15 +201,17 @@ function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, 
       // v1 matched the slug as part of the name ("alex-example" for a file named "Alex").
       const slug = slugOf(d.path);
       const names = phraseOf(d.fileName) === phraseOf(slug) ? [d.fileName] : [d.fileName, slug];
+      const project = projectNames ? projectNameOf(d.path, d.fileName) : undefined;
+      if (project) names.push(project);
       m = {
-        name: fieldStats(names, groups),
-        aliases: fieldStats(d.aliases, groups),
-        description: fieldStats([d.description], groups),
+        name: fieldStats(names, aliases),
+        aliases: fieldStats(d.aliases, aliases),
+        description: fieldStats([d.description], aliases),
       };
       meta.set(d.path, m);
     }
     if (d.fileLevel) return { ...m, heading: EMPTY, text: EMPTY };
-    return { ...m, heading: d.section ? fieldStats([d.section], groups) : EMPTY, text: fieldStats([d.text], groups) };
+    return { ...m, heading: d.section ? sectionStats(d.section) : EMPTY, text: withConcepts(statsOf(d), aliases) };
   });
 
   // Average length per field over the docs that have the field, so empty fields do not shrink it.
@@ -166,8 +229,20 @@ function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, 
   }
 
   const postings = new Map<string, Posting>();
+  const add = (t: string, di: number, tf: number, own: boolean): void => {
+    const p = postings.get(t);
+    if (!p) postings.set(t, { docs: [di], tfs: [tf], own: [own] });
+    else if (p.docs.at(-1) === di) {
+      // The same term in a later field of the same doc: the fields' shares add up.
+      p.tfs[p.tfs.length - 1]! += tf;
+      p.own[p.own.length - 1] ||= own;
+    } else {
+      p.docs.push(di);
+      p.tfs.push(tf);
+      p.own.push(own);
+    }
+  };
   perDoc.forEach((stats, di) => {
-    const pseudo = new Map<string, { tf: number; own: boolean }>();
     for (const f of FIELDS) {
       const w = weights[f];
       const s = stats[f];
@@ -176,22 +251,7 @@ function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, 
       // with b = 1 a zero length would divide by zero.
       const norm = 1 - b + (b * Math.max(s.length, 1)) / avg[f];
       const own = docs[di]!.fileLevel || OWN_FIELDS.has(f);
-      for (const [t, tf] of s.tf) {
-        const cur = pseudo.get(t) ?? { tf: 0, own: false };
-        cur.tf += (w * tf) / norm;
-        cur.own ||= own;
-        pseudo.set(t, cur);
-      }
-    }
-    for (const [t, { tf, own }] of pseudo) {
-      let p = postings.get(t);
-      if (!p) {
-        p = { docs: [], tfs: [], own: [] };
-        postings.set(t, p);
-      }
-      p.docs.push(di);
-      p.tfs.push(tf);
-      p.own.push(own);
+      for (const [t, tf] of s.tf) add(t, di, (w * tf) / norm, own);
     }
   });
 
@@ -199,7 +259,7 @@ function buildIndex(docs: RetrievalDoc[], b: number, weights: Record<Bm25Field, 
     .flatMap((g, group) => g.members.map((member) => ({ member, group })))
     .sort((x, y) => y.member.length - x.member.length || x.group - y.group || (x.member < y.member ? -1 : 1));
 
-  return { docs, postings, phrases: docs.map((d) => ` ${phraseOf(d.text)} `), groups, aliasCandidates };
+  return { docs, postings, phrases: docs.map((d) => statsOf(d).phrase), groups, aliasCandidates };
 }
 
 /**
@@ -244,6 +304,7 @@ export class Bm25Retriever implements Retriever {
   private readonly b: number;
   private readonly weights: Record<Bm25Field, number>;
   private readonly minRelativeScore: number;
+  private readonly projectNames: boolean;
   private readonly indexKey: string;
 
   constructor(opts: Bm25Options = {}) {
@@ -256,7 +317,8 @@ export class Bm25Retriever implements Retriever {
       if (w !== undefined) weights[f] = checkNumber(`fieldWeights.${f}`, w, 0);
     }
     this.weights = weights;
-    this.indexKey = `${this.b}|${FIELDS.map((f) => weights[f]).join(",")}`;
+    this.projectNames = opts.projectNames ?? false;
+    this.indexKey = `${this.projectNames}|${this.b}|${FIELDS.map((f) => weights[f]).join(",")}`;
   }
 
   async retrieve(query: string, corpus: RetrievalDoc[], k: number): Promise<{ doc: RetrievalDoc; score: number }[]> {
@@ -265,24 +327,38 @@ export class Bm25Retriever implements Retriever {
 
   /** Synchronous form of retrieve. */
   search(query: string, corpus: RetrievalDoc[], k: number): { doc: RetrievalDoc; score: number }[] {
-    if (k <= 0 || corpus.length === 0) return [];
+    return this.searchScored(query, corpus, k).items;
+  }
+
+  /**
+   * search, plus the most a line could score for this query: the sum of its terms' idf, words the memory does not
+   * hold included. score / maxScore says how much of the question a line covers, on a scale that means the same for
+   * every query, which is what score fusion needs.
+   */
+  searchScored(query: string, corpus: RetrievalDoc[], k: number): { items: { doc: RetrievalDoc; score: number }[]; maxScore: number } {
+    if (k <= 0 || corpus.length === 0) return { items: [], maxScore: 0 };
     const index = this.indexFor(corpus);
     const qPhrase = phraseOf(query);
     const { concepts, rest } = expandQuery(index, qPhrase);
     const terms = [...new Set([...tokenise(rest), ...concepts])];
-    if (terms.length === 0) return [];
+    if (terms.length === 0) return { items: [], maxScore: 0 };
 
     const n = index.docs.length;
     const scores = new Float64Array(n);
     const own = new Uint8Array(n);
     const touched: number[] = [];
     let matchedTerms = 0;
+    let maxScore = 0;
     for (const t of terms) {
       const p = index.postings.get(t);
-      if (!p) continue;
+      if (!p) {
+        maxScore += Math.log(1 + (n + 0.5) / 0.5);
+        continue;
+      }
       matchedTerms++;
       const df = p.docs.length;
       const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
+      maxScore += idf;
       for (let j = 0; j < p.docs.length; j++) {
         const d = p.docs[j]!;
         const tf = p.tfs[j]!;
@@ -301,7 +377,7 @@ export class Bm25Retriever implements Retriever {
       results.push({ doc, score: scores[d]! * boost });
     }
     results.sort((x, y) => y.score - x.score || compareDocs(x.doc, y.doc));
-    return pruneWeak(results, matchedTerms, this.minRelativeScore).slice(0, k);
+    return { items: pruneWeak(results, matchedTerms, this.minRelativeScore).slice(0, k), maxScore };
   }
 
   private indexFor(corpus: RetrievalDoc[]): Bm25Index {
@@ -312,7 +388,7 @@ export class Bm25Retriever implements Retriever {
     }
     let index = byOpts.get(this.indexKey);
     if (!index) {
-      index = buildIndex(corpus, this.b, this.weights);
+      index = buildIndex(corpus, this.b, this.weights, this.projectNames);
       byOpts.set(this.indexKey, index);
     }
     return index;

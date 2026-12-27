@@ -1,0 +1,100 @@
+[
+  {
+    "id": "refund-reply",
+    "task": "Reply to a customer who wants their money back",
+    "also": ["refund policy and support response time"],
+    "needed": [
+      { "path": "areas/customer-support.md", "contains": "Refunds within 14 days of purchase are approved by support" },
+      { "path": "people/hana-sato.md", "contains": "can refund up to 50 pounds on their own" },
+      { "path": "people/hana-sato.md", "contains": "Refunds above 50 pounds go to Hana" },
+      { "path": "areas/customer-support.md", "contains": "First response SLA is 8 working hours" },
+      { "path": "preferences.md", "contains": "Agents must ask before sending any email" }
+    ],
+    "stale": [
+      { "path": "areas/customer-support.md", "contains": "First response SLA is 24 hours" },
+      { "path": "areas/customer-support.md", "contains": "First response SLA is 48 hours" }
+    ]
+  },
+  {
+    "id": "data-location",
+    "task": "Is our users' data kept in the UK, and for how long?",
+    "also": ["Supabase hosting region and data retention for the sleep diary"],
+    "needed": [
+      { "path": "areas/infrastructure.md", "contains": "migrated to eu-west-2 in London" },
+      { "path": "areas/legal-compliance.md", "contains": "kept for 12 months after the last login" },
+      { "path": "areas/legal-compliance.md", "contains": "registered with the ICO" },
+      { "path": "areas/legal-compliance.md", "contains": "Account deletion requests must be completed within 30 days" }
+    ],
+    "stale": [
+      { "path": "areas/infrastructure.md", "contains": "hosted in us-east-1" },
+      { "path": "areas/legal-compliance.md", "contains": "kept for 24 months" }
+    ]
+  },
+  {
+    "id": "priya-one-to-one",
+    "task": "Prep for my one-to-one with Priya",
+    "needed": [
+      { "path": "people/priya-natarajan.md", "contains": "weekly one-to-one on Wednesday at 14:00" },
+      { "path": "people/priya-natarajan.md", "contains": "in the office two days a week" },
+      { "path": "people/priya-natarajan.md", "contains": "prefers written design docs" },
+      { "path": "projects/app-v2-launch/profile.md", "contains": "Priya Natarajan owns delivery" }
+    ],
+    "stale": [
+      { "path": "people/priya-natarajan.md", "contains": "weekly one-to-one on Monday at 11:00" },
+      { "path": "people/priya-natarajan.md", "contains": "in the office three days a week" }
+    ]
+  },
+  {
+    "id": "laptop-for-lena",
+    "task": "Order Lena a new laptop",
+    "also": ["equipment budget and sign-off for expenses"],
+    "needed": [
+      { "path": "topics/expenses-policy.md", "contains": "laptop budget is 2,000 pounds" },
+      { "path": "topics/expenses-policy.md", "contains": "Expenses over 250 pounds need Jonah's sign-off" },
+      { "path": "people/lena-fischer.md", "contains": "Lena reports to Priya" },
+      { "path": "people/lena-fischer.md", "contains": "Lena is based in Bristol" },
+      { "path": "topics/security-policy.md", "contains": "All laptops use full-disk encryption" }
+    ],
+    "stale": [
+      { "path": "topics/expenses-policy.md", "contains": "laptop budget is 1,800 pounds" },
+      { "path": "topics/expenses-policy.md", "contains": "Expenses over 100 pounds" },
+      { "path": "people/lena-fischer.md", "contains": "Lena reports to Alex" },
+      { "path": "people/lena-fischer.md", "contains": "works four days a week" }
+    ]
+  },
+  {
+    "id": "nodlo-price",
+    "task": "How should we respond to Nodlo putting its price up?",
+    "also": ["competitor pricing against Snoozly Premium and Sleep Coach"],
+    "needed": [
+      { "path": "areas/competitors.md", "contains": "Plus plan to £6.99 per month" },
+      { "path": "areas/competitors.md", "contains": "launched an AI sleep coach in beta" },
+      { "path": "areas/competitors.md", "contains": "Our differentiator is the nightly wind-down routine" },
+      { "path": "areas/snoozly-product.md", "contains": "Premium costs £5.99 per month" },
+      { "path": "projects/sleep-coach/topics/pricing.md", "contains": "costs £8.99 per month" }
+    ],
+    "stale": [
+      { "path": "areas/competitors.md", "contains": "Nodlo charges £5.49 per month" },
+      { "path": "areas/snoozly-product.md", "contains": "Premium costs £3.99 per month" },
+      { "path": "projects/sleep-coach/topics/pricing.md", "contains": "costs £7.99 per month" }
+    ]
+  },
+  {
+    "id": "ads-budget",
+    "task": "Set the ads budget for January",
+    "also": ["paid acquisition spend, cost per subscriber and who approves it"],
+    "needed": [
+      { "path": "areas/marketing.md", "contains": "paid acquisition budget is £22,000 per month" },
+      { "path": "areas/marketing.md", "contains": "customer acquisition cost is £19.50" },
+      { "path": "areas/marketing.md", "contains": "TikTok bring 38 percent of installs" },
+      { "path": "areas/finance.md", "contains": "Any spend over £5,000 needs" },
+      { "path": "people/sam-okafor.md", "contains": "Any single experiment above 2,000 pounds" }
+    ],
+    "stale": [
+      { "path": "areas/marketing.md", "contains": "paid acquisition budget is £12,000 per month" },
+      { "path": "people/sam-okafor.md", "contains": "budget is 8,000 pounds a month" },
+      { "path": "people/sam-okafor.md", "contains": "raised to 12,000 pounds a month" },
+      { "path": "areas/finance.md", "contains": "customer acquisition cost is £14" }
+    ]
+  }
+]

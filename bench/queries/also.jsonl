@@ -1,0 +1,117 @@
+{"id": "a-r-001", "also": ["expense approval limit and approver", "who signs off large expenses"], "blind": true}
+{"id": "a-r-003", "also": ["London hotel nightly rate limit", "maximum accommodation cost per night in travel policy"], "blind": true}
+{"id": "a-r-004", "also": ["company card purchases without approval limit", "small software subscription pre-approval policy"], "blind": true}
+{"id": "a-r-005", "also": ["parental leave full pay weeks", "maternity and paternity leave entitlement"], "blind": true}
+{"id": "a-r-010", "also": ["data breach incident process", "reporting a personal data breach"], "blind": true}
+{"id": "a-r-011", "also": ["who reviews sleep or medical claims in copy", "approval of scientific claims before publishing"], "blind": true}
+{"id": "a-r-013", "also": ["emoji use in product copy", "are emoji allowed in the app"], "blind": true}
+{"id": "a-r-014", "also": ["weekly all-hands meeting time", "company-wide meeting day and time"], "blind": true}
+{"id": "a-r-015", "also": ["on-call engineer rota", "who is on call for incidents at night"], "blind": true}
+{"id": "a-r-016", "also": ["on-call allowance payment", "on-call pay per week for engineers"], "blind": true}
+{"id": "a-r-022", "also": ["does Alex prefer short or long summaries", "preferred length of written updates"], "blind": true}
+{"id": "a-r-023", "also": ["why did the CTO choose Supabase or the backend provider", "reason for the choice of backend platform"], "blind": true}
+{"id": "a-r-024", "also": ["accessibility contrast ratio for text", "WCAG text contrast requirement"], "blind": true}
+{"id": "a-r-025", "also": ["performance review frequency", "how often do performance reviews happen"], "blind": true}
+{"id": "a-r-026", "also": ["offboarding account access removal deadline", "revoke access when someone leaves"], "blind": true}
+{"id": "a-r-027", "also": ["sleep science adviser location", "which city is the clinical adviser based in"], "blind": true}
+{"id": "a-r-028", "also": ["customer support team size", "how many people work in customer support"], "blind": true}
+{"id": "a-r-029", "also": ["refund approval limit for support agents", "maximum refund without manager approval"], "blind": true}
+{"id": "a-r-031", "also": ["shared passwords in 1Password", "password manager policy"], "blind": true}
+{"id": "a-r-032", "also": ["Moonlight Figma component library", "design system owner"], "blind": true}
+{"id": "a-r-033", "also": ["weekly TestFlight build day", "when is the beta build sent out"], "blind": true}
+{"id": "a-r-034", "also": ["office address", "where is the London office"], "blind": true}
+{"id": "a-r-037", "also": ["Nadia Hussein role", "Nadia Hussein responsibilities"], "blind": true}
+{"id": "a-r-038", "also": ["Imogen Shaw role", "Imogen Shaw background and responsibilities"], "blind": true}
+{"id": "a-r-039", "also": ["Callum Reid former role", "Callum Reid responsibilities before leaving"], "blind": true}
+{"id": "a-r-040", "also": ["Oliver Grant role", "Oliver Grant job title and company"], "blind": true}
+{"id": "a-r-041", "also": ["Jonah Pike job title", "what is Jonah Pike responsible for"], "blind": true}
+{"id": "a-r-043", "also": ["Priya Natarajan office days per week", "when does Priya work from the office"], "blind": true}
+{"id": "a-r-044", "also": ["CFO invoice format preference", "how should invoices be sent to finance"], "blind": true}
+{"id": "a-r-046", "also": ["Maya Lindqvist phone call hours", "when is Maya available for calls"], "blind": true}
+{"id": "a-r-047", "also": ["who does Sam Okafor report to", "head of growth line manager"], "blind": true}
+{"id": "a-r-049", "also": ["on-call rota members", "on-call handover day and time"], "blind": true}
+{"id": "a-r-050", "also": ["laptop budget for new starters", "backend engineer started February 2026"], "blind": true}
+{"id": "a-r-051", "also": ["refund approval over 50 pounds", "customer support lead reports to"], "blind": true}
+{"id": "a-r-052", "also": ["sleep adviser days per month", "content the clinical adviser must review"], "blind": true}
+{"id": "a-r-054", "also": ["expense approval threshold", "expenses needing sign-off above an amount"], "blind": true}
+{"id": "a-r-055", "also": ["annual leave allowance in days", "holiday entitlement for full-time staff"], "blind": true}
+{"id": "a-r-057", "also": ["bedtime reminder notification time", "when are evening push notifications sent"], "blind": true}
+{"id": "a-r-058", "also": ["SMS codes for 2FA policy", "two-factor authentication methods permitted"], "blind": true}
+{"id": "a-r-059", "also": ["on-call rota members", "which engineers share on-call"], "blind": true}
+{"id": "a-r-060", "also": ["Lena Fischer working days per week", "Lena part-time hours"], "blind": true}
+{"id": "b-r-001", "also": ["current annual recurring revenue", "monthly recurring revenue now"], "blind": true}
+{"id": "b-r-002", "also": ["number of registered users", "total app sign-ups"], "blind": true}
+{"id": "b-r-003", "also": ["Sleep Coach monthly price", "subscription cost of the coaching programme"], "blind": true}
+{"id": "b-r-006", "also": ["customer support first response time", "support SLA for replying to tickets"], "blind": true}
+{"id": "b-r-007", "also": ["app v2 launch date", "when does the new version go live in the app stores"], "blind": true}
+{"id": "b-r-009", "also": ["months of runway left", "cash runway"], "blind": true}
+{"id": "b-r-011", "also": ["product analytics tool", "which analytics platform do we use in the app"], "blind": true}
+{"id": "b-r-012", "also": ["sleep diary data retention period", "how long is user data kept after an account is closed or inactive"], "blind": true}
+{"id": "b-r-013", "also": ["monthly burn rate", "net burn per month"], "blind": true}
+{"id": "b-r-014", "also": ["reason for the rename from Dozey to Snoozly", "why was the company renamed"], "blind": true}
+{"id": "b-r-015", "also": ["clinical adviser fee", "sleep adviser day rate or retainer"], "blind": true}
+{"id": "b-r-018", "also": ["competitor price increase", "which competitor raised its subscription price"], "blind": true}
+{"id": "b-r-019", "also": ["push notification incident in spring 2026", "notification outage or bug"], "blind": true}
+{"id": "b-r-021", "also": ["Wellway pilot offer for customers", "free code given with a sleep aid purchase in store"], "blind": true}
+{"id": "b-r-022", "also": ["Sleep Coach free trial length", "how many days is the trial"], "blind": true}
+{"id": "b-r-023", "also": ["new mobile engineer start date", "second iOS or mobile developer joining"], "blind": true}
+{"id": "b-r-024", "also": ["seed extension dilution", "equity given up in the new round"], "blind": true}
+{"id": "b-r-025", "also": ["support macros share of tickets", "percentage of tickets answered with templates"], "blind": true}
+{"id": "b-r-026", "also": ["onboarding drop-off at notification permission", "percentage of beta testers who quit at the permissions screen"], "blind": true}
+{"id": "b-r-028", "also": ["who has a board observer seat", "board observer rights"], "blind": true}
+{"id": "b-r-029", "also": ["SNOOZLY trade mark application", "trademark registration classes"], "blind": true}
+{"id": "b-r-030", "also": ["Marlow and Pine PR agency", "press embargo and briefing"], "blind": true}
+{"id": "b-r-032", "also": ["Parkline Inns partnership", "hotel partner deal"], "blind": true}
+{"id": "b-r-033", "also": ["Oliver Grant board seat", "investor director on the board"], "blind": true}
+{"id": "b-r-034", "also": ["Imogen Walsh role", "who is Imogen Walsh"], "blind": true}
+{"id": "b-r-035", "also": ["Jonah Pike role", "Jonah Pike finance responsibilities"], "blind": true}
+{"id": "b-r-038", "also": ["Callum Reid role", "Callum Reid leaving"], "blind": true}
+{"id": "b-r-039", "also": ["Sleep Coach waitlist number", "how many people are on the waiting list"], "blind": true}
+{"id": "b-r-042", "also": ["customer support first response time", "support reply time target"], "blind": true}
+{"id": "b-r-043", "also": ["seed extension closing date", "when will the funding round close"], "blind": true}
+{"id": "b-r-044", "also": ["number of registered Snoozly users", "total sign-ups"], "blind": true}
+{"id": "b-r-046", "also": ["lead investor in the seed extension", "amount the lead investor is investing"], "blind": true}
+{"id": "b-r-047", "also": ["Wellway pilot store count", "price per activated code paid by the pharmacy chain"], "blind": true}
+{"id": "b-r-048", "also": ["mattress company partnership free card", "Sleep Coach regular price"], "blind": true}
+{"id": "b-r-049", "also": ["Sleep Coach clinical content reviewer", "clinical adviser fee"], "blind": true}
+{"id": "b-r-052", "also": ["Wellway pilot number of live stores", "pharmacy pilot store count"], "blind": true}
+{"id": "b-r-053", "also": ["support first response target", "how fast does support reply"], "blind": true}
+{"id": "b-r-054", "also": ["Sleep Coach monthly price", "Sleep Coach subscription cost"], "blind": true}
+{"id": "b-r-056", "also": ["MRR figure", "monthly revenue from subscriptions"], "blind": true}
+{"id": "b-r-057", "also": ["seed extension amount", "size of the funding round"], "blind": true}
+{"id": "a-r-002", "also": ["expense receipt submission deadline", "how many days to upload receipts"], "blind": false}
+{"id": "a-r-006", "also": ["birthday leave", "extra day of leave on your birthday"], "blind": false}
+{"id": "a-r-007", "also": ["lost or stolen device procedure", "reporting a stolen laptop"], "blind": false}
+{"id": "a-r-008", "also": ["two-factor authentication requirement", "2FA method for work accounts"], "blind": false}
+{"id": "a-r-009", "also": ["production database access", "who has production access"], "blind": false}
+{"id": "a-r-012", "also": ["bedtime reminder notification time", "when are evening push notifications sent"], "blind": false}
+{"id": "a-r-017", "also": ["people operations responsibilities", "owner of the staff handbook"], "blind": false}
+{"id": "a-r-018", "also": ["customer support lead line manager", "who does Hana report to"], "blind": false}
+{"id": "a-r-019", "also": ["investor update frequency", "monthly email to investors"], "blind": false}
+{"id": "a-r-020", "also": ["iOS engineer", "who owns the iOS app"], "blind": false}
+{"id": "a-r-021", "also": ["marketing monthly ad budget", "paid acquisition budget per month"], "blind": false}
+{"id": "a-r-030", "also": ["bookkeeping software", "which accounting tools do we use"], "blind": false}
+{"id": "a-r-035", "also": ["R&D tax credit claim", "when is the tax credit filed"], "blind": false}
+{"id": "a-r-036", "also": ["brand typeface for headings", "which fonts does the brand use"], "blind": false}
+{"id": "a-r-042", "also": ["Priya design review preferences", "does Priya like written design documents"], "blind": false}
+{"id": "a-r-045", "also": ["Tom Reyes app release day", "which day do app releases go out"], "blind": false}
+{"id": "a-r-048", "also": ["expense approval for 300 pounds", "CFO working days per week"], "blind": false}
+{"id": "a-r-053", "also": ["Priya Natarajan office days per week", "when does Priya work from the office"], "blind": false}
+{"id": "a-r-056", "also": ["Hana Sato line manager", "who managed customer support"], "blind": false}
+{"id": "b-r-004", "also": ["lead investor in the seed extension", "who is leading the funding round"], "blind": false}
+{"id": "b-r-005", "also": ["database hosting region", "where is user data stored"], "blind": false}
+{"id": "b-r-008", "also": ["Wellway pilot store count", "number of pharmacies in the pilot"], "blind": false}
+{"id": "b-r-010", "also": ["headcount", "number of employees on payroll"], "blind": false}
+{"id": "b-r-016", "also": ["Sleep Coach beta results", "time to fall asleep improvement in the trial"], "blind": false}
+{"id": "b-r-017", "also": ["CEO spending approval limit", "spend that needs founder approval"], "blind": false}
+{"id": "b-r-020", "also": ["Sleep Coach waitlist number", "how many people are on the waiting list"], "blind": false}
+{"id": "b-r-027", "also": ["helpdesk software", "support ticket tool"], "blind": false}
+{"id": "b-r-031", "also": ["mobile build pipeline", "CI for app builds"], "blind": false}
+{"id": "b-r-036", "also": ["Hana Sato role", "Hana Sato customer support"], "blind": false}
+{"id": "b-r-037", "also": ["Slumberly competitor", "Slumberly funding and pricing"], "blind": false}
+{"id": "b-r-040", "also": ["app v2 launch date", "when does the redesigned app launch"], "blind": false}
+{"id": "b-r-041", "also": ["Wellway pilot number of stores", "how many pharmacies are live"], "blind": false}
+{"id": "b-r-045", "also": ["Wellway buyer name", "buyer feedback on price per activation"], "blind": false}
+{"id": "b-r-050", "also": ["app v2 release date", "planned launch of the redesigned app"], "blind": false}
+{"id": "b-r-051", "also": ["app v2 release date", "planned launch of the redesigned app"], "blind": false}
+{"id": "b-r-055", "also": ["database hosting region", "which cloud region is production in"], "blind": false}

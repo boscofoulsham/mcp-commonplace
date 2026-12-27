@@ -6,6 +6,8 @@ export type Section = "profile" | "preferences" | "areas" | "people" | "topics" 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_SEGMENTS = 4;
 const SECTION_DIRS = new Set(["areas", "people", "topics"]);
+/** The top-level folders that hold memory files, documents and file metadata. evals/ is the only other one the server uses. */
+export const MEMORY_ROOTS = ["areas", "people", "topics", "projects", "docs", "files"] as const;
 const ROOT_FILES = new Set(["profile.md", "preferences.md"]);
 const PROJECT_FILES = new Set(["profile.md", "preferences.md", "index.md", "overview.md"]);
 const EVAL_FILE = /^\d{4}-(0[1-9]|1[0-2])\.jsonl$/;
@@ -155,6 +157,18 @@ export function slugOf(path: string): string {
   return last.replace(/\.(md|jsonl)$/, "");
 }
 
+/**
+ * The folder name of the project a file belongs to, when the file's own name does not already say it: "alpha" for
+ * projects/alpha/overview.md, undefined for a file of that project called "Alpha plan". Ranking treats it as another
+ * name of the file, because "overview" alone does not say what the file is about.
+ */
+export function projectNameOf(path: string, fileName: string): string | undefined {
+  const folder = /^projects\/([^/]+)\//.exec(path)?.[1];
+  if (!folder) return undefined;
+  const words = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  return words(fileName).includes(words(folder)) ? undefined : folder;
+}
+
 // ---------------------------------------------------------------------------
 // Documents and stored files (docs/memory-format.md). These sit beside memory files, not inside
 // the memory layout above: normalisePath refuses them, so memory_write, memory_append and the other
@@ -267,14 +281,21 @@ export function checkProject(project: string | undefined): string | undefined {
   return project;
 }
 
+/** Tools whose commits may change memory files: they run the memory checks themselves (src/core/session). */
+const MEMORY_COMMIT_TOOLS = new Set(["memory_save_session", "memory_undo", "nightly_tidy"]);
+const SAVE_RECORD = /^evals\/saves\/\d{4}-(?:0[1-9]|1[0-2])\/sv_[0-9a-z_-]{1,40}\.json$/;
+const TIDY_LOG = /^evals\/tidy\/(?:\d{4}-(?:0[1-9]|1[0-2])\.jsonl|keep\.json)$/;
+
 /**
- * Stores call this in commitMany, which today only writes documents: any other path (a memory file, an eval
- * log) is refused there, so a multi-file commit can never skip the checks the other tools run.
+ * Stores call this in commitMany. Session saves, undos and the nightly tidy may write memory files and their own
+ * records; every other tool may write only documents, so a multi-file commit can never skip the checks the
+ * single-file tools run.
  */
-export function assertDocumentChanges(paths: string[]): void {
+export function assertCommitPaths(paths: string[], tool: string): void {
+  const memory = MEMORY_COMMIT_TOOLS.has(tool);
   for (const p of paths) {
-    if (!parseDocumentPath(p)) {
-      throw new MemoryError("INVALID_PATH", `A multi-file commit may only write document files, not "${p.replace(/[^\x20-\x7e]/g, "?").slice(0, 120)}".`);
+    if (memory ? !(isMemoryPath(p) || SAVE_RECORD.test(p) || TIDY_LOG.test(p)) : !parseDocumentPath(p)) {
+      throw new MemoryError("INVALID_PATH", `A multi-file commit may only write ${memory ? "memory files and save records" : "document files"}, not "${p.replace(/[^\x20-\x7e]/g, "?").slice(0, 120)}".`);
     }
   }
 }

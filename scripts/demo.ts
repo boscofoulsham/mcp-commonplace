@@ -36,7 +36,7 @@ if (!lexical) {
   const cache = await FileEmbeddingCache.open(cacheDir);
   await syncIndex(buildCorpus(await store.snapshot(), NOW), embedder, index, { cache });
   await cache.flush();
-  retrieval = { embedder, index };
+  retrieval = { embedder, index, timeoutMs: 0 };
 }
 
 const ctx: ToolContext = { store, actor: { client: "demo", user: "demo" }, now: () => NOW, ...(retrieval ? { retrieval } : {}) };

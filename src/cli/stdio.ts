@@ -1,12 +1,12 @@
 // Local stdio mode: the same tools as the remote server, backed by the same GitHub repo.
 import { join } from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { buildCorpus } from "../core/retrieval/index.ts";
+import { buildCorpus, fileCorpus } from "../core/retrieval/index.ts";
 import { buildServer } from "../mcp/register.ts";
 import { GitHubStore } from "../store/github.ts";
 import { FileEmbeddingCache, InMemoryVectorIndex, LocalEmbedder, defaultCacheDir } from "../store/index/local.ts";
 import { createOnWrite, syncIndex } from "../store/index/sync.ts";
-import type { Embedder, MemoryStore, RetrievalDoc, ToolContext } from "../core/types.ts";
+import type { Embedder, MemoryStore, ToolContext } from "../core/types.ts";
 
 export interface StdioOptions {
   token: string;
@@ -19,10 +19,6 @@ export interface StdioOptions {
   lexical?: boolean;
   /** Where the model and embedding cache live. Default: $MCP_COMMONPLACE_CACHE or ~/.cache/mcp-commonplace. */
   cacheDir?: string;
-}
-
-function oneFileDocs(path: string, content: string, version: string): RetrievalDoc[] {
-  return buildCorpus({ head: version, files: [{ path, content, version }] }, new Date());
 }
 
 /**
@@ -40,15 +36,16 @@ export async function attachLocalRetrieval(
   try {
     const cache = await FileEmbeddingCache.open(opts.cacheDir);
     // Writes made while the first build runs are indexed as they happen; they are idempotent with the build.
-    ctx.retrieval = { onWrite: createOnWrite({ embedder, index, cache }, oneFileDocs) };
+    ctx.retrieval = { onWrite: createOnWrite({ embedder, index, cache }, fileCorpus) };
     await embedder.embed(["warm up"], "passage"); // loads the model; fails here, not mid-build, if it cannot
     const snapshot = await store.snapshot();
     await syncIndex(buildCorpus(snapshot, new Date()), embedder, index, { cache });
     await cache.flush();
-    const onWrite = createOnWrite({ embedder, index, cache }, oneFileDocs);
+    const onWrite = createOnWrite({ embedder, index, cache }, fileCorpus);
     ctx.retrieval = {
       embedder,
       index,
+      timeoutMs: 0, // the model runs here, and is slow only while it works
       onWrite: async (change) => {
         await onWrite(change);
         await cache.flush();

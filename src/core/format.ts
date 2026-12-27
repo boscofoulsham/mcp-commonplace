@@ -7,7 +7,7 @@ export const PROVENANCE_TAGS: readonly Provenance[] = ["stated", "inferred", "ob
 
 const KNOWN_KEYS = new Set(["name", "description", "aliases", "sources", "updated", "review_after"]);
 const BULLET = /^\s*[-*+]\s+/;
-const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+export const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 const TAG = /^\[(stated|inferred|observed)\]\s*/i;
 /**
  * The comment that ends a line, as `/\s*<!--([\s\S]*?)-->\s*$/` would find it (from the first
@@ -21,7 +21,7 @@ function trailingComment(text: string): { index: number; body: string } | null {
   if (open === -1 || open + 4 > end.length - 3) return null;
   return { index: open, body: text.slice(open + 4, end.length - 3) };
 }
-const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+export const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 export const FENCE = /^\s{0,3}(```|~~~)/;
 
 export function emptyFrontmatter(): Frontmatter {
@@ -66,7 +66,7 @@ function toFrontmatter(data: unknown): Frontmatter {
 function splitFrontmatter(text: string): { yaml: string | null; body: string; bodyStartLine: number } {
   const src = text.startsWith("\ufeff") ? text.slice(1) : text;
   const lines = src.split("\n");
-  if ((lines[0] ?? "").replace(/\r$/, "") !== "---") return { yaml: null, body: src, bodyStartLine: 1 };
+  if ((lines[0] ?? "").replace(/^\uFEFF|\r$/g, "") !== "---") return { yaml: null, body: src, bodyStartLine: 1 };
   for (let i = 1; i < lines.length; i++) {
     const l = (lines[i] ?? "").replace(/\r$/, "");
     if (l === "---" || l === "...") {
@@ -224,7 +224,11 @@ export function normaliseKey(raw: string): string | null {
 /** FNV-1a, 32 bit: small, synchronous and identical in Workers and Node. */
 function fnv1a(text: string): number {
   let h = 0x811c9dc5;
-  const bytes = new TextEncoder().encode(text);
+  // Plain ASCII is its own UTF-8.
+  let i = 0;
+  for (let c; i < text.length && (c = text.charCodeAt(i)) < 0x80; i++) h = Math.imul(h ^ c, 0x01000193) >>> 0;
+  if (i === text.length) return h;
+  const bytes = new TextEncoder().encode(text.slice(i));
   for (const b of bytes) {
     h ^= b;
     h = Math.imul(h, 0x01000193) >>> 0;
@@ -354,6 +358,8 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
   const reserved = new Set(facts.map((f) => f.id));
   const first = new Set<string>();
   const used = new Set<string>();
+  // Per base id, where the last repeat stopped: ids only come in, so what was taken before still is.
+  const next = new Map<string, number>();
   for (const f of facts) {
     if (!first.has(f.id)) {
       first.add(f.id);
@@ -362,9 +368,10 @@ export function parseMemoryFile(text: string, opts: ParseOptions = {}): ParsedMe
     }
     // Suffix the base id, so a repeated "L...-2" becomes "L...-3", never the out-of-grammar "L...-2-2".
     const base = f.id.replace(/-\d{1,4}$/, "");
-    let n = 2;
+    let n = next.get(base) ?? 2;
     while (reserved.has(`${base}-${n}`) || used.has(`${base}-${n}`)) n++;
     f.id = `${base}-${n}`;
+    next.set(base, n);
     used.add(f.id);
   }
   return { frontmatter, body, facts };
@@ -688,6 +695,65 @@ export function validateBody(body: string, lineOffset = 0): void {
   }
 }
 
+const INDENTED = /^(?: {2,}|\t)/;
+
+function indentOf(line: string): number {
+  return (/^\s*/.exec(line)?.[0] ?? "").replaceAll("\t", "    ").length;
+}
+
+/** Whether a line starts an item of its own: a bullet, a numbered item, or a tagged fact without a bullet. */
+export function startsItem(line: string): boolean {
+  return LIST_ITEM.test(line) || TAG.test(line.trim());
+}
+
+/** Indexes of the indented lines that carry on the sentence of the item at `index`. Blank lines between them are skipped. */
+export function wrappedLines(lines: readonly string[], index: number): number[] {
+  const out: number[] = [];
+  for (let i = index + 1; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    if (!INDENTED.test(line) || startsItem(line) || HEADING.test(line) || FENCE.test(line)) break;
+    out.push(i);
+  }
+  return out;
+}
+
+/**
+ * Index after everything that belongs to the item at `index`: its wrapped lines, and the sub-items and closed code
+ * blocks indented below it. A line put or left anywhere before that would take them over. Below a blank line, text no
+ * deeper than a sub-item itself belongs to the item above that one.
+ */
+export function itemEnd(lines: readonly string[], index: number): number {
+  const own = indentOf(lines[index]!);
+  const deeper = own + 2;
+  let end = index + 1;
+  let inFence = false;
+  for (let i = end; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (FENCE.test(line)) {
+      if (!inFence && indentOf(line) < deeper) break;
+      inFence = !inFence;
+    } else if (!inFence) {
+      if (!line.trim()) continue;
+      if (HEADING.test(line)) break;
+      if (indentOf(line) < deeper && (startsItem(line) || !INDENTED.test(line))) break;
+      if (indentOf(line) <= own && !lines[i - 1]!.trim()) break;
+    }
+    if (!inFence) end = i + 1;
+  }
+  return end;
+}
+
+/**
+ * Whether the item at `index` has more text below it: its own further lines, or a line directly under it that is no
+ * item, heading or fence. That line may finish the sentence or be a label for what follows, and nothing here tells
+ * which, so use this only to leave an item alone, never to decide where a line goes.
+ */
+export function textBelow(lines: readonly string[], index: number): boolean {
+  const next = lines[index + 1] ?? "";
+  return itemEnd(lines, index) > index + 1 || (next.trim() !== "" && !startsItem(next) && !HEADING.test(next) && !FENCE.test(next));
+}
+
 /** 1-based file line where the body starts (1 when there is no frontmatter), for mapping body lines to file lines. */
 export function bodyStartLine(text: string): number {
   return splitFrontmatter(text).bodyStartLine;
@@ -696,4 +762,52 @@ export function bodyStartLine(text: string): number {
 /** Comparison key for duplicate facts: text only, ignoring tag, metadata, case and spacing. */
 export function factKey(text: string): string {
   return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Where a list item stands. Two items stand in the same place when their `id` is equal, for one state of the file. */
+export interface Place {
+  id: string;
+  /** The heading or label above it, in words; "" when there is none. */
+  label: string;
+}
+
+/**
+ * The place of a list item at `index` (or of one put there, with that indent): the nearest heading or unindented label
+ * above it, and the item it is indented under. The same words in two places can be about two things: "The launch is on
+ * 9 May 2027." under Germany and under France. `start` is the first line after the frontmatter.
+ */
+export function placeOf(lines: readonly string[], index: number, start = 0, indent = indentOf(lines[index]!)): Place {
+  let inFence = false;
+  let at = -1;
+  let above: Array<{ index: number; indent: number }> = [];
+  for (let i = start; i < index; i++) {
+    const line = lines[i]!;
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || !line.trim()) continue;
+    if (startsItem(line)) {
+      const own = indentOf(line);
+      above = above.filter((p) => own >= p.indent + 2);
+      above.push({ index: i, indent: own });
+    } else if (HEADING.test(line) || !INDENTED.test(line)) {
+      at = i;
+      above = [];
+    }
+  }
+  const parent = above.filter((p) => indent >= p.indent + 2).at(-1);
+  const label = at < 0 ? "" : (HEADING.exec(lines[at]!)?.[2] ?? lines[at]!.trim());
+  return { id: `${at}/${parent?.index ?? ""}`, label: label.slice(0, 100) };
+}
+
+/** The place in words: under "France", or at the top of the file. */
+export function placeText(p: Place): string {
+  return p.label ? `under "${p.label}"` : "at the top of the file";
+}
+
+/** Every line but those with these ids still has its id and text. */
+export function othersKept(before: readonly FactLine[], after: readonly FactLine[], ids: readonly string[]): boolean {
+  const now = new Map(after.map((f) => [f.id, f.raw]));
+  return before.every((f) => ids.includes(f.id) || now.get(f.id) === f.raw);
 }

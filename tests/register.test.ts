@@ -162,12 +162,29 @@ describe("buildServer", () => {
     expect(seen[0]!.actor.client).toBe("claude-work");
   });
 
+  it("says when to save one fact and when to save a session, so that no client needs a hook for it", () => {
+    const line = (tool: string): string => SERVER_INSTRUCTIONS.split("\n").find((l) => l.includes(tool))!;
+    expect(line("memory_append")).toMatch(/^- One durable fact now /);
+    expect(line("memory_save_session")).toMatch(/^At the end of a session, or when asked to remember several things, call memory_save_session yourself/);
+    expect(line("memory_save_session")).toContain("if both are true, do nothing");
+  });
+
   it("sends instructions under 4,096 characters, in plain punctuation", () => {
     expect(SERVER_INSTRUCTIONS.length).toBeLessThan(4096);
     expect(SERVER_INSTRUCTIONS).not.toContain(String.fromCharCode(0x2014));
-    for (const word of ["memory_search", "profile.md", "preferences.md", "topics/agent-lessons.md", "memory_append", "log_handback", "[stated]"]) {
+    for (const word of ["memory_brief", "memory_search", "profile.md", "preferences.md", "topics/agent-lessons.md", "memory_append", "log_handback", "[stated]"]) {
       expect(SERVER_INSTRUCTIONS).toContain(word);
     }
+  });
+
+  it("says when to report live runs, and that they may be off", () => {
+    for (const word of ["run_start", "run_update", "run_finish", "NOT_CONFIGURED"]) expect(SERVER_INSTRUCTIONS).toContain(word);
+  });
+
+  it("puts memory_brief first, for clients that show only the start (v3)", () => {
+    expect(SERVER_INSTRUCTIONS.slice(0, 60)).toContain("memory_brief first");
+    // Said in tool and field names only, so it reads the same in every app.
+    expect(SERVER_INSTRUCTIONS).not.toMatch(/\b(?:Claude|ChatGPT|Codex|Gemini|Grok|slash command|hook)\b/);
   });
 
   it("tells agents about memory_supersede for changed facts and as_of for past dates (v2)", () => {

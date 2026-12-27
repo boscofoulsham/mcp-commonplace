@@ -25,10 +25,11 @@ import {
   type FileMeta,
   type TokenProblem,
 } from "./files.ts";
-import { checkProject, fileMetaPath, isSlug, parseFileMetaPath, slugify } from "./paths.ts";
+import { checkProject, entryKind, fileMetaPath, isSlug, parseFileMetaPath, slugify } from "./paths.ts";
 import { assertNoPrivateFields } from "./privacy.ts";
 import { byteLength, commitInfo, defineTool, errorCode, notifyWrite, RO, truncate } from "./tool-kit.ts";
-import { DATA_NOTICE, LIMITS, MemoryError, type FileDeps, type StoredFile, type ToolContext, type ToolOutput } from "./types.ts";
+import { DATA_NOTICE, LIMITS, MemoryError, type FileDeps, type Snapshot, type StoredFile, type ToolContext, type ToolOutput } from "./types.ts";
+import { assertRead, unreadWarning } from "./unread.ts";
 
 /** Characters of extracted text one memory_get_file call returns; offset gets the rest. */
 const TEXT_PREVIEW_CHARS = 30_000;
@@ -125,12 +126,17 @@ function assertOwnKey(meta: FileMeta, all: FileMeta[]): void {
  * A stored file's metadata, with every metadata file for the key check. Fresh, like every snapshot in this file: a
  * cached one can be 30 seconds old and miss what another app just stored through another Worker isolate.
  */
-async function loadMeta(ctx: ToolContext, path: string): Promise<{ meta: FileMeta; all: FileMeta[] }> {
-  const all = listFiles((await ctx.store.snapshot({ fresh: true })).files);
+async function loadMeta(ctx: ToolContext, path: string): Promise<{ meta: FileMeta; all: FileMeta[]; snap: Snapshot }> {
+  const snap = await ctx.store.snapshot({ fresh: true });
+  assertRead(snap, [path]);
+  const all = listFiles(snap.files);
   const meta = all.find((m) => m.path === path);
   if (!meta) throw new MemoryError("NOT_FOUND", `${path} does not exist.`, { hint: 'memory_list shows every stored file (type "file").', details: { path } });
-  return { meta, all };
+  return { meta, all, snap };
 }
+
+/** Every path that is in use, read or not. */
+const takenPaths = (snap: Snapshot): Set<string> => new Set([...snap.files, ...(snap.unread ?? [])].map((f) => f.path));
 
 /** The result for an upload whose metadata is already stored (a repeated or racing completion), if it is. */
 async function completedFor(ctx: ToolContext, key: string): Promise<ToolOutput | null> {
@@ -211,7 +217,7 @@ export const memoryRequestUpload = defineTool({
       throw new MemoryError("INVALID_PATH", "That slug is not valid.", { hint: "A slug is lowercase letters, digits and hyphens; or omit it." });
     }
     const snap = await ctx.store.snapshot({ fresh: true });
-    const taken = new Set(snap.files.map((f) => f.path));
+    const taken = takenPaths(snap);
     let slug: string;
     if (input.slug) {
       if (taken.has(fileMetaPath(input.slug, project))) {
@@ -352,7 +358,7 @@ export const memoryCompleteUpload = defineTool({
     let path = "";
     let saved: StoredFile | undefined;
     for (let attempt = 1; !saved; attempt++) {
-      const taken = new Set((await ctx.store.snapshot({ fresh: true })).files.map((f) => f.path));
+      const taken = takenPaths(await ctx.store.snapshot({ fresh: true }));
       path = fileMetaPath(c.slug, c.project);
       if (taken.has(path) && c.auto) {
         for (let n = 2; taken.has(path); n++) path = fileMetaPath(`${c.slug}-${n}`, c.project);
@@ -450,7 +456,9 @@ export const memoryDeleteFile = defineTool({
   run: async (ctx, input) => {
     const files = filesOf(ctx);
     const path = resolveMetaPath(input);
-    const { meta, all } = await loadMeta(ctx, path);
+    const { meta, all, snap } = await loadMeta(ctx, path);
+    // Another metadata file that names the same bytes would stop the delete, so all of them have to be known.
+    assertRead(snap, (snap.unread ?? []).filter((u) => entryKind(u.path) === "file").map((u) => u.path));
     assertOwnKey(meta, all);
     if (meta.version !== input.version) {
       throw new MemoryError("VERSION_CONFLICT", `${path} has changed since you read it.`, {
@@ -525,8 +533,14 @@ export const memoryCleanUpFiles = defineTool({
     const files = filesOf(ctx);
     const dryRun = input.dry_run ?? true;
     // Every key written anywhere in the memory counts, not only those in metadata that parses: these bytes have no
-    // other copy, so a metadata file someone broke by hand must not cost them the file.
-    const referenced = new Set((await ctx.store.snapshot({ fresh: true })).files.flatMap((f) => f.content.match(KEY_IN_TEXT) ?? []));
+    // other copy, so a metadata file someone broke by hand must not cost them the file. That includes notes in
+    // folders the server does not know, which only the full snapshot has.
+    const full = await ctx.store.snapshot({ fresh: true, includeEvals: true });
+    const everything = full.files;
+    // A file that could not be read may name a key, so nothing is removed until it can be.
+    const warning = unreadWarning(full.unread);
+    if (!dryRun) assertRead(full, (full.unread ?? []).filter((u) => !u.path.startsWith("evals/")).map((u) => u.path));
+    const referenced = new Set(everything.flatMap((f) => (f.path.startsWith("evals/") ? [] : (f.content.match(KEY_IN_TEXT) ?? []))));
     if (!dryRun && referenced.size === 0) {
       throw new MemoryError("FORBIDDEN", "No stored file is recorded in this memory, so nothing was removed.", {
         hint: "This is what a wrong MEMORY_REPO or MEMORY_BRANCH looks like. If the bucket really holds only abandoned uploads, the server owner can delete them in the Cloudflare dashboard.",
@@ -557,10 +571,11 @@ export const memoryCleanUpFiles = defineTool({
         `${verb} ${orphans.length} unreferenced object${orphans.length === 1 ? "" : "s"} (${bytes} bytes) and ${markers.length} old deletion marker${markers.length === 1 ? "" : "s"}.`,
         ...orphans.slice(0, 50).map((o) => `- ${o.key} (${o.size} bytes)`),
         ...(orphans.length > 50 ? [`- and ${orphans.length - 50} more`] : []),
+        ...(warning ? [`${warning} One of them may name bytes listed here, so nothing can be removed until it is repaired.`] : []),
         ...(cursor ? [`More keys remain: call again with cursor ${cursor}`] : []),
         ...(dryRun && orphans.length + markers.length > 0 ? ["Nothing was removed. Call again with dry_run=false to remove them."] : []),
       ].join("\n"),
-      data: { dry_run: dryRun, orphans: orphans.map((o) => o.key), orphan_bytes: bytes, markers: markers.length, more: Boolean(cursor), ...(cursor ? { cursor } : {}) },
+      data: { dry_run: dryRun, orphans: orphans.map((o) => o.key), orphan_bytes: bytes, markers: markers.length, more: Boolean(cursor), ...(cursor ? { cursor } : {}), ...(warning ? { warning } : {}) },
     };
   },
 });

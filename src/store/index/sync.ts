@@ -23,6 +23,8 @@ export interface SyncOptions {
   maxNew?: number;
   /** Paths to scan for stale vectors even when no doc in `docs` belongs to them (deleted files). */
   knownPaths?: Iterable<string>;
+  /** The text embedded for each doc. Default embeddingText; the benchmark passes the v2 text for its v2 rows. */
+  textOf?: (doc: RetrievalDoc) => string;
   /** Count what would change without embedding, upserting or deleting anything. */
   dryRun?: boolean;
 }
@@ -39,11 +41,16 @@ export interface SyncResult {
 }
 
 /**
- * An index that can hold back its per-path bookkeeping while `fn` runs and write it once at the end, and not at
- * all if `fn` fails (VectorizeVectorIndex: one manifest write per path per sync instead of one per call).
+ * An index that can hold back its per-path bookkeeping while `fn` runs and write it once at the end
+ * (VectorizeVectorIndex: one manifest write per path per sync instead of one per call).
  */
 export interface BatchingVectorIndex extends VectorIndex {
   batch<T>(fn: () => Promise<T>): Promise<T>;
+  /**
+   * Ids of a path that may or may not be stored, because the call that wrote or deleted them failed or was given up
+   * on. A sync writes the wanted ones again and deletes the rest.
+   */
+  unsureForPath(path: string): Promise<string[]>;
 }
 
 function isBatching(index: VectorIndex): index is BatchingVectorIndex {
@@ -70,10 +77,10 @@ interface Planned {
   id: string;
 }
 
-async function plan(docs: RetrievalDoc[]): Promise<Planned[]> {
+async function plan(docs: RetrievalDoc[], textOf: (doc: RetrievalDoc) => string = embeddingText): Promise<Planned[]> {
   return Promise.all(
     docs.map(async (doc) => {
-      const text = embeddingText(doc);
+      const text = textOf(doc);
       const hash = await contentHash(text);
       return { doc, text, hash, id: vectorId(doc, hash) };
     }),
@@ -108,7 +115,7 @@ export async function syncIndex(
   opts: SyncOptions = {},
 ): Promise<SyncResult> {
   const batchSize = Math.max(1, opts.batchSize ?? 32);
-  const planned = await plan(docs);
+  const planned = await plan(docs, opts.textOf);
   const desiredByPath = groupByPath(planned.map((p) => ({ ...p, path: p.doc.path })));
   const paths = new Set<string>([...desiredByPath.keys(), ...(opts.knownPaths ?? [])]);
 
@@ -121,15 +128,16 @@ export async function syncIndex(
     await Promise.all(
       pathList.slice(i, i + PATH_PARALLELISM).map(async (path) => {
         const existing = new Set(await index.idsForPath(path));
+        const unsure = new Set(isBatching(index) ? await index.unsureForPath(path) : []);
         const wanted = desiredByPath.get(path) ?? [];
         const wantedIds = new Set(wanted.map((w) => w.id));
         const missing: Planned[] = [];
         for (const w of wanted) {
-          if (existing.has(w.id)) reused++;
+          if (existing.has(w.id) && !unsure.has(w.id)) reused++;
           else missing.push(w);
         }
         missingByPath.set(path, missing);
-        staleByPath.set(path, [...existing].filter((id) => !wantedIds.has(id)));
+        staleByPath.set(path, [...new Set([...existing, ...unsure])].filter((id) => !wantedIds.has(id)));
       }),
     );
   }

@@ -11,8 +11,9 @@ import { listQuery } from "../core/runs/query.ts";
 import { LIMITS_RUNS as L } from "../core/runs/types.ts";
 import { D1RunStore } from "../store/runs-d1.ts";
 import { isAllowed } from "./allowlist.ts";
-import { SCOPE, type Props } from "./auth.ts";
+import { readProps, SCOPE } from "./auth.ts";
 import type { WorkerConfig } from "./config.ts";
+import { forward } from "./engine-client.ts";
 
 export function isApiPath(pathname: string): boolean {
   return pathname === "/api" || pathname.startsWith("/api/");
@@ -33,7 +34,6 @@ export async function runsApi(
   request: Request,
   env: Env,
   cfg: WorkerConfig,
-  readProps: (raw: unknown) => Props | null,
 ): Promise<Response> {
   const headers = corsHeaders(request, cfg);
   const fail = (status: number, error: string, message: string, extra: Record<string, string> = {}) =>
@@ -69,20 +69,33 @@ export async function runsApi(
     }
     if (!token.scope.includes(SCOPE)) return fail(403, "insufficient_scope", "The token lacks the memory scope.", challenge("insufficient_scope"));
 
+    const answer = (await forward(request, env, { kind: "runs", props })) ?? (await serveRuns(url, Number(props.githubId), env.RUNS_DB));
+    const out = new Response(answer.body, answer);
+    for (const [name, value] of Object.entries(headers)) out.headers.set(name, value);
+    return out;
+  } catch (err) {
+    console.error(`runs API failed (${err instanceof Error ? err.name : typeof err})`);
+    return fail(500, "server_error", "The request could not be completed. Try again shortly.");
+  }
+}
+
+/** The answer to a checked request for `owner`'s runs, before the CORS headers. Runs in the memory object when there is one. */
+export async function serveRuns(url: URL, owner: number, db: D1Database | undefined): Promise<Response> {
+  const fail = (status: number, error: string, message: string): Response => Response.json({ error, message }, { status });
+  try {
     const match = /^\/api\/runs(?:\/([A-Za-z0-9_-]{1,64}))?$/.exec(url.pathname);
     if (!match) return fail(404, "not_found", "No such resource.");
-    if (!env.RUNS_DB) return fail(503, "not_configured", "Live run state is not set up on this server (no RUNS_DB binding).");
+    if (!db) return fail(503, "not_configured", "Live run state is not set up on this server (no RUNS_DB binding).");
 
-    const store = new D1RunStore(env.RUNS_DB);
-    const owner = Number(props.githubId);
+    const store = new D1RunStore(db);
     if (match[1] !== undefined) {
       const found = await store.get(owner, match[1], L.maxEventsReturned);
       if (!found) return fail(404, "not_found", "No run with that id.");
-      return Response.json({ run: found.run, events: found.events, events_truncated: found.truncated }, { headers });
+      return Response.json({ run: found.run, events: found.events, events_truncated: found.truncated });
     }
     const query = listQuery(url.searchParams);
     if (typeof query === "string") return fail(400, "invalid_request", query);
-    return Response.json({ runs: await store.list(owner, query) }, { headers });
+    return Response.json({ runs: await store.list(owner, query) });
   } catch (err) {
     console.error(`runs API failed (${err instanceof Error ? err.name : typeof err})`);
     return fail(500, "server_error", "The request could not be completed. Try again shortly.");

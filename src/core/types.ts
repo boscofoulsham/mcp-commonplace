@@ -72,11 +72,21 @@ export interface Snapshot {
   /** Head commit id the snapshot was taken at (or a content hash for non-git stores). */
   head: string;
   files: StoredFile[];
+  /** Files that exist but whose text the store could not get. Absent when there are none. See src/core/unread.ts. */
+  unread?: UnreadFile[];
+}
+
+export interface UnreadFile {
+  path: string;
+  /** For a sentence: "it is a symbolic link". */
+  reason: string;
 }
 
 export interface MemoryStore {
   /**
-   * Whole tree in one call (GitHub: one GraphQL request). Includes evals/ files only if includeEvals. With fresh, a
+   * The memory folders and root files in one call (GitHub: one GraphQL request). With includeEvals, the whole
+   * repository: evals/ grows without limit, so no ordinary tool asks for it. Without it a store may leave out folders
+   * the server does not know. With fresh, a
    * store that caches snapshots reads again; for multi-file writes, whose expectedHead must be the current one.
    */
   snapshot(opts?: { includeEvals?: boolean; fresh?: boolean }): Promise<Snapshot>;
@@ -96,13 +106,29 @@ export interface MemoryStore {
    * repository has it; it is optional so a MemoryStore written elsewhere against the v2 interface still works,
    * with one write per file (documents.ts says how readers stay consistent then).
    */
-  commitMany?(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<StoredFile[]>;
+  commitMany?(changes: FileChange[], expectedHead: string, info: CommitInfo, subject: string): Promise<CommittedFiles>;
+  /** Optional: the newest commit, without reading any file. Null when the store cannot tell. The nightly tidy uses it to stay out of the way of recent work. */
+  lastCommit?(): Promise<LastCommit | null>;
+}
+
+/** The files a commitMany stored, with the commit id where the store has one. */
+export type CommittedFiles = StoredFile[] & { commit?: string };
+
+export interface LastCommit {
+  /** Same value as Snapshot.head for this commit, on stores whose head is a commit id. */
+  head: string;
+  /** ISO 8601. */
+  at: string;
+  /** First line of the commit message. */
+  subject: string;
 }
 
 /** One file in a commitMany: new content, or null to delete it. */
 export interface FileChange {
   path: string;
   content: string | null;
+  /** The path must not exist at expectedHead; the store refuses the whole commit otherwise. */
+  create?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -397,6 +423,8 @@ export interface RetrievalDeps {
   embedder?: Embedder;
   index?: VectorIndex;
   reranker?: Reranker;
+  /** How long a search waits for these before it goes on without them (default MODEL_TIMEOUT_MS). 0 waits for ever, for a model that runs on this machine. */
+  timeoutMs?: number;
   /** Called after every successful write or delete so the vector index stays in step (incremental reindex). Errors are logged, never fail the write. */
   onWrite?(change: { path: string; content: string | null; version: string | null }): Promise<void>;
 }

@@ -440,7 +440,7 @@ describe("whole-file edits may record history but not hide a current fact", () =
     it("refuses a second supersede by key while a planned change is pending, which would orphan it", async () => {
       await planned("2027-06-01");
       const err = await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", key: KEY, new_line: "[stated] Snoozly launches on 1 May 2027." }));
-      expect(err.message).toMatch(/already superseded by/);
+      expect(err.message).toMatch(/is current until \S+, and L\w+ is planned to replace it/);
       // By line_id the same is refused, and a planned line cannot be given an empty window.
       await expectRefused(call("memory_supersede", { path: "areas/snoozly.md", line_id: OLD_ID, new_line: "[stated] Snoozly launches on 1 May 2027." }));
       expect((await later()).some((t) => t.includes("supplier account"))).toBe(true);

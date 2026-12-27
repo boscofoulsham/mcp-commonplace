@@ -38,6 +38,7 @@ async function seededStore(n: number) {
   return store;
 }
 
+vi.setConfig({ testTimeout: 30_000 }); // some tests index 300 files
 beforeEach(() => resetReconcileState());
 afterEach(() => vi.restoreAllMocks());
 
@@ -147,7 +148,7 @@ describe("self-heal", () => {
 
   it("a search schedules one reconcile; later searches finish the job and record the head", async () => {
     const { env, vectorize, kv } = makeEnv();
-    const store = await seededStore(12);
+    const store = await seededStore(300);
     const { ctx, settle } = makeCtx();
     const deps = retrievalDepsFromEnv(env, store, ctx)!;
 
@@ -156,7 +157,7 @@ describe("self-heal", () => {
     await settle();
     const firstPass = [...kv.store.keys()].filter((k) => k.startsWith("idx:")).length;
     expect(firstPass).toBeGreaterThan(0);
-    expect(firstPass).toBeLessThan(12);
+    expect(firstPass).toBeLessThan(300);
     expect(kv.store.has(HEAD_KEY)).toBe(false);
 
     for (let i = 0; i < 5 && !kv.store.has(HEAD_KEY); i++) {
@@ -164,9 +165,9 @@ describe("self-heal", () => {
       await deps.index!.query(query(), 5);
       await settle();
     }
-    expect([...kv.store.keys()].filter((k) => k.startsWith("idx:"))).toHaveLength(12);
+    expect([...kv.store.keys()].filter((k) => k.startsWith("idx:"))).toHaveLength(300);
     expect(kv.store.get(HEAD_KEY)?.value).toBe((await store.snapshot()).head);
-    expect(vectorize.rows.size).toBeGreaterThanOrEqual(12);
+    expect(vectorize.rows.size).toBeGreaterThanOrEqual(300);
   });
 
   it("does not schedule anything without an execution context", async () => {
@@ -174,6 +175,22 @@ describe("self-heal", () => {
     const deps = retrievalDepsFromEnv(env, await seededStore(2))!;
     await deps.index!.query(query(), 5);
     expect(kv.ops).toEqual([]);
+  });
+
+  it("does not schedule anything for a request that may not (a batch), whose writes are still indexed", async () => {
+    const { env, kv } = makeEnv();
+    const { ctx, settle } = makeCtx();
+    const store = await seededStore(2);
+    const deps = retrievalDepsFromEnv(env, store, ctx, { reconcile: false })!;
+    await deps.index!.query(query(), 5);
+    await settle();
+    expect(kv.ops).toEqual([]);
+    await deps.onWrite!({ path: "areas/a0.md", content: FILE("a0", "Fact number 0."), version: "v" });
+    await settle();
+    expect(kv.store.has("idx:areas/a0.md")).toBe(true);
+    await retrievalDepsFromEnv(env, store, ctx)!.index!.query(query(), 5);
+    await settle();
+    expect(kv.store.has(HEAD_KEY)).toBe(true);
   });
 
   it("logs a failed reconcile and allows a later one", async () => {
@@ -228,11 +245,27 @@ describe("self-heal", () => {
     for (const row of p.vectorize.rows.values()) expect(row.metadata.path).not.toBe("areas/a2.md");
   });
 
+  it("reconcile keeps the vectors of a file that is there but could not be read", async () => {
+    const p = parts();
+    const store = await seededStore(2);
+    await reconcile({ store, ...p.bindings }, NOW);
+    const before = [...p.vectorize.rows.keys()].sort();
+    const partly = Object.assign(Object.create(store) as typeof store, {
+      snapshot: async () => {
+        const snap = await store.snapshot();
+        return { head: "next", files: snap.files.filter((f) => f.path !== "areas/a1.md"), unread: [{ path: "areas/a1.md", reason: "it is not a text file" }] };
+      },
+    });
+    expect(await reconcile({ store: partly, ...p.bindings }, NOW)).toMatchObject({ complete: true, paths: 0 });
+    expect([...p.vectorize.rows.keys()].sort()).toEqual(before);
+  });
+
   it("worst-case cost per file: manifest read, embeds, upserts, delete, manifest write, failure record", () => {
-    expect(pathSyncCost(0)).toBe(4);
-    expect(pathSyncCost(1)).toBe(6);
-    expect(pathSyncCost(RECONCILE_MAX_DOCS)).toBe(7);
-    expect(pathSyncCost(201)).toBe(9);
+    expect(pathSyncCost(0, 0)).toBe(3);
+    expect(pathSyncCost(0, 1)).toBe(4);
+    expect(pathSyncCost(1, 100)).toBe(6);
+    expect(pathSyncCost(200, 0)).toBe(6);
+    expect(pathSyncCost(201, 250)).toBe(11);
   });
 
   it("splits a 1,200-line file under the 64 KB cap across reconciles, within the budget on every pass", async () => {
@@ -269,12 +302,12 @@ describe("self-heal", () => {
 
   it("stops before the budget when many files are out of date", async () => {
     const p = parts();
-    const store = await seededStore(30);
+    const store = await seededStore(300);
     const r = await reconcile({ store, ...p.bindings }, NOW);
     expect(r.complete).toBe(false);
     expect(r.paths).toBeGreaterThan(0);
     expect(r.subrequests).toBeLessThanOrEqual(RECONCILE_SUBREQUEST_BUDGET);
-    expect(r.subrequests).toBeGreaterThan(RECONCILE_SUBREQUEST_BUDGET - pathSyncCost(RECONCILE_MAX_DOCS));
+    expect(r.subrequests).toBeGreaterThan(RECONCILE_SUBREQUEST_BUDGET - pathSyncCost(RECONCILE_MAX_DOCS, 0));
   });
 
   it("a file that keeps failing is recorded, then skipped, and does not block the files after it", async () => {
@@ -293,11 +326,11 @@ describe("self-heal", () => {
     expect(first).toMatchObject({ complete: false, paths: 2, skipped: 0 });
     expect(p.kv.store.has("idx:areas/b-good.md")).toBe(true);
     expect(p.kv.store.has("idx:areas/c-good.md")).toBe(true);
-    expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: 1, head });
+    expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: 1, head, at: expect.any(Number) });
 
     for (let i = 2; i <= MAX_ATTEMPTS; i++) {
       expect(await reconcile(deps, NOW)).toMatchObject({ complete: false, skipped: 0 });
-      expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: i, head });
+      expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: i, head, at: expect.any(Number) });
     }
     expect(JSON.parse(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)!.value)).toMatchObject({ count: MAX_ATTEMPTS, head, error: expect.stringContaining("POISON") });
 
@@ -323,7 +356,7 @@ describe("self-heal", () => {
     await store.put("areas/b-good.md", FILE("b-good", "Still fine."), good.version, info);
     const newHead = (await store.snapshot()).head;
     expect(await reconcile(deps, NOW)).toMatchObject({ complete: false, skipped: 0 });
-    expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: 1, head: newHead });
+    expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toEqual({ count: 1, head: newHead, at: expect.any(Number) });
 
     // Fixing the file clears its record.
     const bad = (await store.get("areas/a-bad.md"))!;
@@ -341,7 +374,7 @@ describe("self-heal", () => {
     p.kv.store.set(`${FAILED_PREFIX}areas/a-bad.md`, { value: "{}", metadata: { count: "lots" } });
     await reconcile({ store, ...p.bindings }, NOW);
     expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toMatchObject({ count: 1 });
-    expect(p.kv.ttls.get(`${FAILED_PREFIX}areas/a-bad.md`)).toBe(7 * 24 * 60 * 60);
+    expect(p.kv.ttls.get(`${FAILED_PREFIX}areas/a-bad.md`)).toBe(30 * 24 * 60 * 60);
   });
 });
 

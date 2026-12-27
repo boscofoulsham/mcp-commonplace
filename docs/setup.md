@@ -19,7 +19,9 @@ scripts/setup.sh --github-id <numeric id> --memory-repo <owner/name> [--client-i
 
 It is safe to run again. It keeps `wrangler.local.toml` and your edits to it, creates only what the file does not name yet, asks only for secrets that are not set, and needs no options once the file holds your id and repo. If it reports that an `OAUTH_KV` namespace already exists on your account, pass its id with `--kv-id` only if it really is this server's: another project's namespace would mix two sets of sign-ins.
 
-The script has been tested with a fake `wrangler`, not against a real Cloudflare account.
+**To update later**, run `git pull`, `npm ci` and `scripts/setup.sh` again (with `--no-runs` if you left the run database out). That also adds what newer code needs to `wrangler.local.toml`, such as the memory object that `memory_brief` depends on, the run database and the nightly schedule (`[triggers]`). If you set the server up by hand, copy new blocks from `wrangler.toml` yourself: for the memory object these are `[[durable_objects.bindings]]` and `[[migrations]]`, for the nightly schedule `[triggers]`. A deploy of a file without them works, but offers no `memory_brief`. It prints a warning if the file has the `[build]` block, which files made before 26 December 2026 lack. Once they are deployed, going back to code from before them takes [an extra step](deploy.md#the-deploy-that-creates-the-memory-object). If deploys run on every merge, there is nothing to do here: see [deploy.md](deploy.md).
+
+The script has only been run against a fake `wrangler`, not a real Cloudflare account.
 
 For a second, separate memory (a new job, say), see [second-instance.md](second-instance.md).
 
@@ -90,7 +92,7 @@ cp wrangler.toml wrangler.local.toml
 | `[[d1_databases]]` | `binding = "RUNS_DB"`, `database_name = "mcp-commonplace-runs"` and the `database_id` from step 5 (add the block if the template has none) |
 | `ALLOWED_GITHUB_IDS` | your numeric id from step 3 |
 | `MEMORY_REPO` | `owner/name` of the private memory repo |
-| `MEMORY_BRANCH` | `main` unless you use another branch |
+| `MEMORY_BRANCH` | `main` unless you use another branch. If the branch does not exist, every tool says so; only a repository without any commit counts as an empty memory |
 | `MCP_RESOURCE` | leave the placeholder for now; you set it in step 7 |
 | `ALLOWED_REDIRECT_HOSTS` | keep `claude.ai,localhost,127.0.0.1` unless another app needs one more; see [clients.md](clients.md#redirect-hosts) |
 | `COMMIT_AUTHOR_NAME`, `COMMIT_AUTHOR_EMAIL` | optional, set both or neither |

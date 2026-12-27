@@ -82,6 +82,9 @@ export function describeError(err: unknown): string {
   return `${err.name}: ${first.slice(0, 200)}`;
 }
 
+/** Said by memory_append and memory_save_session about a new line and an older one like it, so that both give one advice. */
+export const BOTH_TRUE = "If both are true, do nothing.";
+
 /**
  * Tells the optional vector index about a committed change (content and version null for a delete).
  * The index is a rebuildable cache, so a failure is logged without file content and never fails the write.

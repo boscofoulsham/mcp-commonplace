@@ -39,12 +39,22 @@ export class DenseRetriever implements Retriever {
    * best hit). Embedder and index errors propagate: searchMemory turns them into a lexical fallback.
    */
   async retrieve(query: string, corpus: RetrievalDoc[], k: number): Promise<{ doc: RetrievalDoc; score: number }[]> {
-    if (k <= 0 || corpus.length === 0 || query.trim().length === 0) return [];
-    const vectors = await this.embedder.embed([query], "query");
-    const vector = vectors[0];
-    if (vectors.length !== 1 || !vector || vector.length !== this.embedder.dimensions) {
-      throw new Error(`The embedder returned ${vectors.length} vector(s) of length ${vector?.length ?? 0}; expected one of ${this.embedder.dimensions}.`);
+    if (query.trim().length === 0) return [];
+    return (await this.retrieveAll([query], corpus, k))[0] ?? [];
+  }
+
+  /** retrieve for several phrasings: one embedding call for all of them, then one index query each, in parallel. */
+  async retrieveAll(queries: string[], corpus: RetrievalDoc[], k: number): Promise<{ doc: RetrievalDoc; score: number }[][]> {
+    if (k <= 0 || corpus.length === 0) return queries.map(() => []);
+    const vectors = await this.embedder.embed(queries, "query");
+    const bad = vectors.find((v) => v.length !== this.embedder.dimensions);
+    if (vectors.length !== queries.length || bad) {
+      throw new Error(`The embedder returned ${vectors.length} vector(s) of length ${(bad ?? vectors[0])?.length ?? 0}; expected ${queries.length} of ${this.embedder.dimensions}.`);
     }
+    return Promise.all(vectors.map((v) => this.nearest(v, corpus, k)));
+  }
+
+  private async nearest(vector: Float32Array, corpus: RetrievalDoc[], k: number): Promise<{ doc: RetrievalDoc; score: number }[]> {
     const topK = Math.max(k, Math.min(k * DENSE_OVERFETCH, DENSE_FETCH_CAP));
     const hits = await this.index.query(vector, topK, this.pathPrefix ? { pathPrefix: this.pathPrefix } : undefined);
     const byId = docMap(corpus);

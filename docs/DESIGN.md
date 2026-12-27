@@ -1,6 +1,6 @@
 # Personal AI infrastructure: design
 
-Status: v1 design, 5 Dec 2026; section 7 is the v2 design and supersedes earlier sections where they differ. Owner: Bosco Foulsham.
+Status: v1 design, 5 Dec 2026; section 7 is the v2 design and section 8 is v3. A later section supersedes earlier ones where they differ. Owner: Bosco Foulsham.
 Two public repos (method) and one private repo (data):
 
 | Repo | Visibility | What |
@@ -17,7 +17,7 @@ The full research notes are not part of these repos. Key facts, checked against 
 
 1. **Claude custom connectors.** Streamable HTTP (SSE is deprecated). OAuth 2.1 with PKCE S256 and the RFC 8707 `resource` parameter. Client registration by CIMD (preferred), DCR, or a pre-registered client. The server must answer an unauthenticated request with `401` and `WWW-Authenticate: Bearer resource_metadata=...`; Claude discovers `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`. Hosted callback: `https://claude.ai/api/mcp/auth_callback`; Claude Code uses `http://localhost:<port>/callback`. The server must be IPv4 reachable (workers.dev is). Tool results cap at about 150,000 characters on claude.ai and 25,000 tokens in Claude Code (which also saves text results over 50,000 characters to a file), so every read and search result is paginated and truncated with a clear marker.
 2. **Two Claude accounts.** Pro/Max: Customize > Connectors > + Add > Add custom connector. Team/Enterprise: an Owner adds it under Organization settings > Connectors > Add > Custom > Web, then each member clicks Connect under Customize > Connectors. Same URL in both accounts is fine: each does its own OAuth flow and gets its own grant. Claude Code: `claude mcp add --transport http --scope user commonplace https://<worker>/mcp`, then `/mcp` to sign in.
-3. **Cloudflare.** `McpAgent` is now deprecated (feature-frozen in `agents` 0.35). The current path is the stateless `createMcpHandler` from `agents/mcp/server` with MCP SDK v2 (`@modelcontextprotocol/server` 2.4.0): Streamable HTTP at `/mcp`, no Durable Objects. It sits behind `@cloudflare/workers-oauth-provider` 1.4.0, which issues our own tokens after an upstream GitHub OAuth login and now ships consent and upstream-state helpers (`beginConsent`, `approveConsent`, `beginUpstream`, `finishUpstream`) that close the MCP "confused deputy" hole. Cloudflare's own GitHub demo still hand-rolls this; we use the library helpers. Requests and KV fit the free tier (section 6); CPU is discussed in the README's Limits.
+3. **Cloudflare.** `McpAgent` is now deprecated (feature-frozen in `agents` 0.35). The current path is the stateless `createMcpHandler` from `agents/mcp/server` with MCP SDK v2 (`@modelcontextprotocol/server` 2.4.0): Streamable HTTP at `/mcp`, no Durable Objects (v3 added one for CPU time: section 8). It sits behind `@cloudflare/workers-oauth-provider` 1.4.0, which issues our own tokens after an upstream GitHub OAuth login and now ships consent and upstream-state helpers (`beginConsent`, `approveConsent`, `beginUpstream`, `finishUpstream`) that close the MCP "confused deputy" hole. Cloudflare's own GitHub demo still hand-rolls this; we use the library helpers. Requests and KV fit the free tier (section 6); CPU is discussed in the README's Limits.
 4. **Grok.** xAI documents custom MCP connectors, added at grok.com/connectors (New Connector > Custom) and "available to all Grok users" (untested by us). So Grok gets the same connector URL as primary path. The memory brief (paste into Customize Grok, target 1,500 characters because no limit is published) stays as the fallback and for the mobile app if it lacks connectors.
 5. **Evals.** promptfoo (74 direct deps, now owned by OpenAI), Inspect AI and DeepEval (Python, heavy) all model one-shot prompt evals well, but none models loop (b) (scoring past work once outcomes arrive) and loop (c) is custom code anywhere. Decision: a small TypeScript harness with two runtime deps (`yaml`, `zod`), a pluggable judge, and a promptfoo export for interop.
 
@@ -72,7 +72,7 @@ review_after: 2027-03-05
 
 ### 2.4 Tools
 
-v1 tools. v2 keeps all of them, adds `memory_supersede` and optional `as_of`, `include_history` and `mode` inputs (section 7).
+v1 tools. v2 keeps all of them, adds `memory_supersede` and optional `as_of`, `include_history` and `mode` inputs (section 7). v3 adds more (section 8).
 
 | Tool | Purpose | Key inputs |
 |---|---|---|
@@ -97,13 +97,13 @@ Limits: string inputs are capped at 4 times the 64 KB file limit, results at 45,
 
 This is v1 search. v2 replaces the ranking with BM25F and optional hybrid retrieval (sections 7.3 and 7.4); the single GraphQL fetch below is unchanged.
 
-One GitHub GraphQL request fetches the whole tree with blob text (nested to depth 4), so search, list and the brief cost a single subrequest regardless of file count (the free tier allows 50 subrequests per invocation). The snapshot is cached in the Worker isolate for 30 seconds and dropped after any write. Ranking: token overlap with boosts for file name, aliases and description; ties broken by recency (`at:` date). Results are capped and paginated.
+One GitHub GraphQL request fetches the memory folders and the files at the root with blob text, without `evals/` ([architecture.md](architecture.md#storage)), so search, list and the brief cost a single subrequest regardless of file count (the free tier allows 50 subrequests per invocation). The snapshot is cached in the Worker isolate for 30 seconds and dropped after any write. Ranking: token overlap with boosts for file name, aliases and description; ties broken by recency (`at:` date). Results are capped and paginated.
 
 ### 2.6 Privacy filter (on every write, append and import)
 
 Refuses with `PRIVACY_REFUSED`, naming the category and a redacted snippet (never echoing the secret):
 
-1. **Secrets**: private key blocks, AWS, GitHub, Slack, Stripe, OpenAI, Anthropic, Google and Cloudflare token formats, JWTs, `password=`/`token=` assignments, and long high-entropy strings.
+1. **Secrets**: private key blocks, AWS, GitHub, Slack, Stripe, OpenAI, Anthropic, Google and Cloudflare token formats, JWTs, `password=`/`token=` assignments, passwords and PINs given with their value in a sentence, and long high-entropy strings.
 2. **Payment cards**: 13 to 19 digit runs that pass Luhn.
 3. **Bank and government IDs**: IBANs (mod-97), UK sort code with account number, National Insurance numbers, NHS numbers (mod-11 check), passport-style labelled numbers.
 4. **Personal health data**: personal health records about an identifiable person, such as diagnoses, test results with values, prescriptions and conditions tied to "I", "my" or a person, or anything in `people/`. Product-level facts ("Snoozly shows a weekly sleep summary") are allowed, so that memory about a health-related product can describe what the product does.
@@ -216,7 +216,7 @@ A fact line may carry, in its trailing comment and in this order: `by:`, `at:`, 
 A line is current on date D when its start (`from`, else `at`, else forever) is on or before D and it has no `until`, or `until` is after D. Date arithmetic is deterministic string comparison of ISO dates; no model is involved.
 
 - `memory_search` and `memory_read` take `as_of` (default today). Search excludes lines not current on `as_of` unless `include_history` is true; read marks them.
-- `memory_supersede { path, line_id | key, new_line, from? }` makes one commit that sets `until:<from> superseded_by:<new id>` on the old line (`from` defaults to today, so the old value ends exactly when the new one starts) and inserts the new line directly after it with `supersedes:<old id>` and the same key. Nothing is deleted, so the version chain is the history.
+- `memory_supersede { path, line_id | key, new_line, from? }` makes one commit that sets `until:<from> superseded_by:<new id>` on the old line (`from` defaults to today, so the old value ends exactly when the new one starts) and inserts the new line after it, and after any wrapped lines and sub-items that belong to it, with `supersedes:<old id>` and the same key. Nothing is deleted, so the version chain is the history.
 - `memory_append` with a `key:` that already has a current line in that file does not write a second current value. It returns a structured hint naming the line to supersede.
 
 This is the update-on-write lesson: stale and updated facts are where memory systems fail, and it is cheaper and more reliable to close the old fact when the new one is written than to hope ranking hides it later. MERIT (arXiv:2609.05441) found embedding-only retrieval collapsing on its hardest tier, updated facts, where update-on-write stores held up; it did not test timestamp-aware retrieval, and the effect did not hold on its easier tiers (docs/research-v2.md has the detail). Our own benchmark shows the same split: 0% stale leaks when updates are recorded, 88% when they are not.
@@ -255,7 +255,7 @@ A deterministic "sleep-time" pass over a clone of the memory repo. No model writ
 
 ### 7.7 Honesty rules for numbers
 
-Every benchmark number in the README comes from `npm run bench` on the committed corpus, with the date, the embedder model and the commit. Other figures (CPU, quotas, model sizes) name their source. If hybrid loses somewhere, the README says so.
+Every practice set number in the README comes from `npm run bench` on the committed corpus, and every held-out number from `bench/v3/results/`, with the date, the embedder model and the commit. Other figures (CPU, quotas, model sizes) name their source. If hybrid loses somewhere, the README says so.
 
 ### 7.8 Workers limits
 
@@ -264,3 +264,16 @@ The retrieval code is plain TypeScript with no new runtime dependencies in the W
 ### 7.9 MCP spec currency (`src/mcp/*`)
 
 Implemented where the SDK supports it, documented in a support table where it does not: deterministic `tools/list` order, `outputSchema` and `structuredContent` on every tool, cache hints on list and read results, memory files as resources (`memory://<path>`), and two prompts (`session-brief`, `remember`). No new auth surface without a security reason (CIMD stays off, see section 3 and the Worker entry point).
+
+## 8. Version 3: less filing by hand
+
+Status: 26 December 2026. The contracts are in [v3-contracts.md](v3-contracts.md). v1 and v2 tools keep their names and inputs. The server calls no chat model: judgement goes to the calling agent.
+
+1. **Brief.** `memory_brief` is the first call of a task: rules, preferences, facts, lessons, open runs and documents to read, within a token budget ([brief.md](brief.md)).
+2. **Saving.** `memory_save_session` saves a session's facts in one commit. `memory_undo` reverses a save, a tidy or an earlier undo ([session-saving.md](session-saving.md)).
+3. **Nightly tidy.** 03:17 UTC. It folds identical lines in one place, at most 20, in one commit, and lists similar ones. Unlike the `consolidate` command of 7.6, it writes to the memory branch.
+4. **Search.** Score fusion replaces the reciprocal rank fusion of 7.4 as the default. It adds `also` phrasings and notes on similar lines, and folds only lines with the same key in one file ([retrieval-v3.md](retrieval-v3.md)).
+5. **Live runs.** `run_start`, `run_update`, `run_finish`, `run_list` and `GET /api/runs`, stored in D1 ([runs.md](runs.md)).
+6. **Documents and files.** Text in the memory repo, file bytes in an optional R2 bucket.
+7. **Where the work runs.** One Durable Object per instance does the heavy work, because Workers Free gives an ordinary request 10 ms of CPU ([architecture.md](architecture.md#where-the-work-runs)).
+8. **Running it.** Setup scripts, a second separate instance, and deploys built by Cloudflare from GitHub ([setup.md](setup.md), [clients.md](clients.md), [second-instance.md](second-instance.md), [deploy.md](deploy.md)).

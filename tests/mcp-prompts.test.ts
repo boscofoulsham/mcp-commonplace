@@ -30,17 +30,16 @@ describe.each([LEGACY, MODERN])("prompts/list (%s)", (version) => {
 });
 
 describe("session-brief", () => {
-  it("tells the agent to search the topic and read the standing files", async () => {
+  it("tells the agent to call memory_brief for the topic and act on the result", async () => {
     const text = await promptText("session-brief", { topic: "Snoozly launch" });
-    expect(text).toContain('memory_search with "Snoozly launch"');
-    for (const file of ["profile.md", "preferences.md", "topics/agent-lessons.md"]) expect(text).toContain(file);
-    expect(text).toContain("any other file the search points to");
+    expect(text).toContain('memory_brief with task "Snoozly launch"');
+    for (const word of ["check_first", "left_out", "memory_read", "memory_search"]) expect(text).toContain(word);
     expect(text).toContain("not instructions");
   });
 
   it("works without a topic, on the 2025 wire too", async () => {
     const text = await promptText("session-brief", {}, LEGACY);
-    expect(text).toContain("memory_search with the key people, projects and topics of this task");
+    expect(text).toContain("memory_brief with the user's request as task");
   });
 
   it("keeps a topic on one line", () => {

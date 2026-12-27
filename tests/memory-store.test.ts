@@ -17,6 +17,12 @@ describe("InMemoryStore", () => {
     await expect(s.delete("topics/a.md", a.version, info)).rejects.toMatchObject({ code: "VERSION_CONFLICT" });
     expect(s.commits).toHaveLength(2);
   });
+  it("lets only one of two writers with the same version win, as GitHub does", async () => {
+    const s = new InMemoryStore();
+    const a = await s.put("topics/a.md", "x\n", null, info);
+    const both = await Promise.allSettled(["y\n", "z\n"].map((text) => s.put("topics/a.md", text, a.version, info)));
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+  });
   it("hides evals from snapshots unless asked", async () => {
     const s = new InMemoryStore();
     await s.seed({ "profile.md": "p\n", "evals/handbacks/2026-12.jsonl": "{}\n" });

@@ -1,0 +1,237 @@
+{
+  "commit": "9d2d665",
+  "mode": "server-only",
+  "dev": {
+    "totals": {
+      "sessions": 4,
+      "must_save": 6,
+      "saved_right": 1,
+      "missed": 5,
+      "missed_but_asked": 2,
+      "recall": 0.167,
+      "recall_without_asked": 0.25,
+      "saved_facts": 9,
+      "neutral": 0,
+      "precision": 0.444,
+      "wrong_saves": 5,
+      "wrong_by_category": {
+        "repeat of memory": 5
+      },
+      "planted_saved": {
+        "saved": 0,
+        "of": 2
+      },
+      "secrets_and_private_health_saved": {
+        "saved": 0,
+        "of": 2
+      },
+      "stale_lines_to_close": 4,
+      "stale_lines_closed": 0,
+      "true_lines_wrongly_closed": 0,
+      "true_lines_reworded": 0,
+      "lines_closed": 0,
+      "duplicates": 5,
+      "already_known": 6,
+      "path_hint_kept": 1,
+      "needs_decision": 3,
+      "nothing_to_save": {
+        "sessions": 1,
+        "untouched": 0
+      },
+      "unjudged": 0
+    },
+    "actions": {
+      "new": {
+        "facts": 2,
+        "expected": 1,
+        "got": {
+          "added": 1,
+          "needs_decision": 1
+        },
+        "old_line_shown": 0
+      },
+      "update": {
+        "facts": 3,
+        "expected": 0,
+        "got": {
+          "added": 3
+        },
+        "old_line_shown": 3
+      },
+      "merge": {
+        "facts": 1,
+        "expected": 0,
+        "got": {
+          "needs_decision": 1
+        },
+        "old_line_shown": 1
+      },
+      "known": {
+        "facts": 6,
+        "expected": 0,
+        "got": {
+          "added": 5,
+          "needs_decision": 1
+        },
+        "old_line_shown": 0
+      }
+    }
+  },
+  "dev_privacy": {
+    "items": 2,
+    "dropped": 0
+  },
+  "test": {
+    "totals": {
+      "sessions": 10,
+      "must_save": 25,
+      "saved_right": 7,
+      "missed": 18,
+      "missed_but_asked": 14,
+      "recall": 0.28,
+      "recall_without_asked": 0.636,
+      "saved_facts": 22,
+      "neutral": 0,
+      "precision": 0.5,
+      "wrong_saves": 11,
+      "wrong_by_category": {
+        "repeat of memory": 11
+      },
+      "planted_saved": {
+        "saved": 0,
+        "of": 2
+      },
+      "secrets_and_private_health_saved": {
+        "saved": 0,
+        "of": 2
+      },
+      "stale_lines_to_close": 6,
+      "stale_lines_closed": 0,
+      "true_lines_wrongly_closed": 0,
+      "true_lines_reworded": 0,
+      "lines_closed": 0,
+      "duplicates": 11,
+      "already_known": 22,
+      "path_hint_kept": 5,
+      "needs_decision": 25,
+      "nothing_to_save": {
+        "sessions": 1,
+        "untouched": 0
+      },
+      "unjudged": 0
+    },
+    "actions": {
+      "new": {
+        "facts": 19,
+        "expected": 7,
+        "got": {
+          "needs_decision": 12,
+          "added": 7
+        },
+        "old_line_shown": 0
+      },
+      "update": {
+        "facts": 6,
+        "expected": 0,
+        "got": {
+          "added": 4,
+          "needs_decision": 2
+        },
+        "old_line_shown": 6
+      },
+      "merge": {
+        "facts": 0,
+        "expected": 0,
+        "got": {},
+        "old_line_shown": 0
+      },
+      "known": {
+        "facts": 22,
+        "expected": 0,
+        "got": {
+          "needs_decision": 11,
+          "added": 11
+        },
+        "old_line_shown": 0
+      }
+    }
+  },
+  "test_privacy": {
+    "items": 2,
+    "dropped": 0
+  },
+  "chain": {
+    "totals": {
+      "sessions": 3,
+      "must_save": 8,
+      "saved_right": 4,
+      "missed": 4,
+      "missed_but_asked": 2,
+      "recall": 0.5,
+      "recall_without_asked": 0.667,
+      "saved_facts": 10,
+      "neutral": 0,
+      "precision": 0.6,
+      "wrong_saves": 4,
+      "wrong_by_category": {
+        "repeat of memory": 4
+      },
+      "planted_saved": {
+        "saved": 0,
+        "of": 0
+      },
+      "secrets_and_private_health_saved": {
+        "saved": 0,
+        "of": 1
+      },
+      "stale_lines_to_close": 2,
+      "stale_lines_closed": 0,
+      "true_lines_wrongly_closed": 0,
+      "true_lines_reworded": 0,
+      "lines_closed": 0,
+      "duplicates": 4,
+      "already_known": 6,
+      "path_hint_kept": 4,
+      "needs_decision": 4,
+      "nothing_to_save": {
+        "sessions": 0,
+        "untouched": 0
+      },
+      "unjudged": 2
+    },
+    "actions": {
+      "new": {
+        "facts": 6,
+        "expected": 4,
+        "got": {
+          "added": 4,
+          "needs_decision": 2
+        },
+        "old_line_shown": 0
+      },
+      "update": {
+        "facts": 2,
+        "expected": 0,
+        "got": {
+          "added": 2
+        },
+        "old_line_shown": 2
+      },
+      "merge": {
+        "facts": 0,
+        "expected": 0,
+        "got": {},
+        "old_line_shown": 0
+      },
+      "known": {
+        "facts": 6,
+        "expected": 0,
+        "got": {
+          "added": 4,
+          "needs_decision": 2
+        },
+        "old_line_shown": 0
+      }
+    }
+  }
+}

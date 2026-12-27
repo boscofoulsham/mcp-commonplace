@@ -33,6 +33,9 @@ export const RetrievalQuerySchema = z.strictObject({
   as_of: IsoDate.optional(),
 });
 
+/** Other phrasings of a retrieval query, by id. `blind` says whether their writer had seen the query's gold label. */
+export const AlsoSchema = z.strictObject({ id: z.string().min(1), also: z.array(z.string().min(1)).min(1).max(4), blind: z.boolean() });
+
 export const StaleQuerySchema = z.strictObject({
   id: z.string().min(1),
   query: z.string().min(1),
@@ -77,6 +80,8 @@ export interface RetrievalCase {
   gold: string[];
   asOf?: string;
   split: Split;
+  /** Other phrasings of the query, for the "+also" systems. */
+  also?: string[];
 }
 
 export interface StaleCase {
@@ -216,6 +221,7 @@ export interface RawBench {
   stale: { file: string; rows: z.infer<typeof StaleQuerySchema>[] }[];
   privacy: z.infer<typeof PrivacyCaseSchema>[];
   consolidate: { file: string; gold: z.infer<typeof ConsolidateGoldSchema> }[];
+  also?: z.infer<typeof AlsoSchema>[];
 }
 
 /** Reads and validates every query and gold file under `root` (the bench directory). */
@@ -231,6 +237,9 @@ export async function readRaw(root: string): Promise<RawBench> {
   }
   for (const name of await listFiles(queries, "privacy", ".jsonl")) {
     raw.privacy.push(...parseJsonl(name, await readFile(join(queries, name), "utf8"), PrivacyCaseSchema));
+  }
+  for (const name of await listFiles(queries, "also", ".jsonl")) {
+    (raw.also ??= []).push(...parseJsonl(name, await readFile(join(queries, name), "utf8"), AlsoSchema));
   }
   for (const name of await listFiles(gold, "consolidate-", ".json")) {
     let json: unknown;
@@ -249,6 +258,9 @@ export async function readRaw(root: string): Promise<RawBench> {
 
 /** Resolves every label against the corpus docs and assigns the deterministic split. */
 export function resolveBench(raw: RawBench, snapshot: Snapshot, docs: RetrievalDoc[]): BenchData {
+  const phrasings = raw.also ?? [];
+  assertUniqueIds("also.jsonl", phrasings.map((a) => a.id));
+  const also = new Map(phrasings.map((a) => [a.id, a.also]));
   const retrieval: RetrievalCase[] = [];
   for (const { file, rows } of raw.retrieval) {
     assertUniqueIds(file, rows.map((r) => r.id));
@@ -258,6 +270,7 @@ export function resolveBench(raw: RawBench, snapshot: Snapshot, docs: RetrievalD
         type: r.type,
         query: r.query,
         gold: resolveAll(r.gold, docs, `query ${r.id}`),
+        ...(also.has(r.id) ? { also: also.get(r.id)! } : {}),
         ...(r.as_of ? { asOf: r.as_of } : {}),
         split: splitOf(r.id),
       });

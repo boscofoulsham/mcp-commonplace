@@ -134,3 +134,29 @@ export function setNote(text: string, key: string, value: string): string {
   const re = new RegExp(`^# commonplace: ${key} = "[^"]*"$`, "m");
   return re.test(text) ? text.replace(re, () => line) : `${line}\n${text}`;
 }
+
+/**
+ * Copies the Durable Object binding and migration of the template into a config that has none, as older ones do.
+ * The two go together, and a config that already has either is left alone.
+ */
+export function withObjects(text: string, template: string): string {
+  const tables = ["durable_objects.bindings", "migrations"];
+  const has = (t: string): boolean => blocks(t).some((b) => tables.includes(b.table) || b.table === "durable_objects");
+  if (has(text) || !has(template)) return text;
+  const lines = template.split("\n");
+  const wanted = blocks(template)
+    .filter((b) => tables.includes(b.table))
+    .map((b) => lines.slice(b.start, b.end).filter((l) => l.trim() !== "" && !l.trimStart().startsWith("#")).join("\n"));
+  return `${text.replace(/\n*$/, "")}\n\n${wanted.join("\n\n")}\n`;
+}
+
+/**
+ * Copies the template's nightly schedule into a config without a [triggers] table, as older ones are. A config that has
+ * one is left alone, also when its list of crons is empty: that is how the owner turns the schedule off.
+ */
+export function withTriggers(text: string, template: string): string {
+  const block = find(template, "triggers");
+  if (find(text, "triggers") || /^\s*triggers\s*[.=]/m.test(text) || !block) return text;
+  const crons = template.split("\n").slice(block.start, block.end).find((l) => /^\s*crons\s*=/.test(l));
+  return crons ? `${text.replace(/\n*$/, "")}\n\n[triggers]\n${crons}\n` : text;
+}
