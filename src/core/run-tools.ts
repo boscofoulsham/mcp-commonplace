@@ -155,6 +155,15 @@ const runStart = defineTool({
   },
 });
 
+/** An event's fields sent beside "event" would be dropped in silence, and the check or handback would look recorded. */
+function refuseMisplacedEvent(input: Record<string, unknown>): void {
+  const misplaced = ["kind", "text", "data"].filter((key) => key in input);
+  if (misplaced.length === 0) return;
+  throw new MemoryError("INVALID_FORMAT", `Nothing was recorded: ${misplaced.join(", ")} belong${misplaced.length === 1 ? "s" : ""} inside event.`, {
+    hint: 'Send event: { "kind": "check", "text": "...", "data": { ... } }.',
+  });
+}
+
 const runUpdate = defineTool({
   name: "run_update",
   title: "Update a run",
@@ -164,7 +173,7 @@ const runUpdate = defineTool({
     "needs means needs_you; any other status clears needs. A finished run accepts events but no new status, except status running, which reopens it. " +
     "Returns the run and the event (null if none was sent).",
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-  // Loose, so that an event's fields sent beside "event" can be refused below. Dropped in silence, a check looks recorded.
+  // Loose, so that refuseMisplacedEvent can see an event's fields sent beside "event".
   schema: z.looseObject({
     id: fields.id.describe("The run's id, from run_start or run_list"),
     status: fields.status.optional().describe("New status"),
@@ -176,12 +185,7 @@ const runUpdate = defineTool({
     event: fields.event.optional().describe("One event to add: kind, text, data"),
   }),
   run: async (runs, owner, ctx, { id, ...input }) => {
-    const misplaced = ["kind", "text", "data"].filter((key) => key in input);
-    if (misplaced.length > 0) {
-      throw new MemoryError("INVALID_FORMAT", `Nothing was recorded: ${misplaced.join(", ")} belong${misplaced.length === 1 ? "s" : ""} inside event.`, {
-        hint: 'Send event: { "kind": "check", "text": "...", "data": { ... } }.',
-      });
-    }
+    refuseMisplacedEvent(input);
     const what: RunChange = {};
     if (input.status !== undefined) what.status = input.status;
     if (input.needs !== undefined) what.needs = input.needs === null ? null : normaliseNeeds(input.needs);
@@ -207,13 +211,15 @@ const runFinish = defineTool({
   description:
     "Mark a run done or failed with a short result of what happened. Safe to repeat with the same status and result. Optionally add a last event, usually kind handback or error.",
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-  schema: z.object({
+  // Loose for the same reason as run_update.
+  schema: z.looseObject({
     id: fields.id.describe("The run's id"),
     status: z.enum(["done", "failed"]).describe("How it ended"),
     result: fields.result.describe("Short account of what happened"),
     event: fields.event.optional().describe("A last event, usually handback or error"),
   }),
   run: async (runs, owner, ctx, input) => {
+    refuseMisplacedEvent(input);
     checkPrivacy("result", input.result);
     const what: RunChange = { finish: { status: input.status, result: input.result } };
     if (input.event !== undefined) what.event = normaliseEvent(input.event);

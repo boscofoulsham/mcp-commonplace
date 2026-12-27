@@ -39,6 +39,8 @@ or `{ notice, run, events, events_truncated }`).
   is not stored twice. A different status or result is refused (`INVALID_FORMAT`). If a run was marked
   done or failed by `run_update`, `run_finish` with that status adds the result.
 - `parent_id` must be one of your own runs.
+- `kind`, `text` and `data` go inside `event`. Sent beside it, `run_update` and `run_finish` refuse the
+  whole call, so a check or handback is never dropped while the answer says ok.
 - A `check` event needs `data.claim` and `data.verdict` (`verified`, `refuted`, `unproven`, `skipped`);
   `evidence` and `checker` are `null` when not given. Other keys are kept.
 - Events are ordered by time; events with the same time stay in the order they were written. Writes from

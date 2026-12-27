@@ -1,5 +1,6 @@
 // Contract A (docs/v3-contracts.md): live run state. Every behaviour runs against both stores, the
 // in-memory one and D1's SQL on node:sqlite, so they cannot drift. Fictional data only (Snoozly Ltd).
+import { oneLine } from "../src/core/brief/lines.ts";
 import { describe, expect, it } from "vitest";
 import { RUN_TOOLS } from "../src/core/run-tools.ts";
 import { LIMITS_RUNS, type Run, type RunEvent } from "../src/core/runs/types.ts";
@@ -346,6 +347,11 @@ describe("validation", () => {
     await expect(call(c, "run_update", loose)).rejects.toMatchObject({ code: "INVALID_FORMAT", message: expect.stringContaining("inside event") });
     expect((await withEvents(c, id)).run.status).toBe("running");
     expect((await update(c, { id, status: "checking", model: "extra" })).run).toMatchObject({ status: "checking" });
+    const end = { id, status: "done", result: "r" };
+    await expect(call(c, "run_finish", { ...end, kind: "handback", text: "lost?" })).rejects.toMatchObject({ code: "INVALID_FORMAT", message: expect.stringContaining("inside event") });
+    expect((await withEvents(c, id)).run.status).toBe("checking");
+    const done = await call(c, "run_finish", { ...end, event: { kind: "handback", text: "kept" } });
+    expect(done.data!.event).toMatchObject({ kind: "handback", text: "kept" });
   });
 
   it("limits event text, data size and data depth", async () => {
@@ -511,5 +517,12 @@ describe("D1 store", () => {
     expect(plan("owner = 1")).not.toContain("TEMP B-TREE");
     expect(plan("owner = 1 AND repo = 'x'")).toContain("USING INDEX runs_by_repo");
     expect(plan("owner = 1 AND parent_id = 'x'")).toContain("USING INDEX runs_by_parent");
+  });
+});
+
+describe("oneLine", () => {
+  it("never cuts an emoji in half", () => {
+    const cut = oneLine(`${"a".repeat(156)}\u{1F389} and more`, 160);
+    expect(cut).toBe(`${"a".repeat(156)}...`);
   });
 });
