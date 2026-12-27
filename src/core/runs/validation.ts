@@ -11,7 +11,7 @@ import { EVENT_KINDS, LIMITS_RUNS as L, RUN_STATUSES, VERDICTS, type Needs, type
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const LINE_BREAK = /[\r\n\u2028\u2029]/;
 
-const plain = (s: string) => !CONTROL.test(s) && !new RegExp(LONE_SURROGATE.source).test(s);
+const plain = (s: string) => !CONTROL.test(s) && !LONE_SURROGATE.test(s);
 
 const text = (max: number) =>
   z

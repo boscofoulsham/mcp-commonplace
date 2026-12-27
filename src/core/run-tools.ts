@@ -164,7 +164,8 @@ const runUpdate = defineTool({
     "needs means needs_you; any other status clears needs. A finished run accepts events but no new status, except status running, which reopens it. " +
     "Returns the run and the event (null if none was sent).",
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-  schema: z.object({
+  // Loose, so that an event's fields sent beside "event" can be refused below. Dropped in silence, a check looks recorded.
+  schema: z.looseObject({
     id: fields.id.describe("The run's id, from run_start or run_list"),
     status: fields.status.optional().describe("New status"),
     needs: fields.needs.nullable().optional().describe("Question for the user (means needs_you); null removes it"),
@@ -175,6 +176,12 @@ const runUpdate = defineTool({
     event: fields.event.optional().describe("One event to add: kind, text, data"),
   }),
   run: async (runs, owner, ctx, { id, ...input }) => {
+    const misplaced = ["kind", "text", "data"].filter((key) => key in input);
+    if (misplaced.length > 0) {
+      throw new MemoryError("INVALID_FORMAT", `Nothing was recorded: ${misplaced.join(", ")} belong${misplaced.length === 1 ? "s" : ""} inside event.`, {
+        hint: 'Send event: { "kind": "check", "text": "...", "data": { ... } }.',
+      });
+    }
     const what: RunChange = {};
     if (input.status !== undefined) what.status = input.status;
     if (input.needs !== undefined) what.needs = input.needs === null ? null : normaliseNeeds(input.needs);

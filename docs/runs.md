@@ -67,6 +67,9 @@ or `{ notice, run, events, events_truncated }`).
 | events per run | 2,000 stored (`TOO_LARGE` after that); the newest 500 are returned |
 | `limit` | 200 (default 50) |
 
+Emoji are fine. Emoji joined from several (a family, a profession) are refused as `PRIVACY_REFUSED`, as in memory
+lines: they hold an invisible character, and the filter refuses those because they can hide instructions.
+
 A tool result also stays under 45,000 characters: a long list or event history is cut and marked
 `truncated` or `events_truncated`.
 

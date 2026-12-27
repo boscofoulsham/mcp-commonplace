@@ -374,7 +374,7 @@ describe("self-heal", () => {
     p.kv.store.set(`${FAILED_PREFIX}areas/a-bad.md`, { value: "{}", metadata: { count: "lots" } });
     await reconcile({ store, ...p.bindings }, NOW);
     expect(p.kv.store.get(`${FAILED_PREFIX}areas/a-bad.md`)?.metadata).toMatchObject({ count: 1 });
-    expect(p.kv.ttls.get(`${FAILED_PREFIX}areas/a-bad.md`)).toBe(7 * 24 * 60 * 60);
+    expect(p.kv.ttls.get(`${FAILED_PREFIX}areas/a-bad.md`)).toBe(30 * 24 * 60 * 60);
   });
 });
 
