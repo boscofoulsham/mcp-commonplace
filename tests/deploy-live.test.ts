@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { experimental_readRawConfig } from "wrangler";
-import { CONFIG_FILE, main, safeErrors, type Binding, type Deps } from "../scripts/deploy-live.ts";
+import { CONFIG_FILE, lostBindings, main, safeErrors, type Binding, type Deps } from "../scripts/deploy-live.ts";
 import { refusal, warning, type GuardInput } from "../scripts/guard-deploy.ts";
 
 type Json = Record<string, unknown>;
@@ -72,6 +72,7 @@ function applied(config: Json, live: Binding[]): Binding[] {
     ...rows(config.vectorize).map((b) => ({ name: String(b.binding), type: "vectorize", index_name: b.index_name })),
     ...rows(config.r2_buckets).map(({ binding, ...b }) => ({ name: String(binding), type: "r2_bucket", ...b })),
     ...rows((config.durable_objects as Json | undefined)?.bindings).map(({ name, ...b }) => ({ name: String(name), type: "durable_object_namespace", namespace_id: "n", ...b })),
+    ...rows(config.ratelimits).map(({ name, ...b }) => ({ name: String(name), type: "ratelimit", ...b })),
     ...(config.ai ? [{ name: String((config.ai as Json).binding), type: "ai" }] : []),
     ...live.filter((b) => b.type === "secret_text"),
   ];
@@ -209,6 +210,14 @@ function setup(change: Partial<World> = {}, wrangler: Partial<World["wrangler"]>
   };
 }
 
+describe("lostBindings", () => {
+  it("counts a rate limiter with another limit as lost", () => {
+    const limiter = (limit: number): Binding => ({ name: "AUTH_RATE_LIMITER", type: "ratelimit", namespace_id: "1001", simple: { limit, period: 60 } });
+    expect(lostBindings([limiter(20)], [{ ...limiter(20), simple: { period: 60, limit: 20 } }], "mcp-commonplace")).toEqual([]);
+    expect(lostBindings([limiter(20)], [limiter(5)], "mcp-commonplace")).toEqual(["AUTH_RATE_LIMITER"]);
+  });
+});
+
 describe("deploy:live", () => {
   it("keeps every live setting and takes the code settings from wrangler.toml", async () => {
     const t = setup({
@@ -222,8 +231,10 @@ describe("deploy:live", () => {
         { name: "AI", type: "ai" },
         { name: "FILES", type: "r2_bucket", bucket_name: "pillow-files", jurisdiction: "eu" },
         { name: "ROOM", type: "durable_object_namespace", class_name: "Room", script_name: "mcp-commonplace", namespace_id: "n" },
+        { name: "AUTH_RATE_LIMITER", type: "ratelimit", namespace_id: "1001", simple: { limit: 20, period: 60 } },
       ],
     });
+    t.w.toml.ratelimits = [{ name: "AUTH_RATE_LIMITER", namespace_id: "1001", simple: { limit: 5, period: 10 } }];
     t.w.toml.triggers = { crons: ["7 3 * * *"] };
     const { code, out } = await t.run();
     expect(out).toContain("Deployed and checked");
@@ -257,6 +268,7 @@ describe("deploy:live", () => {
       r2_buckets: [{ binding: "FILES", bucket_name: "pillow-files", jurisdiction: "eu" }],
       durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }, { name: "MEMORY_ENGINE", class_name: "MemoryEngine" }] },
       migrations: [{ tag: "v1", new_sqlite_classes: ["MemoryEngine"] }],
+      ratelimits: [{ name: "AUTH_RATE_LIMITER", namespace_id: "1001", simple: { limit: 20, period: 60 } }],
       ai: { binding: "AI" },
     });
   });
@@ -446,6 +458,7 @@ describe("deploy:live refuses, before running Wrangler,", () => {
     ["a secret held as a plain var", { bindings: [...without("GITHUB_CLIENT_SECRET"), variable("GITHUB_CLIENT_SECRET", "x")] }, /GITHUB_CLIENT_SECRET is a plain-text var/],
     ["no OAuth storage", { bindings: without("OAUTH_KV") }, /OAUTH_KV is not bound/],
     ["a binding type it cannot keep", { bindings: [...v1(), { name: "MAIL", type: "send_email" }] }, /MAIL has type send_email/],
+    ["a rate limiter without its limit", { bindings: [...v1(), { name: "MCP_RATE_LIMITER", type: "ratelimit", namespace_id: "1002" }] }, /MCP_RATE_LIMITER \(ratelimit\) came back without its limit/],
     ["a binding without its id", { bindings: [...v1(), { name: "RUNS_DB", type: "d1" }] }, /RUNS_DB \(d1\) came back without its database_id/],
     ["a placement it cannot keep", { settings: { placement: { mode: "targeted", target: [] } } }, /placement setting/],
     ["a newest upload without a live secret", { settings: { bindings: without("MEMORY_GITHUB_TOKEN") } }, /would lose: MEMORY_GITHUB_TOKEN[^]*versions secret put/],

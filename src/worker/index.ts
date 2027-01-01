@@ -21,6 +21,9 @@
 // - File storage (optional, R2): /files/upload/<token> and /files/download/<token> are served
 //   here, before the OAuth provider, because the agent that uses them has a signed URL, not an
 //   OAuth token (src/worker/files.ts). Tools get file deps bound to the caller's GitHub id.
+// - Optional rate limiting (rate-limit.ts): AUTH_RATE_LIMITER is checked before the provider, so a
+//   refused sign-in, token or registration request never reaches KV; MCP_RATE_LIMITER is checked per
+//   user after the allowlist and scope checks. Without the bindings neither check runs.
 import { insufficientScope, OAuthProvider, type OAuthResourceAuth } from "@cloudflare/workers-oauth-provider";
 import { isAllowed } from "./allowlist.ts";
 import { authHandler, readProps, SCOPE } from "./auth.ts";
@@ -30,6 +33,7 @@ import { isApiPath, runsApi } from "./runs-api.ts";
 import { engine, forward } from "./engine-client.ts";
 import { checkUpload, FILES_PREFIX, fileRouteDepsFromEnv, handleFileRequest } from "./files.ts";
 import { serveMcp, serveScheduled } from "./serve.ts";
+import { limitAuthRequest, mcpTooManyRequests, underLimit } from "./rate-limit.ts";
 
 // The Durable Object class must be exported here for its binding to work. Export nothing else but the handler: see
 // version.ts for what happened when a plain value was.
@@ -54,6 +58,11 @@ export const apiHandler = {
     const auth = (ctx as ExecutionContext & { auth?: OAuthResourceAuth }).auth;
     if (!auth) return jsonError(403, "forbidden", "This request was not authorised.");
     if (!auth.scope.includes(SCOPE)) return insufficientScope(auth, [SCOPE]);
+    // Per user, after the checks above, so the key is a verified id. No binding, no check.
+    if (!(await underLimit(env.MCP_RATE_LIMITER, props.githubId, "MCP_RATE_LIMITER"))) {
+      console.warn("rate limited: mcp");
+      return mcpTooManyRequests();
+    }
 
     // subscriptions/listen holds its answer open for as long as the client likes. That is free in the Worker, and would
     // keep the object in memory and off hibernation. The header must name the body's method, or the MCP library refuses the request.
@@ -100,6 +109,8 @@ function providerFor(resource: string): OAuthProvider<Env> {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const limited = await limitAuthRequest(request, env.AUTH_RATE_LIMITER);
+    if (limited) return limited;
     const result = loadConfig(env);
     if (!result.ok) {
       const url = new URL(request.url);

@@ -54,7 +54,7 @@ const CODE_KEYS = [
 ];
 /** wrangler.toml settings the live Worker decides, or that do not matter to a deploy. Anything else stops it. */
 const LIVE_KEYS = [
-  "vars", "kv_namespaces", "d1_databases", "vectorize", "ai", "r2_buckets", "durable_objects",
+  "vars", "kv_namespaces", "d1_databases", "vectorize", "ai", "r2_buckets", "durable_objects", "ratelimits",
   "name", "build", "dev", "$schema", "workers_dev", "preview_urls",
 ];
 
@@ -173,6 +173,7 @@ function identity(b: Binding, script: string): string {
     vectorize: [b.index_name],
     r2_bucket: [b.bucket_name, b.jurisdiction],
     durable_object_namespace: [b.class_name, own, b.environment],
+    ratelimit: [b.namespace_id, b.simple],
   };
   const sorted = (_key: string, v: unknown): unknown => (isObject(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v);
   return JSON.stringify([parts[b.type] ? b.type.replace(/^(plain_text|json)$/, "var") : b.type, ...(parts[b.type] ?? [])], sorted);
@@ -240,6 +241,7 @@ export function bindingConfig(bindings: readonly Binding[], script: string): Jso
   const vectorize: Json[] = [];
   const r2: Json[] = [];
   const durable: Json[] = [];
+  const ratelimits: Json[] = [];
   let ai: Json | undefined;
   for (const b of bindings) {
     const binding = b.name;
@@ -273,6 +275,10 @@ export function bindingConfig(bindings: readonly Binding[], script: string): Jso
           ...(b.environment ? { environment: b.environment } : {}),
         });
         break;
+      case "ratelimit":
+        if (!isObject(b.simple)) throw new Stop(`Live binding ${binding} (ratelimit) came back without its limit.`);
+        ratelimits.push({ name: binding, namespace_id: text(b, "namespace_id"), simple: { limit: b.simple.limit, period: b.simple.period } });
+        break;
       case "ai":
         if (ai) throw new Stop("The live Worker has two Workers AI bindings, which Wrangler cannot express.");
         ai = { binding };
@@ -291,6 +297,7 @@ export function bindingConfig(bindings: readonly Binding[], script: string): Jso
     ...(vectorize.length > 0 ? { vectorize } : {}),
     ...(r2.length > 0 ? { r2_buckets: r2 } : {}),
     ...(durable.length > 0 ? { durable_objects: { bindings: durable } } : {}),
+    ...(ratelimits.length > 0 ? { ratelimits } : {}),
     ...(ai ? { ai } : {}),
   };
 }

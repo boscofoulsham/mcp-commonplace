@@ -55,6 +55,12 @@ declare global {
        */
       FILES?: R2Bucket;
 
+      // Optional rate limiting (Workers Rate Limiting binding); each one left out means no limit there.
+      /** Per client IP on /authorize, /callback, /oauth/token and /oauth/register. */
+      AUTH_RATE_LIMITER?: RateLimit;
+      /** Per GitHub user on /mcp, checked after the token, allowlist and scope checks. */
+      MCP_RATE_LIMITER?: RateLimit;
+
       // secrets
       /** HMAC key (at least 32 characters) for signed upload and download URLs. Only needed with FILES. */
       FILE_URL_SECRET?: string;

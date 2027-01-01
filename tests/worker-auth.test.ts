@@ -462,6 +462,44 @@ describe("apiHandler (/mcp)", () => {
     expect(storesBuilt.at(-1)).toMatchObject({ owner: "alice", repo: "memory", branch: "main", token: STORAGE_TOKEN });
   });
 
+  describe("with MCP_RATE_LIMITER", () => {
+    function withLimiter(success: boolean) {
+      const limit = vi.fn(async (_options: RateLimitOptions): Promise<RateLimitOutcome> => ({ success }));
+      const env = makeEnv(fakeProvider()) as unknown as Record<string, unknown>;
+      env.MCP_RATE_LIMITER = { limit };
+      return { env: env as unknown as Env, limit };
+    }
+
+    it("keys by the verified GitHub id and serves under the limit", async () => {
+      const { env, limit } = withLimiter(true);
+      const res = await apiHandler.fetch(mcpCall(), env, execCtx({ githubId: "1001", login: "alice", client: "claude-work" }));
+      expect(res.status).toBe(200);
+      expect(limit).toHaveBeenCalledWith({ key: "1001" });
+    });
+
+    it("answers 429 with Retry-After over the limit, before any tool or store runs", async () => {
+      toolCalls.length = 0;
+      storesBuilt.length = 0;
+      const { env } = withLimiter(false);
+      const res = await apiHandler.fetch(mcpCall(), env, execCtx({ githubId: "1001", login: "alice", client: "claude-work" }));
+      expect(res.status).toBe(429);
+      expect(res.headers.get("Retry-After")).toBe("60");
+      const text = await res.text();
+      expect(JSON.parse(text)).toMatchObject({ error: "rate_limited" });
+      expect(text).not.toContain("alice");
+      expect(toolCalls).toHaveLength(0);
+      expect(storesBuilt).toHaveLength(0);
+    });
+
+    it("is not consulted for requests the allowlist refuses", async () => {
+      const { env, limit } = withLimiter(false);
+      (env as unknown as Record<string, unknown>).ALLOWED_GITHUB_IDS = "1002";
+      const res = await apiHandler.fetch(mcpCall(), env, execCtx({ githubId: "1001", login: "alice", client: "x" }));
+      expect(res.status).toBe(403);
+      expect(limit).not.toHaveBeenCalled();
+    });
+  });
+
   it("answers 500 JSON when the server is not configured", async () => {
     const res = await apiHandler.fetch(
       mcpCall(),
@@ -504,6 +542,64 @@ describe("default export (real OAuthProvider)", () => {
     const res = await worker.fetch(new Request(RESOURCE, { method: "POST" }), envFor(), ctx);
     expect(res.status).toBe(401);
     expect(res.headers.get("WWW-Authenticate")).toContain(`resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`);
+  });
+
+  describe("with AUTH_RATE_LIMITER", () => {
+    function withLimiter(success: boolean) {
+      const limit = vi.fn(async (_options: RateLimitOptions): Promise<RateLimitOutcome> => ({ success }));
+      const env = envFor() as unknown as Record<string, unknown>;
+      env.AUTH_RATE_LIMITER = { limit };
+      return { env: env as unknown as Env, limit };
+    }
+    const fromIp = (path: string, init: RequestInit = {}) =>
+      new Request(`${ORIGIN}${path}`, { ...init, headers: { "CF-Connecting-IP": "203.0.113.7" } });
+
+    it("covers every endpoint the metadata advertises", async () => {
+      const { AUTH_PATHS } = await import("../src/worker/rate-limit.ts");
+      const res = await worker.fetch(new Request(`${ORIGIN}/.well-known/oauth-authorization-server`), envFor(), ctx);
+      const meta = (await res.json()) as Record<string, string>;
+      for (const key of ["authorization_endpoint", "token_endpoint", "registration_endpoint"]) {
+        expect(AUTH_PATHS.has(new URL(meta[key]!).pathname), key).toBe(true);
+      }
+      expect(AUTH_PATHS.has("/callback")).toBe(true);
+    });
+
+    it("refuses registration over the limit with 429 before the provider touches KV", async () => {
+      const { env, limit } = withLimiter(false);
+      const res = await worker.fetch(
+        fromIp("/oauth/register", { method: "POST", body: JSON.stringify({ redirect_uris: [CLAUDE_CALLBACK] }) }),
+        env,
+        ctx,
+      );
+      expect(res.status).toBe(429);
+      expect(res.headers.get("Retry-After")).toBe("60");
+      expect(await res.json()).toMatchObject({ error: "too_many_requests" });
+      expect(limit).toHaveBeenCalledWith({ key: "203.0.113.7" });
+    });
+
+    it("refuses the consent page over the limit with an HTML 429", async () => {
+      const { env } = withLimiter(false);
+      const res = await worker.fetch(fromIp("/authorize?client_id=x"), env, ctx);
+      expect(res.status).toBe(429);
+      expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    });
+
+    it("leaves discovery, the landing page and /mcp alone", async () => {
+      const { env, limit } = withLimiter(false);
+      expect((await worker.fetch(fromIp("/.well-known/oauth-authorization-server"), env, ctx)).status).toBe(200);
+      expect((await worker.fetch(fromIp("/"), env, ctx)).status).toBe(200);
+      expect((await worker.fetch(new Request(RESOURCE, { method: "POST" }), env, ctx)).status).toBe(401);
+      expect(limit).not.toHaveBeenCalled();
+    });
+
+    it("passes requests under the limit on to the provider unchanged", async () => {
+      const { env, limit } = withLimiter(true);
+      const res = await worker.fetch(fromIp("/oauth/token", { method: "POST" }), env, ctx);
+      expect(limit).toHaveBeenCalledOnce();
+      // The provider's own answer to a body-less token request, as without the binding.
+      expect(res.status).toBe(400);
+      expect(res.headers.get("Retry-After")).toBeNull();
+    });
   });
 
   it("refuses to serve anything but the landing page while misconfigured", async () => {
